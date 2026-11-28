@@ -44,5 +44,11 @@ jobs:
       - name: Typecheck + build
         run: npm run build
 
+      # The embed build another app frames (SuperWXR's shader window builds
+      # it from a pinned commit of main): its stubs fail the BUILD when a
+      # name they stand in for changes (vite.config.ts EMBED_STUBS).
+      - name: Embed build
+        run: npm run build:embed
+
       - name: Test
         run: npm test

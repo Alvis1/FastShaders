@@ -6,6 +6,9 @@ declare const __APP_VERSION__: string;
 /** True in the desktop (Tauri) build profile — FS_DESKTOP=1 (see vite.config.ts `define`). */
 declare const __FS_DESKTOP__: boolean;
 
+/** True in the embed build — FS_EMBED=1, `npm run build:embed` (see vite.config.ts): only a host frames it. */
+declare const __FS_EMBED_BUILD__: boolean;
+
 /** The URL every build posts a finished study package to: FS_EVAL_UPLOAD_URL, else DEFAULT_EVAL_UPLOAD_URL — ViA's endpoint (see vite.config.ts `define`). */
 declare const __FS_EVAL_UPLOAD_URL__: string;
 

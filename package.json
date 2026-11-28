@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:embed": "node scripts/build-embed.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

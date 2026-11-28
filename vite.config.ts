@@ -130,11 +130,43 @@ const versionHtmlPlugin = (): Plugin => ({
 //   FS_BASE=/fastshaders/ npm run build
 // Desktop build:
 //   FS_DESKTOP=1 npm run build
+// Embed build (SuperWXR's shader window):
+//   npm run build:embed        (scripts/build-embed.mjs: FS_EMBED=1, into dist-embed/)
+//   FS_EMBED=1        — the build ANOTHER app frames at `?embed=1` (embed/): the editor and its bridge,
+//                       nothing of the standalone app the embedded layout never mounts. Base './' (the
+//                       host serves it from a folder of its own), into dist-embed/, the main entry only
+//                       (no Node Designer, compare page or ShaderCarousel), no public/ copy but images/
+//                       and THIRD-PARTY-NOTICES.txt (A-Frame, its decoders, the preview models and
+//                       Podest serve the preview pane and the intro, neither of which the embed mounts),
+//                       no CSP meta (the host's own policy governs the frame it serves), and the modules
+//                       the embedded layout never reaches are stubs (`EMBED_STUBS`: the code pane and its
+//                       Monaco, the intro, the study gate). Opened at the top level it says what it is
+//                       instead of booting (main.tsx, `__FS_EMBED_BUILD__`). Never with FS_DESKTOP.
 // The Tauri CLI exports TAURI_ENV_* for its beforeDev/beforeBuild hooks, so
 // `tauri dev` / `tauri build` (and tauri-action in CI) get the desktop
 // profile automatically — no cross-platform env-prefix headaches on Windows.
 const FS_DESKTOP = process.env.FS_DESKTOP === '1' || !!process.env.TAURI_ENV_PLATFORM;
-const FS_BASE = process.env.FS_BASE ?? (FS_DESKTOP ? '/' : '/FastShaders/');
+const FS_EMBED = process.env.FS_EMBED === '1';
+if (FS_EMBED && FS_DESKTOP) throw new Error('FS_EMBED and FS_DESKTOP are two different builds: set one');
+const FS_BASE = process.env.FS_BASE ?? (FS_EMBED ? './' : FS_DESKTOP ? '/' : '/FastShaders/');
+
+/**
+ * The embed build's stubs: modules only the STANDALONE layout reaches, each
+ * loaded by a `lazyOr` import whose element the embedded layout never creates
+ * (AppLayout's code pane, App.tsx's intro and study gate — `isEmbedMode()` is
+ * sampled once, and the embed build boots nothing at the top level). A stub
+ * exports the same names as components that render nothing, so their chunks —
+ * Monaco and its worker above all — are never emitted. A name a stub does not
+ * export fails the build, never the page. Paths relative to the repo.
+ */
+const EMBED_STUBS: Record<string, readonly string[]> = {
+  'src/components/CodeEditor/CodeEditor.tsx': ['CodeEditor'],
+  'src/intro/IntroWindow.tsx': ['IntroWindow'],
+  'src/eval/EvalGate.tsx': ['EvalGate'],
+};
+const EMBED_STUB_PREFIX = '\0fs-embed-stub:';
+/** What the embed build copies of public/ (the rest serves surfaces it never mounts). */
+const EMBED_PUBLIC = ['images', 'THIRD-PARTY-NOTICES.txt'];
 
 /**
  * Where EVERY build posts a finished study package. Since 2026-11-10 (owner)
@@ -499,6 +531,30 @@ const shaderCarouselDesktopStagePlugin = (): Plugin => ({
     // build/check/test — a missing carousel-dist/ fails the build script on
     // fresh checkouts before any staging has run (empty dir = skipped).
     writeFileSync(path.resolve(__dirname, 'src-tauri/carousel-dist/.gitkeep'), '');
+  },
+});
+
+/** FS_EMBED: the stubs (EMBED_STUBS) and the part of public/ the embed keeps (EMBED_PUBLIC). */
+const embedBuildPlugin = (): Plugin => ({
+  name: 'fs-embed-build',
+  apply: 'build',
+  enforce: 'pre',
+  async resolveId(source, importer, options) {
+    if (source.startsWith(EMBED_STUB_PREFIX)) return source;
+    const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+    if (!resolved) return null;
+    const rel = path.relative(__dirname, resolved.id.split('?')[0]).split(path.sep).join('/');
+    return EMBED_STUBS[rel] ? `${EMBED_STUB_PREFIX}${rel}` : null;
+  },
+  load(id) {
+    if (!id.startsWith(EMBED_STUB_PREFIX)) return null;
+    const names = EMBED_STUBS[id.slice(EMBED_STUB_PREFIX.length)];
+    return names.map((n) => `export const ${n} = () => null;`).join('\n');
+  },
+  closeBundle() {
+    for (const entry of EMBED_PUBLIC) {
+      cpSync(path.resolve(__dirname, 'public', entry), path.resolve(__dirname, 'dist-embed', entry), { recursive: true });
+    }
   },
 });
 
@@ -1107,9 +1163,9 @@ export default defineConfig({
     react(),
     versionHtmlPlugin(),
     fontsourceWoff2OnlyPlugin(),
-    ...(FS_DESKTOP ? [] : [cspHtmlPlugin()]),
+    ...(FS_DESKTOP || FS_EMBED ? [] : [cspHtmlPlugin()]),
     vendorSyncPlugin(),
-    ...(FS_DESKTOP ? [shaderCarouselDesktopStagePlugin()] : [shaderCarouselCopyPlugin()]),
+    ...(FS_EMBED ? [embedBuildPlugin()] : FS_DESKTOP ? [shaderCarouselDesktopStagePlugin()] : [shaderCarouselCopyPlugin()]),
     shaderCarouselDevResolvePlugin(),
     nodeDesignerEndpointPlugin(),
     publicEntryDevIndexPlugin(),
@@ -1128,6 +1184,7 @@ export default defineConfig({
     'process.env': { NODE_ENV: JSON.stringify('production') },
     __APP_VERSION__: JSON.stringify(pkg.version),
     __FS_DESKTOP__: JSON.stringify(FS_DESKTOP),
+    __FS_EMBED_BUILD__: JSON.stringify(FS_EMBED),
     __FS_EVAL_UPLOAD_URL__: JSON.stringify(FS_EVAL_UPLOAD_URL),
     // __FS_LLM_CLOUD__ comes from llmCloudDefinePlugin: it depends on the command.
   },
@@ -1144,8 +1201,11 @@ export default defineConfig({
       'Access-Control-Allow-Origin': '*',
     },
   },
+  // The embed build copies only EMBED_PUBLIC of public/ (embedBuildPlugin).
+  ...(FS_EMBED ? { publicDir: false as const } : {}),
   build: {
     target: 'esnext',
+    ...(FS_EMBED ? { outDir: 'dist-embed' } : {}),
     rollupOptions: {
       // Naming inputs REPLACES Vite's implicit index.html default, so `main`
       // MUST stay listed — forgetting it would drop the whole app from dist
@@ -1158,11 +1218,14 @@ export default defineConfig({
       // serves it at <base>compare/ (fs.sferas.lv/compare/); it gets the same
       // version meta and CSP as index.html, since both HTML plugins transform
       // every entry, and both host deploy scripts curl it after the upload.
-      input: {
-        main: path.resolve(__dirname, 'index.html'),
-        designer: path.resolve(__dirname, 'node-designer.html'),
-        compare: path.resolve(__dirname, 'compare/index.html'),
-      },
+      // The embed build: the editor alone (FS_EMBED, above).
+      input: FS_EMBED
+        ? { main: path.resolve(__dirname, 'index.html') }
+        : {
+            main: path.resolve(__dirname, 'index.html'),
+            designer: path.resolve(__dirname, 'node-designer.html'),
+            compare: path.resolve(__dirname, 'compare/index.html'),
+          },
       output: {
         // Monaco is rarely-changing vendor code — its own chunk keeps the app
         // chunk small and lets browsers cache Monaco across deploys. Function

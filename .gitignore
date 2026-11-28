@@ -1,5 +1,7 @@
 node_modules
 dist
+# The embed build (npm run build:embed, scripts/build-embed.mjs).
+dist-embed
 .DS_Store
 *.local
 Raksts

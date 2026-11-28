@@ -44,10 +44,12 @@ describe('node-designer.html is a module entry, not a snapshot page', () => {
 
   it('vite.config names every entry (main must never be dropped)', () => {
     const config = readFileSync(path.join(ROOT, 'vite.config.ts'), 'utf8');
-    expect(config).toMatch(/input:\s*\{[^}]*main:[^}]*index\.html[^}]*\}/s);
-    expect(config).toMatch(/input:\s*\{[^}]*designer:[^}]*node-designer\.html[^}]*\}/s);
+    // The standalone build's inputs; the embed build (FS_EMBED) has the editor alone.
+    const inputs = config.slice(config.indexOf('input: FS_EMBED'));
+    expect(inputs).toMatch(/^input: FS_EMBED\s*\?\s*\{ main: path\.resolve\(__dirname, 'index\.html'\) \}\s*:\s*\{[^}]*main:[^}]*index\.html[^}]*\}/s);
+    expect(inputs).toMatch(/:\s*\{[^}]*designer:[^}]*node-designer\.html[^}]*\}/s);
     // The device-comparison page (src/compare/compareEntry.test.ts pins the rest).
-    expect(config).toMatch(/input:\s*\{[^}]*compare:[^}]*compare\/index\.html[^}]*\}/s);
+    expect(inputs).toMatch(/:\s*\{[^}]*compare:[^}]*compare\/index\.html[^}]*\}/s);
   });
 
   it('the retired public/ copies stay deleted', () => {

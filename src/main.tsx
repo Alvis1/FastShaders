@@ -8,6 +8,7 @@ import './styles/controls.css';
 import '@xyflow/react/dist/style.css';
 import { applyEvalTaskFlags } from './eval/evalTask';
 import { stripHardReloadMarker } from './utils/hardReload';
+import { isEmbedMode } from './embed/embedMode';
 
 // A NAMED editor window can be re-targeted: `window.open('', name)` from any
 // same-origin page — the VR popup runs shader code at this origin with its
@@ -49,8 +50,18 @@ applyEvalTaskFlags();
 // looks at a different parameter and is unaffected either way.
 stripHardReloadMarker();
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+// The embed build (`npm run build:embed`) is only the part of the editor a
+// host frames: its code pane, intro and study gate are stubs (vite.config.ts
+// EMBED_STUBS). Opened anywhere but a host's frame at `?embed=1`, it boots
+// nothing and says so, rather than show a standalone app with holes in it.
+if (__FS_EMBED_BUILD__ && !isEmbedMode()) {
+  const root = document.getElementById('root')!;
+  root.style.cssText = 'padding: 24px; font: 14px/1.5 sans-serif;';
+  root.textContent = 'This is the embedded build of FastShaders: it runs inside the app that frames it. The editor itself is at https://alvis1.github.io/FastShaders/';
+} else {
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  );
+}
