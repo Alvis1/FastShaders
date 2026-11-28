@@ -207,7 +207,7 @@ describe('previewCodeIsGraphCodegen — never asks for a node-built graph', () =
     expect(SYNC).toContain("setCode(result.code, 'graph', previewText, ");
     expect(STORE).toContain('previewCode: previewCode ?? code,');
     // The other writer: an Apply (and a bare-script import) puts the panel's TEXT on the preview.
-    expect(STORE).toContain('requestCodeSync: () => set({ codeSyncRequested: true, previewCode: get().code }),');
+    expect(STORE).toMatch(/requestCodeSync: \(opts\) =>\s*set\(\{\s*codeSyncRequested: true,[^}]*previewCode: get\(\)\.code,\s*\}\),/);
   });
 });
 

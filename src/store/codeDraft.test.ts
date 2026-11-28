@@ -235,7 +235,8 @@ describe('the sync engine and the panel', () => {
   it('reads a kept text under its own scope, and applies it only when it changed', () => {
     expect(engine).toContain('const scope = heldText ? heldText.emitted : useAppStore.getState().codeEmitted;');
     expect(engine).toContain('const textNames = scope !== null ? (heldText ? heldText.names : useAppStore.getState().codeNames) : null;');
-    expect(engine).toMatch(/if \(draft\) \{\s*if \(draft\.code === draft\.applied\) return;\s*useAppStore\.setState\(\{ codeDraft: \{ \.\.\.draft, applied: draft\.code \} \}\);\s*void doCodeSync\(draft\.code\);\s*return;\s*\}/);
+    // Unchanged, the request still ends with how it ended (embed bridge, protocol 3).
+    expect(engine).toMatch(/if \(draft\) \{(\s*\/\/[^\n]*)*\s*if \(draft\.code === draft\.applied\) \{\s*requestEnded\(epoch\);\s*return;\s*\}\s*useAppStore\.setState\(\{ codeDraft: \{ \.\.\.draft, applied: draft\.code \} \}\);\s*void doCodeSync\(draft\.code, recordHistory, epoch, imported\);\s*return;\s*\}/);
   });
 
   it('only the validator landing on an unchanged graph is a same-graph pass', () => {
