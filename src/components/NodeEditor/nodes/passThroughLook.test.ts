@@ -194,7 +194,7 @@ describe('the look', () => {
     expect(block('.knot-node__dot')).toContain('border-radius: 50%');
   });
 
-  it('draws the Branch dot at one size ON SCREEN at every zoom (its 2026-11-23 size kept)', () => {
+  it('draws the Branch dot at one size ON SCREEN when zoomed in, shrinking with the canvas when zoomed out', () => {
     // Twice the 5 px routing point it was drawn after; routing points are gone.
     expect(KNOT_DOT_R).toBe(10);
     expect(KNOT_DOT_STROKE).toBe(3);
@@ -204,6 +204,8 @@ describe('the look', () => {
     const knot = decomment(read('./KnotNode.tsx'));
     expect(knot).toMatch(/'--fs-knot-unzoom': unzoom/);
     expect(knot).toMatch(/s\.transform\[2\]/);
+    // Only zoomed IN (owner, 2026-11-29): zoomed out the dot shrinks with the canvas.
+    expect(knot).toMatch(/const unzoom = zoom > 1 && Number\.isFinite\(zoom\) \? 1 \/ zoom : 1;/);
     // The canvas's contrast colour, with the opposite stroke.
     expect(knot).toContain('getContrastColor(canvas)');
     expect(knot).toContain("const stroke = fill === '#ffffff' ? '#000000' : '#ffffff';");

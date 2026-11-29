@@ -18,8 +18,8 @@ const zoomOf = (s: ReactFlowState) => s.transform[2];
  * like the dot but 2x bigger" — the routing points it was drawn after were
  * removed on 2026-11-24, and the Branch kept the look): the canvas's contrast
  * colour with the opposite stroke, a constant size ON SCREEN at every zoom
- * (the dot is counter-scaled; the node box stays `KNOT_SIZE` flow px, the
- * dot's size at zoom 1).
+ * above 1 (the dot is counter-scaled; the node box stays `KNOT_SIZE` flow px,
+ * the dot's size at zoom 1) and shrinking with the canvas below 1.
  *
  * Both sockets sit at the dot's CENTRE and draw nothing, so wires meet there
  * and seem to pass through it. They are zero-size and never counter-scaled,
@@ -42,9 +42,12 @@ export function KnotNode({ selected }: NodeProps<KnotFlowNode>) {
   const language = useAppStore((s) => s.language);
   const fill = getContrastColor(canvas);
   const stroke = fill === '#ffffff' ? '#000000' : '#ffffff';
+  // Counter-scaled only when zoomed IN (owner, 2026-11-29: "do not scale the
+  // branches when zoomed out"): below zoom 1 the dot shrinks with the canvas
+  // like every node, never growing in flow px over the cards around it.
   // A zoom of 0 or NaN never reaches here (React Flow clamps to minZoom), but
   // a CSS scale of Infinity would blank the dot: guard the division anyway.
-  const unzoom = zoom > 0 && Number.isFinite(zoom) ? 1 / zoom : 1;
+  const unzoom = zoom > 1 && Number.isFinite(zoom) ? 1 / zoom : 1;
   // The zoom compensation rides its OWN box, which never eases; the dot
   // inside it eases only the selection lift (PassThroughNode.css).
   const unzoomStyle = {

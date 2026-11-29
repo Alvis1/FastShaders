@@ -7,7 +7,8 @@
 
 /**
  * The Branch's dot: its radius and stroke width in SCREEN px — the dot is
- * counter-scaled with the zoom, so it keeps one size on screen. Twice the
+ * counter-scaled when zoomed in, so it keeps one size on screen there, and
+ * shrinks with the canvas when zoomed out (never counter-scaled below 1). Twice the
  * routing point's dot it was first drawn after (owner, 2026-11-23: "Branch =
  * routing point, visually like the dot but 2x bigger"); routing points
  * themselves were removed on 2026-11-24, and the Branch kept its size.
