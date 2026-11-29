@@ -238,7 +238,10 @@ describe('insertIntoPath', () => {
         expect(dev, type + ' seg ' + si + ' → ' + out).toBeLessThan(GRID_EPS);
       });
     });
-  }, 30_000); // a sweep over every shipped path × segment, run beside 215 other files
+  // A sweep over every shipped path × segment: ~4 s alone, but beside the
+  // other ~580 files it measured 33.6 s on an M-series Mac (2026-11-29, the
+  // unchanged HEAD too), past the 30 s it had — so it gets four times that.
+  }, 120_000);
 });
 
 describe('insertIntoPoly', () => {
