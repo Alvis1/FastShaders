@@ -275,3 +275,19 @@ can still be run. The Zenodo archive holds this repository's source only: the sh
 tag records.
 
 This research was supported by the project No. 1.1.1.8/1/24/I/001 VeA and ViA Doctoral Grants, co-funded by the European Union (European Regional Development Fund) and the Latvian state budget within the European Union Cohesion Policy Programme 2021–2027.
+
+## Credits
+
+FastShaders is built on the work of others:
+
+- **Libraries:** three.js, A-Frame, React, React Flow, Monaco, Babel, zustand, dagre, d3
+- **Noise:** MaterialX (Academy Software Foundation), through three.js's port
+- **Distance functions (SDF):** after [Inigo Quilez](https://iquilezles.org/articles/distfunctions/)
+- **Textures:** Polka Dots, Tiger Fur, Static Noise, Crumpled Fabric, Gas Giant, Marble and Wood are adapted from Pavel Boytchev's [tsl-textures](https://github.com/boytchev/tsl-textures)
+- **Colour maps:** matplotlib, Fabio Crameri, Peter Kovesi (CET, CC BY 4.0), Google (turbo)
+- **3D models:** Stanford Bunny (Stanford Computer Graphics Laboratory), Utah Teapot (Martin Newell), The Thinker ([Scan The World](https://commons.wikimedia.org/wiki/File:Scan_the_World_-_The_Thinker_(Auguste_Rodin).stl), CC BY-SA 4.0), the intro figure's walk cycle (Adobe Mixamo)
+- **Model decoders:** Draco, meshoptimizer, Basis Universal
+- **Fonts:** Inter, JetBrains Mono
+- **Desktop app:** Tauri, llama.cpp, Gemma 4 (Google)
+
+Every licence and copyright notice is in [public/THIRD-PARTY-NOTICES.txt](public/THIRD-PARTY-NOTICES.txt).

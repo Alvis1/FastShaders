@@ -990,3 +990,37 @@ button.toolbar__local-row.toolbar__reload-row {
   gap: var(--space-2);
   flex: none;
 }
+
+/* Credits (after the funders): one compact row per kind of borrowed work. */
+.toolbar__contact-label--credits {
+  margin-top: 2px;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.toolbar__contact-credits {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 260px;
+  font-family: var(--font-sans);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.toolbar__contact-credit dt {
+  display: inline;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.toolbar__contact-credit dt::after {
+  content: ': ';
+}
+
+.toolbar__contact-credit dd {
+  display: inline;
+  margin: 0;
+  color: var(--text-secondary);
+}

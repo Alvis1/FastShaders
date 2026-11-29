@@ -48,6 +48,24 @@ const BUILTIN_SHAPE_LABEL: { readonly [S in BuiltinShape]: string } = {
   bunny: 'Stanford Bunny',
 };
 
+/**
+ * The About popover's credits, after the funders (owner, 2026-11-29). One row
+ * per kind of borrowed work; `names` are proper nouns and are never
+ * translated. Each entry here has its licence notice in
+ * public/THIRD-PARTY-NOTICES.txt — add both together.
+ */
+const CREDITS: ReadonlyArray<{ label: string; names: string; desktopOnly?: boolean }> = [
+  { label: 'Libraries', names: 'three.js, A-Frame, React, React Flow, Monaco, Babel, zustand, dagre, d3' },
+  { label: 'Noise', names: 'MaterialX (Academy Software Foundation)' },
+  { label: 'Distance functions (SDF)', names: 'Inigo Quilez' },
+  { label: 'Textures', names: 'Pavel Boytchev (tsl-textures)' },
+  { label: 'Colour maps', names: 'matplotlib, Fabio Crameri, Peter Kovesi (CET, CC BY 4.0), Google (turbo)' },
+  { label: '3D models', names: 'Stanford Bunny (Stanford Computer Graphics Laboratory), Utah Teapot (Martin Newell), The Thinker (Scan The World, CC BY-SA 4.0), Adobe Mixamo' },
+  { label: 'Model decoders', names: 'Draco, meshoptimizer, Basis Universal' },
+  { label: 'Fonts', names: 'Inter, JetBrains Mono' },
+  { label: 'Desktop app', names: 'Tauri, llama.cpp, Gemma 4 (Google)', desktopOnly: true },
+];
+
 const CONTACT = {
   name: 'Alvis Misjuns',
   email: 'alvis.misjuns@va.lv',
@@ -968,6 +986,31 @@ export function Toolbar() {
                 }}
               />
             </div>
+            {/* Credits: the work FastShaders is built on, after the funders.
+                Names are proper nouns and stay as written; only the row
+                labels translate. The full licence notices are
+                public/THIRD-PARTY-NOTICES.txt, which ships with every build —
+                linked on the web only: a `target="_blank"` anchor is inert
+                in the desktop webview (see the Podest button). */}
+            <div className="toolbar__contact-label toolbar__contact-label--credits">{t('Credits', language)}</div>
+            <dl className="toolbar__contact-credits">
+              {CREDITS.filter((c) => !c.desktopOnly || __FS_DESKTOP__).map((c) => (
+                <div key={c.label} className="toolbar__contact-credit">
+                  <dt>{t(c.label, language)}</dt>
+                  <dd>{c.names}</dd>
+                </div>
+              ))}
+            </dl>
+            {!__FS_DESKTOP__ && (
+              <a
+                className="toolbar__contact-link"
+                href={`${import.meta.env.BASE_URL}THIRD-PARTY-NOTICES.txt`}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                {t('All licences', language)}
+              </a>
+            )}
           </div>
         )}
       </div>

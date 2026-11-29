@@ -13,6 +13,15 @@ Runtime / rendering
 - A-Frame 1.8.0 (bundled as a-frame-180-a-01.min.js, built on super-three) — MIT.
   © A-Frame authors. https://aframe.io
 - aframe-orbit-controls — MIT. https://github.com/supermedium/superframe
+- three.js r186 Gaussian-splat addon (bundled as fs-splat-0.1.js) — MIT.
+  © 2010–2026 three.js authors.
+- glTF decoders (public/js/decoders/, copied from three.js r184):
+  - Draco — Apache License 2.0. © Google LLC / The Draco Authors.
+    https://github.com/google/draco
+  - meshoptimizer — MIT. Copyright (c) 2016-2026 Arseny Kapoulkine.
+    https://github.com/zeux/meshoptimizer
+  - Basis Universal — Apache License 2.0. Copyright 2019-2026 Binomial LLC.
+    https://github.com/BinomialLLC/basis_universal
 
 Editor
 ------
@@ -22,8 +31,56 @@ Editor
 - zustand v5 — MIT. © Paul Henschel and contributors.
 - @babel/parser + @babel/traverse — MIT. © Sebastian McKenzie and contributors.
 - @dagrejs/dagre — MIT. © Chris Pettitt and contributors.
+
+Packages bundled with the editor above (all from npm):
+- @babel/code-frame, generator, template, types, helper-string-parser,
+  helper-validator-identifier — MIT. © 2014-present Sebastian McKenzie and
+  other contributors.
+- @dagrejs/graphlib — MIT. © 2012-2014 Chris Pettitt.
+- @xyflow/system — MIT. © 2019-2025 webkid GmbH.
+- d3-color, d3-dispatch, d3-drag, d3-interpolate, d3-selection, d3-timer,
+  d3-transition, d3-zoom — ISC. © 2010-2022 Mike Bostock.
+- d3-ease — BSD-3-Clause. © 2010-2021 Mike Bostock; © 2001 Robert Penner.
+- @monaco-editor/loader, state-local — MIT. © 2020-2021 Suren Atoyan.
+- @jridgewell/gen-mapping, resolve-uri, sourcemap-codec, trace-mapping — MIT.
+  © 2019-2024 Justin Ridgewell.
+- scheduler, use-sync-external-store — MIT. © Meta Platforms, Inc. and affiliates.
+- classcat — MIT. © Jorge Bucaran.
+- debug — MIT. © 2014-2017 TJ Holowaychuk, © 2018-2021 Josh Junon.
+- ms — MIT. © 2020 Vercel, Inc.
+- js-tokens — MIT. © 2014-2018 Simon Lydell.
+- jsesc — MIT. © Mathias Bynens.
+- picocolors — ISC. © 2021-2024 Oleksii Raspopov, Kostiantyn Denysov,
+  Anton Verinov.
+- Monaco Editor itself contains third-party code (marked and others), listed
+  in its own notices: https://github.com/microsoft/monaco-editor/blob/main/ThirdPartyNotices.txt
+
+Shader functions and built-in content
+-------------------------------------
+- MaterialX noise (the Perlin, fractal, cell and Worley noise nodes, and the
+  CPU copy in src/utils/mxNoise.ts, ported from three.js's mx_noise.js, itself
+  a port of MaterialX's mx_noise.glsl) — Apache License 2.0. Copyright
+  Contributors to the MaterialX Project. https://github.com/AcademySoftwareFoundation/MaterialX
+- tsl-textures v3.0.1 — MIT. © 2024 Pavel Boytchev. The built-in textures
+  Polka Dots, Tiger Fur, Static Noise, Crumpled Fabric, Gas Giant, Marble and
+  Wood are adapted from it. https://github.com/boytchev/tsl-textures
+- Distance-field formulas (the SDF nodes) — after Inigo Quilez,
+  https://iquilezles.org/articles/distfunctions/
+
+Desktop app (macOS and Windows binaries only)
+---------------------------------------------
 - Tauri v2 (desktop shell) — MIT OR Apache-2.0. © Tauri Programme within
   The Commons Conservancy.
+- The Rust crates Tauri and the shell build on (about 450, listed in
+  src-tauri/Cargo.lock) — almost all MIT and/or Apache-2.0; others are
+  BSD-3-Clause (alloc-no-stdlib, alloc-stdlib), Zlib, Unicode-3.0 (ICU data)
+  and MPL-2.0 (cssparser, cssparser-macros, selectors, dtoa-short, option-ext,
+  whose source is available unmodified from https://crates.io).
+- llama.cpp (the bundled AI engine) — MIT. Copyright (c) 2023-2026 The ggml
+  authors. https://github.com/ggml-org/llama.cpp
+- Gemma 4 E2B (the AI model, downloaded only when the user asks for it, never
+  shipped in the installer) — Apache License 2.0 per Google's model card.
+  https://huggingface.co/google/gemma-4-E2B-it
 
 Generate nodes from text — Claude route (its own chunk, loaded only when used)
 ------------------------------------------------------------------------------
@@ -59,8 +116,22 @@ Scientific colormap data (src/utils/colormapData.ts, baked into the app)
   (https://graphics.stanford.edu/data/3Dscanrep/); redistribution permitted
   with attribution.
 
+Intro models (public/models/intro/)
+-----------------------------------
+- rodin.glb — "The Thinker at the Musée Rodin, France" (Auguste Rodin), a 3D
+  scan by Scan The World (MyMiniFactory), CC BY-SA 4.0, via Wikimedia Commons:
+  https://commons.wikimedia.org/wiki/File:Scan_the_World_-_The_Thinker_(Auguste_Rodin).stl
+  Changed: simplified to about a tenth of its triangles and converted to glTF.
+  This file is shared under the same licence, CC BY-SA 4.0:
+  https://creativecommons.org/licenses/by-sa/4.0/
+- PoseableFigure_02.glb — a mannequin model bought from a 3D model store, used
+  under its store licence; its walk cycle is an animation from Adobe Mixamo
+  (https://www.mixamo.com).
+
 Full licence texts for the npm-distributed packages above ship in their
 packages (node_modules/<name>/LICENSE) and are available from the linked
-project pages. MIT- and OFL-licensed components require this copyright notice
-to accompany distributed copies; Apache-2.0 (turbo) additionally requires the
-licence link above; CC-BY (CET maps) requires the attribution given above.
+project pages. MIT-, ISC-, BSD- and OFL-licensed components require this
+copyright notice to accompany distributed copies; Apache-2.0 components
+(turbo, Draco, Basis Universal, MaterialX) additionally require the licence
+link: http://www.apache.org/licenses/LICENSE-2.0; CC-BY (CET maps) requires
+the attribution given above.
