@@ -48,9 +48,43 @@ Loading a **different** shader clears the tuned property values, so a folder of
 unrelated exports whose uniforms all happen to be called `property1` cannot
 inherit the previous piece's tuning. Re-loading the same source keeps it.
 
+### It looks as it did in the editor
+
+A piece in Podest is drawn the way the FastShaders preview drew it: the same
+camera (20° field of view at distance 8), the same light rigs, the same
+primitives, and a dropped model at **its own size**. As in the editor, a `.glb`,
+`.gltf` or `.obj` is only centred (its node transforms baked in), never scaled,
+so a shader reads positions in the units the model was made in, and the camera
+moves back or in to frame it. (Until 2026-12-01 Podest shrank every model to
+1.6 units while the editor kept its size, so any shader that reads position
+looked different.) In VR a dropped model is shown at that **actual size**, one
+model unit to one metre: a statue modelled in metres stands life-size, a piece
+modelled in centimetres is a hundred times larger. The headset layout follows
+the piece. You start 2.5 × its frame away (never closer than 0.6 m). The
+no-go ring and the walkable disc scale with it (the disc never under 30 m). A
+piece shorter than eye height floats centred at 1.4 m as before, and a taller
+one stands on the floor.
+
+Every FastShaders export carries the preview settings it was made with (the
+`FASTSHADERS_PROJECT_V1` block at the end of a `.js`; a single `.glb` carries the
+same block). Loading a **different** shader takes from it:
+
+- its **tuned property values** and their slider bounds — always, since they
+  are part of the artwork and the module itself still holds the untuned numbers;
+- its **lighting**, **background** and **subdivision** — while *Use the look
+  saved in the file* is ticked (the default). A setting the export does not name
+  is the editor's default: Studio light, background `#808080`, subdivision 64.
+
+Changing the light or background by hand afterwards holds until the next
+different shader. Reopening the last file after a reload does not take the
+file's look again, so what you changed survives. A shader that is not a
+FastShaders export (no block) changes none of these.
+
 ## The panel
 
-Top-right; click its header to collapse it. Top to bottom:
+Top-right; click its header to collapse it. It wears the editor's dark theme
+(the colours of `src/styles/tokens.css`, copied, since this page has no build
+step). Top to bottom:
 
 **Work folder…** — pick a folder of exported shaders and every `.js`, `.mjs`,
 `.tsl` and `.zip` inside it (up to 512 files, 3 levels deep) appears in a
@@ -67,7 +101,7 @@ last shader *shown* still comes back on its own (see below).
 
 **Drop tile** and the **loaded** summary — what shader and model are on screen.
 
-**Fullscreen** (green) — enters presentation mode. On a headset this button
+**Fullscreen** (the blue button) — enters presentation mode. On a headset this button
 becomes **Enter VR** instead.
 
 **Scene**
@@ -76,7 +110,10 @@ becomes **Enter VR** instead.
 - **Show model materials** — appears once a model is loaded; swaps between the
   shader and the model's own PBR materials
 - **Reset view** — back to the saved framing
-- **Background** — scene colour (default `#303540`)
+- **Light** — the editor's light rigs: Studio · Moon · Laboratory · No light
+  (*Environment map* appears while an export that is lit by its own map is shown)
+- **Background** — scene colour (default `#303540`; an export sets its own)
+- **Use the look saved in the file** — see above (on by default)
 - **Show FPS and frame time** — a top-left readout. This is the *presented*
   frame period, so it reads the display's refresh rate until the shader actually
   misses frames. Off by default and completely silent when off.
@@ -191,7 +228,7 @@ out — those stay the operating system's job.
 
 ## VR
 
-On a headset the green panel button becomes **Enter VR** (resolved from
+On a headset the blue panel button becomes **Enter VR** (resolved from
 `navigator.xr`, never a user-agent guess). The floating ⛶ keeps its fullscreen
 meaning — it is the way out of presentation mode, and repurposing it would strand
 a headset that had ever entered one.

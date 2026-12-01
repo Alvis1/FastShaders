@@ -56,7 +56,7 @@
 
   Immersive VR (headsets):
     • When immersive-vr support is CONFIRMED (isSessionSupported — never a
-      UA sniff) the panel's green button reads "Enter VR" and opens a
+      UA sniff) the panel's blue button reads "Enter VR" and opens a
       top-level popup at this page's real origin: WebXR cannot start inside
       the sandboxed stage (see the Immersive VR section in the script). The
       popup bakes the current state (shader, model, geometry, spin,
@@ -137,16 +137,38 @@
   Deployed: <origin>/FastShaders/podest.html
 -->
 <style>
+  /* FastShaders' own look, in its DARK theme: the values are the
+     [data-theme="dark"] tokens of src/styles/tokens.css, copied because this
+     page is standalone (no build step, nothing to import). Flat and technical
+     like the editor: square corners, hard-offset shadows with no blur, one
+     control height, every panel over the 3D view opaque. Keep them in step
+     with tokens.css; src/podestLook.test.ts compares the copied values. */
   :root {
-    --panel-bg: #f7f7f8;
-    --panel-border: #d7d7db;
-    --text: #1b1c1f;
-    --text-dim: #6a6c72;
-    --accent: #2f6df6;
-    --shadow: 4px 4px 0 rgba(0, 0, 0, 0.12);
+    color-scheme: dark;
+    --bg-app: #33363b;
+    --bg-panel: #464a51;
+    --bg-surface: #3c4046;
+    --bg-surface-hover: #51565d;
+    --bg-input: #2e3136;
+    --bg-raised: #4e535b;
+    --bg-overlay: rgba(0, 0, 0, 0.5);
+    --border-subtle: #545862;
+    --border-default: #696e77;
+    --border-strong: #868c96;
+    --border-focus: #3366CC;
+    --text-primary: #eceef0;
+    --text-secondary: #c0c5cc;
+    --text-muted: #9aa1aa;
+    --shadow-float: 6px 6px 0 rgba(0, 0, 0, 0.55);
+    --ctl-size: 28px;
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, Menlo, monospace;
+    --font-size-xs: 10px;
+    --font-size-sm: 12px;
+    --font-size-md: 14px;
   }
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #202227;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg-app);
+    font-family: var(--font-sans); }
   #stage { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
 
   /* ── Property panel ─────────────────────────────────────────────── */
@@ -154,66 +176,74 @@
     position: fixed; top: 12px; right: 12px; z-index: 20;
     width: 288px; max-height: calc(100vh - 24px);
     display: flex; flex-direction: column;
-    background: var(--panel-bg); border: 1px solid var(--panel-border);
-    border-radius: 0; box-shadow: var(--shadow);
-    color: var(--text); font-size: 13px; overflow: hidden;
+    background: var(--bg-panel); border: 1px solid var(--border-subtle);
+    border-radius: 0; box-shadow: var(--shadow-float);
+    color: var(--text-primary); font-size: var(--font-size-sm); overflow: hidden;
   }
   #panel.collapsed .panel__body { display: none; }
   .panel__head {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 12px; border-bottom: 1px solid var(--panel-border);
-    cursor: pointer; user-select: none;
+    padding: 8px 12px; border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface); cursor: pointer; user-select: none;
   }
   /* 2× title — the panel head doubles as the page's only branding. */
   .panel__title { font-weight: 700; letter-spacing: -0.02em; font-size: 26px; line-height: 1.1; }
-  .panel__collapse { background: none; border: none; font-size: 15px; color: var(--text-dim); cursor: pointer; line-height: 1; padding: 0 2px; }
+  .panel__collapse { background: none; border: none; font-size: 15px; color: var(--text-secondary); cursor: pointer; line-height: 1; padding: 0 2px; }
   .panel__body { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 14px; }
 
   .dropzone {
-    border: 1.5px dashed var(--panel-border); border-radius: 0;
-    padding: 14px 10px; text-align: center; color: var(--text-dim);
-    cursor: pointer; transition: border-color .12s, color .12s, background .12s; line-height: 1.4;
+    border: 1px dashed var(--border-default); border-radius: 0; background: var(--bg-surface);
+    padding: 14px 10px; text-align: center; color: var(--text-muted); font-size: var(--font-size-xs);
+    cursor: pointer; transition: border-color .1s, color .1s; line-height: 1.5;
   }
-  .dropzone:hover { border-color: var(--accent); color: var(--accent); }
-  .dropzone strong { display: block; color: var(--text); font-size: 13px; margin-bottom: 2px; }
+  .dropzone:hover { border-color: var(--border-focus); color: var(--text-secondary); }
+  .dropzone strong { display: block; color: var(--text-primary); font-size: var(--font-size-sm); margin-bottom: 2px; }
 
-  .loaded { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-dim); }
+  .loaded { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-muted); }
   /* Explicit, for the reason spelled out at #spin-speed below: `[hidden]` is a
      UA-origin rule, so the `display: flex` above outranks it and the empty
      "loaded" box kept claiming one of the panel body's 14px gaps — a dead band
-     between the drop area and the green button until a file is dropped. */
+     between the drop area and the blue Fullscreen button until a file is dropped. */
   .loaded[hidden] { display: none; }
   .loaded .row { display: flex; gap: 6px; align-items: baseline; }
   .loaded .row span:first-child { flex-shrink: 0; }
-  .loaded .name { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .loaded .name { color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-  .section__label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); margin-bottom: 6px; }
+  .section__label { font-size: var(--font-size-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin-bottom: 6px; }
   .controls-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  /* ONE control box, as in the editor's preview chrome: --ctl-size tall, flat,
+     a subtle border that turns the focus blue under the pointer. */
   select, .btn {
-    font: inherit; font-size: 12px; background: #fff; color: var(--text);
-    border: 1px solid var(--panel-border); border-radius: 0; padding: 5px 8px; cursor: pointer;
+    box-sizing: border-box; height: var(--ctl-size);
+    font: inherit; font-size: var(--font-size-sm); background: var(--bg-input); color: var(--text-primary);
+    border: 1px solid var(--border-subtle); border-radius: 0; padding: 0 8px; cursor: pointer;
   }
+  .btn { background: var(--bg-surface); }
   select { flex: 1; min-width: 0; }
-  .btn:hover { border-color: var(--accent); color: var(--accent); }
-  .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn:hover, select:hover { border-color: var(--border-focus); }
+  select:focus-visible, .btn:focus-visible, input:focus-visible { outline: 1px solid var(--border-focus); outline-offset: 0; }
+  /* A toggle that is ON: the editor's held state — focus border, a light wash. */
+  .btn.active { color: var(--text-primary); border-color: var(--border-focus); background: rgba(255, 255, 255, 0.06); }
   .btn[hidden] { display: none; }
-  .ctl-label { flex-shrink: 0; min-width: 72px; font-size: 12px; color: var(--text-dim); }
-  /* The panel's own Fullscreen button — the labelled twin of the floating ⛶.
-     Declared after `.btn:hover` so its hover colours win at equal specificity. */
-  .btn--fs { width: 100%; padding: 9px 8px; font-weight: 700; color: #fff; background: #2e9e57; border-color: #268049; }
-  .btn--fs:hover { color: #fff; background: #268049; border-color: #1f6a3c; }
-  .check { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text); cursor: pointer; user-select: none; }
-  .check input { accent-color: var(--accent); cursor: pointer; margin: 0; }
+  .ctl-label { flex-shrink: 0; min-width: 72px; font-size: var(--font-size-sm); color: var(--text-secondary); }
+  /* The panel's own Fullscreen button — the labelled twin of the floating ⛶,
+     and the one primary action, so it is the one filled control (the focus
+     blue). Declared after `.btn:hover` so its colours win at equal specificity. */
+  .btn--fs { width: 100%; height: auto; padding: 9px 8px; font-weight: 700; color: #fff; background: var(--border-focus); border-color: var(--border-focus); }
+  .btn--fs:hover { color: #fff; background: #2b58ad; border-color: #2b58ad; }
+  .check { display: flex; align-items: center; gap: 7px; font-size: var(--font-size-sm); color: var(--text-primary); cursor: pointer; user-select: none; }
+  .check input { accent-color: var(--border-focus); cursor: pointer; margin: 0; }
   /* Compact panel: explanations live in `title` tooltips on the controls and
      section labels, never as inline hint text. */
   /* Work folder — the panel's primary action, kiosk-sized at roughly 2× a
      normal control. */
-  .btn--work { width: 100%; padding: 12px 8px; font-size: 15px; font-weight: 700; }
-  #work-select { width: 100%; }
-  .cycle-dur { width: 56px; font: inherit; font-size: 12px; color: var(--text); background: #fff; border: 1px solid var(--panel-border); border-radius: 0; padding: 5px 6px; text-align: right; }
-  .ctl-unit { font-size: 11px; color: var(--text-dim); }
-  .color-input { width: 34px; height: 28px; flex-shrink: 0; padding: 0; border: 1px solid var(--panel-border); border-radius: 0; background: #fff; cursor: pointer; }
-  .speed-slider { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; margin: 0; }
+  .btn--work { width: 100%; height: auto; padding: 12px 8px; font-size: var(--font-size-md); font-weight: 700; }
+  #work-select { width: 100%; flex: none; }
+  .cycle-dur { box-sizing: border-box; width: 56px; height: var(--ctl-size); font: inherit; font-size: var(--font-size-sm); color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 0; padding: 0 6px; text-align: right; }
+  .ctl-unit { font-size: 11px; color: var(--text-muted); }
+  .color-input { box-sizing: border-box; width: 34px; height: var(--ctl-size); flex-shrink: 0; padding: 2px; border: 1px solid var(--border-subtle); border-radius: 0; background: var(--bg-input); cursor: pointer; }
+  .color-input:hover { border-color: var(--border-focus); }
+  .speed-slider { flex: 1; min-width: 0; accent-color: var(--border-focus); cursor: pointer; margin: 0; }
   /* The spin speed pair only exists while spin is on. Explicit rules rather
      than leaning on [hidden]: that lives in the UA origin, so ANY author
      `display` later added to these selectors would silently outrank it. */
@@ -222,15 +252,15 @@
 
   /* ── Uniform sliders ────────────────────────────────────────────── */
   #uniforms { display: flex; flex-direction: column; gap: 12px; }
-  #uniforms .empty { color: var(--text-dim); font-size: 11px; font-style: italic; }
+  #uniforms .empty { color: var(--text-muted); font-size: 11px; font-style: italic; }
   .u-row { display: flex; flex-direction: column; gap: 4px; }
   .u-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .u-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .u-val { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--accent); background: #fff; border: 1px solid var(--panel-border); border-radius: 0; width: 62px; text-align: right; padding: 1px 4px; flex-shrink: 0; }
-  .u-slider { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 0; }
-  .u-color { width: 44px; height: 22px; padding: 0; border: 1px solid var(--panel-border); border-radius: 0; background: #fff; cursor: pointer; flex-shrink: 0; }
-  .u-bounds { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-dim); }
-  .u-bounds input { width: 52px; font: inherit; font-size: 10px; color: var(--text-dim); background: #fff; border: 1px solid var(--panel-border); border-radius: 0; padding: 1px 3px; text-align: center; }
+  .u-name { font-weight: 600; font-family: var(--font-mono); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .u-val { font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 11px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 0; width: 62px; text-align: right; padding: 2px 4px; flex-shrink: 0; }
+  .u-slider { width: 100%; accent-color: var(--border-focus); cursor: pointer; margin: 0; }
+  .u-color { width: 44px; height: 22px; padding: 1px; border: 1px solid var(--border-subtle); border-radius: 0; background: var(--bg-input); cursor: pointer; flex-shrink: 0; }
+  .u-bounds { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-xs); color: var(--text-muted); }
+  .u-bounds input { width: 52px; font: inherit; font-family: var(--font-mono); font-size: var(--font-size-xs); color: var(--text-secondary); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 0; padding: 1px 3px; text-align: center; }
   .u-bounds span { flex: 1; text-align: center; }
 
   /* ── Title overlay ──────────────────────────────────────────────── */
@@ -253,17 +283,17 @@
   #title-text.is-placeholder { font-size: clamp(12px, 1.3vw, 16px); font-weight: 600; opacity: 0.45; text-shadow: none; }
   /* Presentation mode — an unnamed title shows nothing at all. */
   :root.is-present #title-text.is-placeholder { display: none; }
-  #title-editor { pointer-events: auto; display: none; align-items: center; gap: 6px; padding: 6px; background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: 0; box-shadow: var(--shadow); }
+  #title-editor { pointer-events: auto; display: none; align-items: center; gap: 6px; padding: 6px; background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: 0; box-shadow: var(--shadow-float); }
   #title-editor.show { display: flex; }
-  #title-input { font: inherit; font-size: 13px; color: var(--text); background: #fff; border: 1px solid var(--panel-border); border-radius: 0; padding: 5px 8px; width: min(46vw, 300px); }
+  #title-input { box-sizing: border-box; height: var(--ctl-size); font: inherit; font-size: 13px; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-subtle); border-radius: 0; padding: 0 8px; width: min(46vw, 300px); }
 
   /* ── Fullscreen ─────────────────────────────────────────────────── */
   /* One button, two states: ⛶ enters, ⤡ leaves (never ✕ — that reads as
      "close"). Fullscreen strips every piece of chrome; the button itself
      fades out too and returns on pointer activity, which the stage iframe
      forwards (fs:activity) since it covers the whole viewport. */
-  #fs-btn { position: fixed; right: 12px; bottom: 12px; z-index: 21; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; padding: 0; font-size: 15px; line-height: 1; color: #fff; background: rgba(20, 21, 25, 0.55); border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 0; cursor: pointer; opacity: 0.55; transition: opacity .2s, background .12s; }
-  #fs-btn:hover { opacity: 1; background: rgba(20, 21, 25, 0.85); }
+  #fs-btn { position: fixed; right: 12px; bottom: 12px; z-index: 21; width: 34px; height: 34px; display: flex; align-items: center; justify-content: center; padding: 0; font-size: 15px; line-height: 1; color: var(--text-primary); background: var(--bg-panel); border: 1px solid var(--border-subtle); border-radius: 0; cursor: pointer; opacity: 0.55; transition: opacity .2s; }
+  #fs-btn:hover { opacity: 1; border-color: var(--border-focus); }
   /* `is-present` = presentation mode, which OUTLIVES the Fullscreen API: an
      involuntary reload (browser auto-update, power blip) cannot re-enter
      fullscreen without a user gesture, and a pedestal has nobody to give one.
@@ -276,23 +306,20 @@
   :root.is-fs.is-active #fs-btn { opacity: 0.55; pointer-events: auto; }
 
   /* ── Drop overlay + error ───────────────────────────────────────── */
-  /* The `-webkit-` twin is not optional: unprefixed `backdrop-filter` only
-     landed in Safari 18, while `-webkit-backdrop-filter` has worked since
-     Safari 9 — and this page is opened by WKWebView on the macOS desktop
-     shell (podest_open) and by every iPad browser, so without it the drop
-     veil drew a flat plate exactly where a kiosk's only input gesture asks
-     for feedback. Same pairing rule as the app's NodeEditor.css. */
-  #overlay { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(30, 40, 70, 0.55); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); color: #fff; font-size: 22px; font-weight: 700; pointer-events: none; }
+  /* No backdrop blur (the editor's rule: a blur re-blurs everything moving
+     beneath it every frame, and the shader keeps moving). The veil is a flat
+     dim plus a dashed focus-blue frame, the drop target's whole feedback. */
+  #overlay { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: var(--bg-overlay); color: var(--text-primary); outline: 2px dashed var(--border-focus); outline-offset: -14px; font-size: 22px; font-weight: 700; pointer-events: none; }
   #overlay.show { display: flex; }
   /* max-height + overflow bound the banner — its text is sandbox-controlled
      (fs:error), so it must not be able to grow over the whole page. */
-  #error { position: fixed; top: 12px; left: 12px; z-index: 30; max-width: 42vw; max-height: 40vh; overflow-y: auto; color: #fff; background: rgba(180, 40, 40, 0.92); font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; padding: 8px 12px; border-radius: 0; display: none; }
+  #error { position: fixed; top: 12px; left: 12px; z-index: 30; max-width: 42vw; max-height: 40vh; overflow-y: auto; color: #fff; background: rgba(180, 40, 40, 0.92); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; padding: 8px 12px; border-radius: 0; box-shadow: var(--shadow-float); display: none; }
   #error.show { display: block; cursor: pointer; }
   /* Presentation mode: nothing is allowed over the artwork. The stage
      watchdog restarts a broken stage on its own, and the banner is back the
      moment presentation mode is left. */
   :root.is-present #error { display: none; }
-  #hint { position: fixed; bottom: 12px; left: 12px; z-index: 20; color: rgba(255,255,255,0.6); font-size: 11px; pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+  #hint { position: fixed; bottom: 12px; left: 12px; z-index: 20; color: var(--text-secondary); font-size: 11px; pointer-events: none; text-shadow: 0 1px 2px rgba(0,0,0,0.5); }
   /* ── FPS / frame-time readout ───────────────────────────────────────
      Opt-in from the panel, drawn over the top-left corner. Deliberately NOT
      in the `:root.is-present` hide rule: the number is only worth anything at
@@ -301,8 +328,8 @@
      for it. It sits UNDER the error banner (z-index 29 < 30), which shares
      this corner and outranks a diagnostic when both want it. */
   #stats { position: fixed; top: 12px; left: 12px; z-index: 29; display: none;
-           color: #fff; background: rgba(20, 21, 25, 0.55); border: 1px solid rgba(255, 255, 255, 0.18);
-           border-radius: 0; padding: 4px 8px; font: 12px/1.35 ui-monospace, Menlo, monospace;
+           color: var(--text-primary); background: var(--bg-panel); border: 1px solid var(--border-subtle);
+           border-radius: 0; padding: 4px 8px; font: 12px/1.35 var(--font-mono);
            font-variant-numeric: tabular-nums; white-space: pre; pointer-events: none; }
   #stats.show { display: block; }
   /* ── Microphone arm light ───────────────────────────────────────────
@@ -363,18 +390,18 @@
   body.has-anim #hint { bottom: 56px; }
 
   #anim-pill { display: flex; align-items: center; gap: 6px; padding: 5px 6px;
-               background: rgba(20, 21, 25, 0.55); border: 1px solid rgba(255, 255, 255, 0.18);
-               border-radius: 0; }
+               background: var(--bg-panel); border: 1px solid var(--border-subtle);
+               border-radius: 0; box-shadow: var(--shadow-float); }
   #anim-pill button { width: 28px; height: 28px; display: flex; align-items: center;
                       justify-content: center; padding: 0; font-size: 13px; line-height: 1;
-                      color: #fff; background: rgba(255, 255, 255, 0.06);
-                      border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 0;
+                      color: var(--text-primary); background: var(--bg-surface);
+                      border: 1px solid var(--border-subtle); border-radius: 0;
                       cursor: pointer; }
-  #anim-pill button:hover { background: rgba(255, 255, 255, 0.16); }
+  #anim-pill button:hover { border-color: var(--border-focus); }
   /* Lit while root motion is suppressed — a held state, so the control stays
      visibly down rather than flashing on press. */
-  #anim-inplace.is-on, #anim-clips-btn.is-on { background: rgba(255, 255, 255, 0.28); border-color: rgba(255, 255, 255, 0.55); }
-  #anim-inplace:disabled { opacity: 0.35; cursor: default; background: rgba(255, 255, 255, 0.06); }
+  #anim-inplace.is-on, #anim-clips-btn.is-on { background: rgba(255, 255, 255, 0.06); border-color: var(--border-focus); }
+  #anim-inplace:disabled { opacity: 0.35; cursor: default; border-color: var(--border-subtle); }
 
   /* --thumb is the ONE place the scrubber's size is written: the line's end
      insets derive from it and the JS reads it back off the element, so the
@@ -390,7 +417,7 @@
      reads the LIVE offsetWidth, so the two only agree when this does. */
   #anim-thumb { position: absolute; top: 50%; left: calc(var(--thumb) / 2); box-sizing: border-box;
                 width: var(--thumb); height: var(--thumb); transform: translate(-50%, -50%);
-                background: rgba(20, 21, 25, 0.75); border: 1px solid rgba(255, 255, 255, 0.55);
+                background: var(--bg-panel); border: 1px solid var(--border-strong);
                 border-radius: 0;
                 /* The track owns the pointer capture; the thumb must not eat
                    the pointerdown that starts a scrub on top of it. */
@@ -400,18 +427,18 @@
      shortcuts). Anchored in JS. */
   #anim-clips { position: fixed; z-index: 32; display: none; min-width: 140px; max-width: 260px;
                 max-height: 50vh; overflow-y: auto; padding: 4px;
-                background: rgba(20, 21, 25, 0.94); border: 1px solid rgba(255, 255, 255, 0.18);
-                border-radius: 0; box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.5); }
+                background: var(--bg-raised); border: 1px solid var(--border-subtle);
+                border-radius: 0; box-shadow: var(--shadow-float); }
   #anim-clips.show { display: block; }
   :root.is-present #anim-clips { display: none; }
   #anim-clips .clip-head { padding: 3px 8px 5px; font-size: 10px; font-weight: 700;
                            letter-spacing: 0.04em; text-transform: uppercase;
-                           color: rgba(255, 255, 255, 0.55); user-select: none; }
+                           color: var(--text-muted); user-select: none; }
   #anim-clips button { display: flex; align-items: center; gap: 6px; width: 100%;
-                       padding: 4px 8px; font: 12px/1.4 system-ui, sans-serif; text-align: left;
-                       color: #fff; background: none; border: none; border-radius: 0;
+                       padding: 4px 8px; font: 12px/1.4 var(--font-sans); text-align: left;
+                       color: var(--text-primary); background: none; border: none; border-radius: 0;
                        cursor: pointer; }
-  #anim-clips button:hover { background: rgba(255, 255, 255, 0.12); }
+  #anim-clips button:hover { background: var(--bg-surface-hover); }
   #anim-clips button.is-active { font-weight: 700; }
   /* Fixed-width marker column so the names keep one left edge whether or not a
      row carries the dot. */
@@ -426,23 +453,23 @@
      presentation mode exists to remove. */
   #parts-menu { position: fixed; z-index: 32; display: none; min-width: 168px; max-width: 300px;
                 max-height: 60vh; overflow-y: auto; padding: 4px;
-                background: rgba(20, 21, 25, 0.94); border: 1px solid rgba(255, 255, 255, 0.18);
-                border-radius: 0; box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.5); }
+                background: var(--bg-raised); border: 1px solid var(--border-subtle);
+                border-radius: 0; box-shadow: var(--shadow-float); }
   #parts-menu.show { display: block; }
   :root.is-present #parts-menu { display: none; }
   #parts-menu .parts-head { padding: 3px 8px 5px; font-size: 10px; font-weight: 700;
                             letter-spacing: 0.04em; text-transform: uppercase;
-                            color: rgba(255, 255, 255, 0.55); user-select: none; }
+                            color: var(--text-muted); user-select: none; }
   #parts-menu .parts-mesh { padding: 6px 8px 3px; font-size: 11px; font-weight: 700;
-                            color: rgba(255, 255, 255, 0.78); user-select: none;
+                            color: var(--text-secondary); user-select: none;
                             overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #parts-menu .parts-mesh + .parts-mesh, #parts-menu button + .parts-mesh {
-                            border-top: 1px solid rgba(255, 255, 255, 0.1); margin-top: 3px; }
+                            border-top: 1px solid var(--border-subtle); margin-top: 3px; }
   #parts-menu button { display: flex; align-items: center; gap: 6px; width: 100%;
-                       padding: 4px 8px 4px 14px; font: 12px/1.4 system-ui, sans-serif; text-align: left;
-                       color: #fff; background: none; border: none; border-radius: 0;
+                       padding: 4px 8px 4px 14px; font: 12px/1.4 var(--font-sans); text-align: left;
+                       color: var(--text-primary); background: none; border: none; border-radius: 0;
                        cursor: pointer; }
-  #parts-menu button:hover { background: rgba(255, 255, 255, 0.12); }
+  #parts-menu button:hover { background: var(--bg-surface-hover); }
   #parts-menu button.is-active { font-weight: 700; }
   #parts-menu .parts-mark { flex: 0 0 auto; width: 8px; font-size: 9px; line-height: 1; }
   #parts-menu .parts-name { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -517,7 +544,7 @@
          "Fullscreen" on a screen, "Enter VR" on a headset — and below it the
          panel runs Scene → Unattended → Title → Properties, the last of which
          GROWS with the shader's property count. A tuned shader pushed the
-         green button off the bottom of a 288px panel, so the one control a
+         blue button off the bottom of a 288px panel, so the one control a
          visitor is meant to press was the one they had to scroll for. -->
     <button class="btn btn--fs" id="fs-panel-btn" type="button" title="Show the shader full-screen with no controls">Fullscreen</button>
 
@@ -557,9 +584,20 @@
         <button class="btn" id="parts-btn" type="button" aria-haspopup="menu" aria-expanded="false" title="Assign this shader's materials to the model's meshes">Mesh materials…</button>
       </div>
       <div class="controls-row" style="margin-top:6px;">
+        <label class="ctl-label" for="light-select">Light</label>
+        <select id="light-select" title="The editor preview's lighting">
+          <option value="studio">Studio</option>
+          <option value="moon">Moon</option>
+          <option value="laboratory">Laboratory</option>
+          <option value="none">No light</option>
+          <option value="env">Environment map</option>
+        </select>
+      </div>
+      <div class="controls-row" style="margin-top:6px;">
         <label class="ctl-label" for="bg-color">Background</label>
         <input type="color" id="bg-color" class="color-input" title="Scene background color" />
       </div>
+      <label class="check" style="margin-top:6px;" title="A shader exported from FastShaders brings the lighting, background and subdivision it was previewed with. Its tuned property values always come along."><input type="checkbox" id="filelook-toggle" /> Use the look saved in the file</label>
       <label class="check" style="margin-top:6px;" title="Frames per second and the time between presented frames, over the top-left corner. The period includes vsync, so it reads the display's refresh rate until the shader actually misses frames."><input type="checkbox" id="stats-toggle" /> Show FPS and frame time</label>
     </div>
 
@@ -609,6 +647,10 @@
   var ROTATIONS = { sphere: "45 45 0", cube: "45 45 0", plane: "0 0 0", teapot: "15 35 0", bunny: "0 25 0", model: "0 0 0" };
 
   var DEFAULT_BG = "#303540", SPIN_BASE_DUR = 12000;  // dur at speed 1×
+  // The editor preview's own defaults (ShaderPreview.tsx DEFAULT_BG_COLOR,
+  // subdivisionSteps.ts): what an export that names no background or
+  // subdivision was SEEN with, so that is what its look means here.
+  var EDITOR_BG = "#808080", SUBDIVISION_DEFAULT = 64, SUBDIVISION_CAP = 128;
   var DEFAULT_TITLE_COLOR = "#ffffff", TITLE_MAX = 120;
   var state = {
     shaderSource: null,    // text of the current shader module (null = none)
@@ -622,6 +664,15 @@
     spinning: readStr("fs:viewerSpin", "1") !== "0",
     spinSpeed: clampSpeed(readNum("fs:viewerSpinSpeed", 1)),
     bgColor: isHex6(readStr("fs:viewerBg", DEFAULT_BG)) ? readStr("fs:viewerBg", DEFAULT_BG) : DEFAULT_BG,
+    // The editor preview's light rigs (LIGHT_PRESETS below), a viewing
+    // preference like the background.
+    lighting: isLighting(readStr("fs:viewerLighting", "studio")) ? readStr("fs:viewerLighting", "studio") : "studio",
+    // Take the lighting, background and subdivision a FastShaders export
+    // saved (readFileLook), so a piece looks as it did in the editor.
+    fileLook: readStr("fs:viewerFileLook", "1") !== "0",
+    // Segments per axis of the sphere, cube and plane: the editor's
+    // subdivision (64 by default), taken from the export that is shown.
+    subdivision: SUBDIVISION_DEFAULT,
     bounds: loadBounds(),  // { uniformName: {min,max} } persisted here (top origin)
     values: {},            // last slider value per uniform name
     // Mesh name -> part name, or null for "the shader's default material".
@@ -1510,9 +1561,10 @@
   // the shader triggers fs:uniforms, and onUniforms re-posts every stored one.
   function applyStateToStage() {
     post({ type: "fs:background", color: state.bgColor });
+    post({ type: "fs:lighting", mode: state.lighting });
     post({ type: "fs:spin", playing: state.spinning, dur: spinDur() });
     post({ type: "fs:stats-on", on: state.showStats });
-    if (state.geometry !== "sphere") setGeometry(state.geometry);
+    if (state.geometry !== "sphere" || state.subdivision !== SUBDIVISION_DEFAULT) setGeometry(state.geometry);
     if (state.showMaterials) post({ type: "fs:detach-shader" });
     else if (state.shaderSource) post({ type: "fs:shader", source: state.shaderSource });
     // Per-mesh material assignments. Posted here so the replay is complete in
@@ -1691,6 +1743,7 @@
       geometry: state.geometry,
       showMaterials: !!state.showMaterials,
       titleText: state.titleText || "",
+      subdivision: state.subdivision,
       // The exhibitor's tuning IS the artwork — losing it to a reload would
       // silently show the wrong piece. Small plain JSON, unlike the payloads
       // above; onUniforms picks these up as each slider's `current`.
@@ -1800,7 +1853,10 @@
       loadModelBuffer(rec.modelBytes, name(rec.modelName) || (rec.modelKind === "obj" ? "model.obj" : isSplatExt(rec.modelKind) ? "model." + rec.modelKind : "model.glb"));
     }
     if (typeof rec.shaderSource === "string" && rec.shaderSource && rec.shaderSource.length <= MAX_SAVED_SHADER) {
-      loadShaderText(rec.shaderSource, name(rec.shaderName) || "shader");
+      // false: resuming is not loading. The look and tuning the file brought
+      // were adopted when it was dropped, and what the exhibitor changed since
+      // is in the prefs and the record, which must win.
+      loadShaderText(rec.shaderSource, name(rec.shaderName) || "shader", false);
       if (customTitle) {
         state.titleText = customTitle.slice(0, TITLE_MAX);
         writePref("fs:viewerTitleText", state.titleText);
@@ -1822,9 +1878,14 @@
         if (typeof v === "number" ? isFinite(v) : isHex6(v)) state.values[k] = v;
       });
     }
+    var restoredSub = typeof rec.subdivision === "number" ? snapSubdivision(rec.subdivision) : state.subdivision;
+    var subChanged = restoredSub !== state.subdivision;
+    state.subdivision = restoredSub;
     if (typeof rec.geometry === "string" && isKnownGeometry(rec.geometry) && rec.geometry !== state.geometry) {
       geoSelect.value = rec.geometry;
       setGeometry(rec.geometry);
+    } else if (subChanged && isPrimitiveKey(state.geometry)) {
+      setGeometry(state.geometry);
     }
     if (rec.showMaterials && !matToggle.hidden && !state.showMaterials) matToggle.click();
   }
@@ -1835,10 +1896,21 @@
 
   // ── Geometry / model plumbing (all applied inside the iframe) ────────
   function isObjKey(k) { return k === "teapot" || k === "bunny"; }
+  // The editor's buildGeoAttr (src/engine/tslToPreviewHTML.ts), at the
+  // subdivision of the export on screen.
   function primAttr(kind) {
-    if (kind === "cube") return "primitive: box; width: 1.4; height: 1.4; depth: 1.4; segmentsWidth: 48; segmentsHeight: 48; segmentsDepth: 48";
-    if (kind === "plane") return "primitive: plane; width: 2; height: 2; segmentsWidth: 64; segmentsHeight: 64";
-    return "primitive: sphere; radius: 1; segmentsWidth: 64; segmentsHeight: 64";
+    var seg = Math.max(1, Math.min(SUBDIVISION_CAP, Math.round(state.subdivision) || SUBDIVISION_DEFAULT));
+    if (kind === "cube") return "primitive: box; width: 1.4; height: 1.4; depth: 1.4; segmentsWidth: " + seg + "; segmentsHeight: " + seg + "; segmentsDepth: " + seg;
+    if (kind === "plane") return "primitive: plane; width: 2; height: 2; segmentsWidth: " + seg + "; segmentsHeight: " + seg;
+    return "primitive: sphere; radius: 1; segmentsWidth: " + seg + "; segmentsHeight: " + seg;
+  }
+  function isPrimitiveKey(k) { return k === "sphere" || k === "cube" || k === "plane"; }
+  // The editor's snapSubdivision: the nearest power of two in 1…128, by
+  // doublings; anything unreadable is the default.
+  function snapSubdivision(v) {
+    if (typeof v !== "number" || !isFinite(v)) return SUBDIVISION_DEFAULT;
+    v = Math.max(1, Math.min(SUBDIVISION_CAP, v));
+    return Math.pow(2, Math.round(Math.log(v) / Math.LN2));
   }
   // Built-in OBJ models are fetched same-origin HERE (always works) and their
   // bytes shipped into the iframe, so the sandbox never needs cross-origin CORS.
@@ -1933,7 +2005,10 @@
       if (isSplatExt(mk) && !stageSplat) { reloadStageForSplat(); return; }
       var bytes = state.modelBytes, files = state.modelDecoderFiles || [];
       var send = function (dec) {
-        var msg = { type: "fs:model", modelType: mk, bytes: bytes, regen: mk === "obj", rotation: ROTATIONS[kind] };
+        // A dropped model keeps its OWN size, as in the editor (the camera
+        // follows it), so a shader reads the units the model was made in. A
+        // splat stays in its runtime's 1.6 frame, as in the editor.
+        var msg = { type: "fs:model", modelType: mk, bytes: bytes, regen: mk === "obj", rotation: ROTATIONS[kind], keepScale: !isSplatExt(mk) };
         if (dec) msg.decoders = dec;
         post(msg);
       };
@@ -2166,7 +2241,67 @@
   // ── end of the Gaussian-splat sniff twin ──
 
   // ── Shader / model loading ──────────────────────────────────────────
-  function loadShaderText(text, name) {
+  // ── The look an export saved ─────────────────────────────────────────
+  // Every FastShaders export carries the editor's preview settings in its
+  // trailing FASTSHADERS_PROJECT_V1 block (buildProjectState in
+  // src/engine/exportShader.ts; a single .glb carries it as its project
+  // view). Podest reads, BY NAME, only what changes the picture: the light
+  // rig, the background, the subdivision, and the tuned property values and
+  // their slider bounds. A file is adversarial: the block is capped, parsed
+  // with the prototype-key reviver, and each field validated as the editor
+  // validates it. A field the file leaves out is the editor's default, since
+  // that is what the author was looking at; no block at all reads as null.
+  var FS_LOOK_MAX_BYTES = 32 * 1024 * 1024, FS_LOOK_MAX_ENTRIES = 256;
+  function readFileLook(text) {
+    if (typeof text !== "string") return null;
+    var b = text.indexOf(FS_PROJECT_BEGIN);
+    if (b < 0) return null;
+    var e = text.indexOf(FS_PROJECT_END, b + FS_PROJECT_BEGIN.length);
+    if (e < 0 || e - b > FS_LOOK_MAX_BYTES) return null;
+    var p;
+    try { p = JSON.parse(text.slice(b + FS_PROJECT_BEGIN.length, e), fsJsonReviver); } catch (err) { return null; }
+    if (!fsIsObj(p) || p.version !== 1) return null;
+    var v = fsIsObj(p.preview) ? p.preview : {};
+    var look = { lighting: "studio", bgColor: EDITOR_BG, subdivision: SUBDIVISION_DEFAULT, values: {}, bounds: {} };
+    if (isLighting(v.lighting)) look.lighting = v.lighting;
+    if (typeof v.bgColor === "string") {
+      var m3 = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(v.bgColor);
+      // A colour the editor took but this page cannot read keeps the page's own.
+      look.bgColor = isHex6(v.bgColor) ? v.bgColor : m3 ? "#" + m3[1] + m3[1] + m3[2] + m3[2] + m3[3] + m3[3] : null;
+    }
+    if (v.subdivision !== undefined) look.subdivision = snapSubdivision(v.subdivision);
+    var n = 0;
+    if (fsIsObj(v.uniformValues)) Object.keys(v.uniformValues).forEach(function (k) {
+      var x = v.uniformValues[k];
+      if (n < FS_LOOK_MAX_ENTRIES && k !== "__proto__" && (typeof x === "number" ? isFinite(x) : isHex6(x))) { look.values[k] = x; n++; }
+    });
+    n = 0;
+    if (fsIsObj(v.uniformBounds)) Object.keys(v.uniformBounds).forEach(function (k) {
+      var x = v.uniformBounds[k];
+      if (n < FS_LOOK_MAX_ENTRIES && k !== "__proto__" && validBounds(x) && x.max > x.min) { look.bounds[k] = { min: x.min, max: x.max }; n++; }
+    });
+    return look;
+  }
+  // The tuning always comes along (it IS the artwork, and the module itself
+  // still holds the untuned numbers); lighting, background and subdivision
+  // only while "Use the look saved in the file" is on.
+  function adoptFileLook(look) {
+    if (!look) return;
+    Object.keys(look.values).forEach(function (k) { state.values[k] = look.values[k]; });
+    var bk = Object.keys(look.bounds);
+    if (bk.length) { bk.forEach(function (k) { state.bounds[k] = look.bounds[k]; }); saveBounds(); }
+    if (!state.fileLook) return;
+    setLighting(look.lighting);
+    if (look.bgColor) setBackground(look.bgColor);
+    if (look.subdivision !== state.subdivision) {
+      state.subdivision = look.subdivision;
+      if (isPrimitiveKey(state.geometry)) setGeometry(state.geometry);
+    }
+  }
+
+  // look: the text holding the project block (default: the shader text
+  // itself; a .glb passes its project view), or false to adopt nothing.
+  function loadShaderText(text, name, look) {
     // A DIFFERENT shader must not inherit tuning stored under colliding
     // auto-generated names: every FastShaders export calls its uniforms
     // property1/color1/…, so in a folder of independent exports the
@@ -2177,7 +2312,11 @@
     // restarts never pass through here at all (applyStateToStage reposts
     // fs:shader directly). applyRestored seeds the session record's values
     // AFTER this call for the same reason.
-    if (typeof text === "string" && text !== state.shaderSource) state.values = {};
+    var isNew = typeof text === "string" && text !== state.shaderSource;
+    if (isNew) state.values = {};
+    // After the reset, before the stage reports its uniforms (a postMessage
+    // round trip later), so onUniforms takes these as each slider's value.
+    if (isNew && look !== false) adoptFileLook(readFileLook(typeof look === "string" ? look : text));
     // A drop never arms and always disarms. Doing it HERE too (not only in
     // the fs:uniforms branch) covers a shader that fails to apply and so
     // never reports uniforms at all — otherwise the mic would stay live,
@@ -3067,7 +3206,7 @@
         showError("\u201c" + fsSafeName(model.name) + "\u201d: its stored shader could not be read (" + FS_REASON_TEXT[fsr.reason] + "), so only the model is shown.");
       } else if (fsr.state === "ok" && fsr.moduleText !== null && seq === loadSeq &&
           window.confirm("\u201c" + fsSafeName(model.name) + "\u201d contains a FastShaders shader. Run it on this model? It runs inside Podest's sandbox like a dropped .js \u2014 only continue if you trust where this file came from.")) {
-        loadShaderText(fsr.moduleText, model.name);
+        loadShaderText(fsr.moduleText, model.name, fsr.projectText);
         glbShader = true;
       }
       return true;
@@ -3320,12 +3459,35 @@
   // validate before it crosses into the iframe's attribute string anyway.
   var bgColorEl = document.getElementById("bg-color");
   bgColorEl.value = state.bgColor;
-  bgColorEl.addEventListener("input", function () {
-    var c = bgColorEl.value;
+  bgColorEl.addEventListener("input", function () { setBackground(bgColorEl.value); });
+  function setBackground(c) {
     if (!isHex6(c)) return;
     state.bgColor = c;
+    bgColorEl.value = c;
     writePref("fs:viewerBg", c);
     post({ type: "fs:background", color: c });
+  }
+
+  // Lighting: the editor preview's rigs. The Environment entry is listed only
+  // while it is the rig in use (an export that lit itself by its own map):
+  // with no map in the shader it is an empty rig, i.e. black.
+  var lightSelect = document.getElementById("light-select");
+  var lightEnvOpt = lightSelect.querySelector('option[value="env"]');
+  function syncLightSelect() { lightEnvOpt.hidden = state.lighting !== "env"; lightSelect.value = state.lighting; }
+  function setLighting(mode) {
+    if (!isLighting(mode)) return;
+    state.lighting = mode;
+    writePref("fs:viewerLighting", mode);
+    syncLightSelect();
+    post({ type: "fs:lighting", mode: mode });
+  }
+  syncLightSelect();
+  lightSelect.addEventListener("change", function () { setLighting(lightSelect.value); });
+  var fileLookToggle = document.getElementById("filelook-toggle");
+  fileLookToggle.checked = state.fileLook;
+  fileLookToggle.addEventListener("change", function () {
+    state.fileLook = fileLookToggle.checked;
+    writePref("fs:viewerFileLook", state.fileLook ? "1" : "0");
   });
 
   document.getElementById("reset-view").addEventListener("click", function () { post({ type: "fs:reset-camera" }); });
@@ -3585,9 +3747,11 @@
 
   // Walkable bound, in metres (a WebXR unit IS a metre in a local-floor
   // space). NAV_RADIUS is the requested 30-unit disc; NAV_INNER keeps the
-  // visitor from teleporting INSIDE the artwork (fit-bounds normalizes every
-  // mesh to 1.6 units, so 1.2 m from its centre clears it); NAV_HOME is how
-  // far back the rig places the head at entry and on the unattended return.
+  // visitor from teleporting INSIDE the artwork (a built-in shape is 1.6
+  // units, so 1.2 m from its centre clears it); NAV_HOME is how far back the
+  // rig places the head at entry and on the unattended return. All three are
+  // for a 1.6 m piece: a dropped model is shown at its ACTUAL size, and the
+  // VR document scales them by its frame (the fs-frame listener in buildXrDoc).
   // Worth knowing when tuning: at the 30 m edge a 1.6 m piece subtends ~3°,
   // i.e. a thumbnail — the bound is a leash, not a viewing distance.
   var NAV_RADIUS = 30, NAV_INNER = 1.2, NAV_HOME = 2.5;
@@ -3650,7 +3814,10 @@
       // attribute an animated GLB that plays on the flat stage froze at rest
       // pose in VR (the component was registered but nothing carried it). An
       // OBJ simply reports no clips, so the attribute is harmless there.
-      entityAttrs = 'fit-bounds="size: 1.6; regen: ' + (mk === "obj" ? "true" : "false") + '" ' +
+      // keepScale, as on the stage: the shader reads the model's own units,
+      // and VR shows it at that ACTUAL size (one unit = one metre); vr-nav's
+      // layout scales with the piece instead — see the fs-frame listener below.
+      entityAttrs = 'fit-bounds="size: 1.6; regen: ' + (mk === "obj" ? "true" : "false") + '; keepScale: true" ' +
         'gltf-anim="playing: ' + (state.animPlaying ? "true" : "false") +
         '; inPlace: ' + (state.animInPlace ? "true" : "false") +
         '; clip: ' + (state.animClip | 0) + '" ' +
@@ -3727,13 +3894,13 @@
     // requests it at all now that vr-nav draws the hands itself and
     // A-Frame's hand-tracking-controls (which would otherwise push the
     // feature at its own init) is gone — see the ensureHands comment.
-    L.push('<a-scene renderer="backend: webgl" vr-mode-ui="enabled: true" webxr="optionalFeatures: hand-tracking, bounded-floor" vr-nav="radius: ' + NAV_RADIUS + '; inner: ' + NAV_INNER + '; home: ' + NAV_HOME + '; target: ' + EYE + '" loading-screen="enabled: false" background="color: ' + bg + '">');
+    L.push('<a-scene renderer="backend: webgl" light="defaultLightsEnabled: false" vr-mode-ui="enabled: true" webxr="optionalFeatures: hand-tracking, bounded-floor" vr-nav="radius: ' + NAV_RADIUS + '; inner: ' + NAV_INNER + '; home: ' + NAV_HOME + '; target: ' + EYE + '" loading-screen="enabled: false" background="color: ' + bg + '">');
     // The rig is the teleport handle: three composes the XR pose with the
     // camera's PARENT world matrix (WebXRManager.updateUserCamera), so
     // moving this entity moves the visitor. It stays at the origin outside
     // VR, which is what keeps the flat orbit view byte-identical to before.
     L.push('  <a-entity id="rig" position="0 0 0">');
-    L.push('    <a-entity camera="fov: 24; active: true" look-controls="enabled: false" orbit-controls="target: ' + EYE + '; minDistance: 2; maxDistance: 80; initialPosition: 0 1.4 7; rotateSpeed: 0.5"></a-entity>');
+    L.push('    <a-entity camera="fov: 20; active: true" look-controls="enabled: false" orbit-controls="target: ' + EYE + '; minDistance: 2; maxDistance: 80; initialPosition: 0 1.4 8; rotateSpeed: 0.5"></a-entity>');
     // No hand-tracking-controls entities: vr-nav renders the joints itself,
     // under this rig, from the same poses it reads for the gesture. See the
     // ensureHands comment for why the A-Frame component cannot be used with
@@ -3743,9 +3910,19 @@
     L.push('  <a-entity id="spin-parent" position="' + EYE + '"' + spinAttr + '>');
     L.push('    <a-entity id="preview-entity" ' + entityAttrs + ' position="0 0 0" rotation="' + (ROTATIONS[kind] || "0 0 0") + '"></a-entity>');
     L.push('  </a-entity>');
-    STUDIO_LIGHTS.forEach(function (l) { L.push(l); });
+    lightTags(state.lighting).forEach(function (l) { L.push(l); });
     L.push('</a-scene>');
     L.push('<button id="vr-gate" type="button" hidden>Enter VR</button>');
+    // ACTUAL SCALE in VR (owner, 2026-12-01): a dropped model is shown at
+    // its own size, one model unit = one metre, and the visitor's layout
+    // follows the piece instead. On each fit (fs-frame, k = the model's
+    // longest side / 1.6): vr-nav's start distance, inner clearance and
+    // walkable disc scale by k (the start never closer than 0.6 m, the disc
+    // never under 30 m) and the floor grid with the disc; the piece floats
+    // centred at eye height as before unless it is taller than that, when it
+    // stands on the floor (centre at half its height); and the flat view
+    // before entering frames it the way the stage's applyFrame does.
+    L.push('<script>(function(){var EYE_Y=1.4,R0=' + NAV_RADIUS + ',I0=' + NAV_INNER + ',H0=' + NAV_HOME + ',baseCam=null;function fit(){var k=window.__fsFrame;if(!(k>0)||!isFinite(k))k=1;var sp=document.getElementById("spin-parent"),ent=document.getElementById("preview-entity"),scene=document.querySelector("a-scene"),camEl=document.querySelector("[camera]");if(!sp||!ent||!scene)return;var y=EYE_Y;try{var b=new THREE.Box3().setFromObject(ent.object3D);if(!b.isEmpty())y=Math.max(EYE_Y,(b.max.y-b.min.y)/2);}catch(e){}sp.object3D.position.y=y;var home=Math.max(0.6,H0*k),inner=Math.min(I0*k,home*0.8),radius=Math.max(R0,R0*k,home*2);scene.setAttribute("vr-nav",{radius:radius,inner:inner,home:home,target:{x:0,y:y,z:0}});var nav=scene.components["vr-nav"];if(nav&&nav.floor)nav.floor.scale.setScalar(radius/R0);var oc=camEl&&camEl.components&&camEl.components["orbit-controls"],cm=camEl&&camEl.getObject3D&&camEl.getObject3D("camera");if(scene.is("vr-mode")){try{if(nav&&nav.head&&nav.fwd)nav.recenter();}catch(e){}return;}if(!oc||!oc.controls||!cm)return;if(!baseCam)baseCam={min:oc.data.minDistance,max:oc.data.maxDistance,near:cm.near,far:cm.far};var c=oc.controls;oc.data.minDistance=c.minDistance=baseCam.min*k;oc.data.maxDistance=c.maxDistance=baseCam.max*k;cm.near=Math.min(baseCam.near,0.5*k);cm.far=Math.max(baseCam.far,radius*4);cm.updateProjectionMatrix();c.target.set(0,y,0);cm.position.set(0,y,8*k);if(c.target0)c.target0.copy(c.target);if(c.position0)c.position0.copy(cm.position);try{c.update();}catch(e){}}window.addEventListener("fs-frame",function(){setTimeout(fit,0);});})();<\/script>');
     // Shader + tuned values, all baked. The shader blob is minted in the
     // popup (its own origin), so nothing here outlives that document.
     L.push('<script>');
@@ -3864,20 +4041,49 @@
     L.push('<\/script>');
   }
 
-  // The studio light rig, shared by the stage doc and the XR popup so the two
-  // documents cannot drift (it mirrors LIGHT_PRESETS.studio in the editor's
-  // tslToPreviewHTML.ts — podest is standalone and cannot import it).
-  var STUDIO_LIGHTS = [
-    '  <a-light type="directional" color="#ffffff" position="-3 4 2" intensity="2.5"></a-light>',
-    '  <a-light type="directional" color="#d4e5ff" position="2 3 -4" intensity="2.0"></a-light>',
-    '  <a-light type="directional" color="#e8e8e8" position="4 1 3" intensity="0.6"></a-light>',
-    '  <a-light type="ambient" color="#ffffff" intensity="0.15"></a-light>',
-  ];
+  // The light rigs, shared by the stage doc and the XR popup so the two
+  // documents cannot drift. A TWIN of LIGHT_PRESETS in the editor's
+  // src/engine/tslToPreviewHTML.ts (podest is standalone and cannot import
+  // it); src/podestLook.test.ts holds the two equal. `none` and `env` are
+  // EMPTY on purpose: `env` lets the shader's own environment map light the
+  // model, and every scene says `light="defaultLightsEnabled: false"`, or
+  // A-Frame would light an empty rig with its own defaults.
+  var LIGHT_PRESETS = {
+    studio: [
+      { type: "directional", color: "#ffffff", position: "-3 4 2", intensity: 2.5 },
+      { type: "directional", color: "#d4e5ff", position: "2 3 -4", intensity: 2.0 },
+      { type: "directional", color: "#e8e8e8", position: "4 1 3", intensity: 0.6 },
+      { type: "ambient", color: "#ffffff", intensity: 0.15 }
+    ],
+    moon: [
+      { type: "directional", color: "#cfd8ff", position: "-4 1.5 2", intensity: 4.0 },
+      { type: "ambient", color: "#1a1f33", intensity: 0.05 }
+    ],
+    laboratory: [
+      { type: "ambient", color: "#ffffff", intensity: 2.5 }
+    ],
+    none: [],
+    env: []
+  };
+  function isLighting(v) { return v === "studio" || v === "moon" || v === "laboratory" || v === "none" || v === "env"; }
+  // The rig as <a-light> markup for a document's initial scene; a live
+  // change goes through the stage's setLighting with the same table.
+  function lightTags(mode) {
+    return (LIGHT_PRESETS[isLighting(mode) ? mode : "studio"]).map(function (l) {
+      return '  <a-light type="' + l.type + '" color="' + l.color + '"' + (l.position ? ' position="' + l.position + '"' : '') + ' intensity="' + l.intensity + '"></a-light>';
+    });
+  }
 
   function pushFitBounds(L) {
     L.push('<script>');
     L.push('(function(){');
     L.push('  if(!window.AFRAME||AFRAME.components["fit-bounds"])return;');
+    // The camera FRAME: how many scene units the shown shape's 1.6 box is. 1
+    // for every built-in; a dropped model keeps its OWN size (keepScale, the
+    // editor's rule since 2026-11-16), so fit sets its longest side / 1.6 and
+    // the stage scales the orbit camera by it (applyFrame in buildStageDoc;
+    // the VR popup scales the piece instead). Clamped like the editor's.
+    L.push('  function setFrame(k){if(!window.__fsSetFrame){window.__fsFrame=1;window.__fsSetFrame=function(v){v=v>0&&isFinite(v)?Math.min(1e5,Math.max(1e-3,v)):1;if(v===window.__fsFrame)return;window.__fsFrame=v;try{window.dispatchEvent(new Event("fs-frame"));}catch(e){}};}window.__fsSetFrame(k);}');
     // three's OBJLoader invents flat per-face normals for a file with no vn
     // line, and the regen path took them for authored ones and split every
     // corner, so a displaced bare OBJ (the Stanford bunny) tore into loose
@@ -3886,7 +4092,7 @@
     // twin in src/engine/tslToPreviewHTML.ts -- keep the two in step.
     L.push('  function patchObjNormals(){var C=(AFRAME.THREE&&AFRAME.THREE.OBJLoader)||THREE.OBJLoader,P=C&&C.prototype;if(!P||typeof P.parse!=="function"||P.__fsBareObjNormals)return;var parse=P.parse;P.parse=function(text){var group=parse.apply(this,arguments);if(typeof text==="string"&&group&&typeof group.traverse==="function"&&!/^[ \\t]*vn[ \\t]/m.test(text)){group.traverse(function(o){if(o.isMesh&&o.geometry&&o.geometry.attributes&&o.geometry.attributes.normal)o.geometry.deleteAttribute("normal");});}return group;};P.__fsBareObjNormals=true;}');
     L.push('  patchObjNormals();');
-    L.push('  function mergeByPosition(geom){var pos=geom.attributes.position;if(!pos)return geom;var oldIndex=geom.index,precision=1e4,lookup=Object.create(null),newPositions=[],remap=new Uint32Array(pos.count),nextIndex=0;for(var i=0;i<pos.count;i++){var x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);var key=Math.round(x*precision)+"_"+Math.round(y*precision)+"_"+Math.round(z*precision);var idx=lookup[key];if(idx===undefined){idx=nextIndex++;lookup[key]=idx;newPositions.push(x,y,z);}remap[i]=idx;}var indexCount=oldIndex?oldIndex.count:pos.count;var Arr=nextIndex<65535?Uint16Array:Uint32Array;var newIndex=new Arr(indexCount);if(oldIndex){for(var j=0;j<indexCount;j++)newIndex[j]=remap[oldIndex.getX(j)];}else{for(var k=0;k<indexCount;k++)newIndex[k]=remap[k];}var merged=new THREE.BufferGeometry();merged.setAttribute("position",new THREE.BufferAttribute(new Float32Array(newPositions),3));merged.setIndex(new THREE.BufferAttribute(newIndex,1));return merged;}');
+    L.push('  function mergeByPosition(geom,weld){var pos=geom.attributes.position;if(!pos)return geom;var oldIndex=geom.index,precision=weld>0&&isFinite(weld)?weld:1e4,lookup=Object.create(null),newPositions=[],remap=new Uint32Array(pos.count),nextIndex=0;for(var i=0;i<pos.count;i++){var x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);var key=Math.round(x*precision)+"_"+Math.round(y*precision)+"_"+Math.round(z*precision);var idx=lookup[key];if(idx===undefined){idx=nextIndex++;lookup[key]=idx;newPositions.push(x,y,z);}remap[i]=idx;}var indexCount=oldIndex?oldIndex.count:pos.count;var Arr=nextIndex<65535?Uint16Array:Uint32Array;var newIndex=new Arr(indexCount);if(oldIndex){for(var j=0;j<indexCount;j++)newIndex[j]=remap[oldIndex.getX(j)];}else{for(var k=0;k<indexCount;k++)newIndex[k]=remap[k];}var merged=new THREE.BufferGeometry();merged.setAttribute("position",new THREE.BufferAttribute(new Float32Array(newPositions),3));merged.setIndex(new THREE.BufferAttribute(newIndex,1));return merged;}');
     // The spherical projection SEAMS at the -X half-plane, where atan2 wraps and
     // u jumps a whole period; an indexed mesh shares one vertex across that step, so
     // every straddling triangle crushes the whole texture into itself (245 of
@@ -3911,7 +4117,7 @@
     // first; every other attribute keeps its form. Full rationale on the
     // editor twin in src/engine/tslToPreviewHTML.ts -- keep the two in step.
     L.push('  function dequantize(g){var names=["position","normal","tangent"];for(var n=0;n<names.length;n++){var a=g.getAttribute(names[n]);if(!a||a.array instanceof Float32Array)continue;var size=a.itemSize,out=new Float32Array(a.count*size);for(var i=0;i<a.count;i++){out[i*size]=a.getX(i);if(size>1)out[i*size+1]=a.getY(i);if(size>2)out[i*size+2]=a.getZ(i);if(size>3)out[i*size+3]=a.getW(i);}g.setAttribute(names[n],new THREE.BufferAttribute(out,size,false));}}');
-    L.push('  AFRAME.registerComponent("fit-bounds",{schema:{size:{type:"number",default:1.6},regen:{type:"boolean",default:false}},init:function(){this.el.addEventListener("model-loaded",this.fit.bind(this));},fit:function(){var root=this.el.getObject3D("mesh");if(!root)return;var regen=this.data.regen,target=this.data.size;root.updateMatrixWorld(true);var animated=!!(root.animations&&root.animations.length);var rootInv=new THREE.Matrix4().copy(root.matrixWorld).invert();var pre=new THREE.Matrix4().multiplyMatrices(root.matrix,rootInv);var entries=[],skinned=false,splatSeen=false;root.traverse(function(node){if(node.isGaussianSplat){splatSeen=true;return;}if(!node.isMesh||!node.geometry)return;if(node.isSkinnedMesh||node.isInstancedMesh){skinned=true;return;}entries.push({node:node,m:new THREE.Matrix4().multiplyMatrices(pre,node.matrixWorld)});});if(splatSeen)return;if(skinned||animated){var wbox=new THREE.Box3().setFromObject(root);if(wbox.isEmpty())return;var wsize=new THREE.Vector3(),wcenter=new THREE.Vector3();wbox.getSize(wsize);wbox.getCenter(wcenter);var ws=target/(Math.max(wsize.x,wsize.y,wsize.z)||1);root.position.sub(wcenter.multiplyScalar(ws));root.scale.setScalar(ws);return;}if(!entries.length)return;var box=new THREE.Box3();for(var i=0;i<entries.length;i++){var g0=entries[i].node.geometry;if(!g0.boundingBox)g0.computeBoundingBox();if(g0.boundingBox)box.union(g0.boundingBox.clone().applyMatrix4(entries[i].m));}if(box.isEmpty())return;var ext=new THREE.Vector3(),center=new THREE.Vector3();box.getSize(ext);box.getCenter(center);var s=target/(Math.max(ext.x,ext.y,ext.z)||1);var N=new THREE.Matrix4().makeScale(s,s,s).multiply(new THREE.Matrix4().makeTranslation(-center.x,-center.y,-center.z));for(var e=0;e<entries.length;e++){var node=entries[e].node;var bake=new THREE.Matrix4().multiplyMatrices(N,entries[e].m);var g=node.geometry.clone();dequantize(g);g.applyMatrix4(bake);if(bake.determinant()<0)flipWinding(g);if(regen){var src=g,hadUv=!!src.attributes.uv,hadNormal=!!src.attributes.normal;g=mergeByPosition(src);g.computeVertexNormals();g.computeBoundingBox();var c=new THREE.Vector3();g.boundingBox.getCenter(c);var nrm=g.attributes.normal,pos=g.attributes.position;var inward=0,sampled=0,step=Math.max(1,Math.floor(pos.count/200));for(var sv=0;sv<pos.count;sv+=step){var dot=(pos.getX(sv)-c.x)*nrm.getX(sv)+(pos.getY(sv)-c.y)*nrm.getY(sv)+(pos.getZ(sv)-c.z)*nrm.getZ(sv);if(dot<0)inward++;sampled++;}var flipped=false;if(sampled>0&&inward*2>sampled){flipWinding(g);g.computeVertexNormals();flipped=true;}if(hadUv||hadNormal)g=splitByAuthored(src,g,flipped);if(!hadUv)sphericalUVs(g,c);}else{if(!g.attributes.normal&&g.attributes.position)g.computeVertexNormals();if(!g.attributes.uv&&g.attributes.position){g.computeBoundingBox();var c0=new THREE.Vector3();g.boundingBox.getCenter(c0);sphericalUVs(g,c0);}}node.geometry=g;}root.traverse(function(node){node.position.set(0,0,0);node.quaternion.set(0,0,0,1);node.scale.set(1,1,1);});root.updateMatrixWorld(true);}});');
+    L.push('  AFRAME.registerComponent("fit-bounds",{schema:{size:{type:"number",default:1.6},regen:{type:"boolean",default:false},keepScale:{type:"boolean",default:false}},init:function(){this.el.addEventListener("model-loaded",this.fit.bind(this));},remove:function(){setFrame(1);},fit:function(){var root=this.el.getObject3D("mesh");if(!root)return;var regen=this.data.regen,target=this.data.size,keep=this.data.keepScale===true;root.updateMatrixWorld(true);var animated=!!(root.animations&&root.animations.length);var rootInv=new THREE.Matrix4().copy(root.matrixWorld).invert();var pre=new THREE.Matrix4().multiplyMatrices(root.matrix,rootInv);var entries=[],skinned=false,splatSeen=false;root.traverse(function(node){if(node.isGaussianSplat){splatSeen=true;return;}if(!node.isMesh||!node.geometry)return;if(node.isSkinnedMesh||node.isInstancedMesh){skinned=true;return;}entries.push({node:node,m:new THREE.Matrix4().multiplyMatrices(pre,node.matrixWorld)});});if(splatSeen){setFrame(1);return;}if(skinned||animated){var wbox=new THREE.Box3().setFromObject(root);if(wbox.isEmpty()){setFrame(1);return;}var wsize=new THREE.Vector3(),wcenter=new THREE.Vector3();wbox.getSize(wsize);wbox.getCenter(wcenter);var wlong=Math.max(wsize.x,wsize.y,wsize.z)||1;var ws=keep?1:target/wlong;root.position.sub(wcenter.multiplyScalar(ws));if(!keep)root.scale.setScalar(ws);setFrame(wlong*ws/target);return;}if(!entries.length){setFrame(1);return;}var box=new THREE.Box3();for(var i=0;i<entries.length;i++){var g0=entries[i].node.geometry;if(!g0.boundingBox)g0.computeBoundingBox();if(g0.boundingBox)box.union(g0.boundingBox.clone().applyMatrix4(entries[i].m));}if(box.isEmpty()){setFrame(1);return;}var ext=new THREE.Vector3(),center=new THREE.Vector3();box.getSize(ext);box.getCenter(center);var longest=Math.max(ext.x,ext.y,ext.z)||1,fitScale=target/longest,s=keep?1:fitScale;var N=new THREE.Matrix4().makeScale(s,s,s).multiply(new THREE.Matrix4().makeTranslation(-center.x,-center.y,-center.z));for(var e=0;e<entries.length;e++){var node=entries[e].node;var bake=new THREE.Matrix4().multiplyMatrices(N,entries[e].m);var g=node.geometry.clone();dequantize(g);g.applyMatrix4(bake);if(bake.determinant()<0)flipWinding(g);if(regen){var src=g,hadUv=!!src.attributes.uv,hadNormal=!!src.attributes.normal;g=mergeByPosition(src,1e4*fitScale/s);g.computeVertexNormals();g.computeBoundingBox();var c=new THREE.Vector3();g.boundingBox.getCenter(c);var nrm=g.attributes.normal,pos=g.attributes.position;var inward=0,sampled=0,step=Math.max(1,Math.floor(pos.count/200));for(var sv=0;sv<pos.count;sv+=step){var dot=(pos.getX(sv)-c.x)*nrm.getX(sv)+(pos.getY(sv)-c.y)*nrm.getY(sv)+(pos.getZ(sv)-c.z)*nrm.getZ(sv);if(dot<0)inward++;sampled++;}var flipped=false;if(sampled>0&&inward*2>sampled){flipWinding(g);g.computeVertexNormals();flipped=true;}if(hadUv||hadNormal)g=splitByAuthored(src,g,flipped);if(!hadUv)sphericalUVs(g,c);}else{if(!g.attributes.normal&&g.attributes.position)g.computeVertexNormals();if(!g.attributes.uv&&g.attributes.position){g.computeBoundingBox();var c0=new THREE.Vector3();g.boundingBox.getCenter(c0);sphericalUVs(g,c0);}}node.geometry=g;}root.traverse(function(node){node.position.set(0,0,0);node.quaternion.set(0,0,0,1);node.scale.set(1,1,1);});root.updateMatrixWorld(true);setFrame(longest*s/target);}});');
     L.push('})();');
     L.push('<\/script>');
   }
@@ -4240,12 +4446,14 @@
     // one quiet retry every 10 min); each fresh document re-posts this same
     // sticky message, so the accurate cause is what stays on screen.
     var S = [];
-    S.push('<a-scene vr-mode-ui="enabled: false" loading-screen="enabled: false" background="color: ' + bg + '">');
-    S.push('  <a-entity camera="fov: 24; active: true" look-controls="enabled: false" orbit-controls="target: 0 0 0; minDistance: 2; maxDistance: 80; initialPosition: 0 0 7; rotateSpeed: 0.5"></a-entity>');
+    // The editor preview's camera, exactly (fov 20 at distance 8), so a
+    // piece is framed as its author saw it.
+    S.push('<a-scene vr-mode-ui="enabled: false" loading-screen="enabled: false" light="defaultLightsEnabled: false" background="color: ' + bg + '">');
+    S.push('  <a-entity camera="fov: 20; active: true" look-controls="enabled: false" orbit-controls="target: 0 0 0; minDistance: 2; maxDistance: 80; initialPosition: 0 0 8; rotateSpeed: 0.5"></a-entity>');
     S.push('  <a-entity id="spin-parent"' + spinAttr + '>');
-    S.push('    <a-entity id="preview-entity" geometry="primitive: sphere; radius: 1; segmentsWidth: 64; segmentsHeight: 64" material="color: #808080" position="0 0 0" rotation="45 45 0"></a-entity>');
+    S.push('    <a-entity id="preview-entity" geometry="' + primAttr("sphere") + '" material="color: #808080" position="0 0 0" rotation="45 45 0"></a-entity>');
     S.push('  </a-entity>');
-    STUDIO_LIGHTS.forEach(function (l) { S.push(l); });
+    lightTags(state.lighting).forEach(function (l) { S.push(l); });
     S.push('</a-scene>');
     L.push('<div id="scene-slot"></div>');
     L.push('<script>');
@@ -4299,7 +4507,7 @@
     // the runtime <script> because the parent built it for a splat model.
     L.push('  var DEC_FILES=' + jsonForScript(DECODER_FILES) + ',DEC_MAX=' + DECODER_MAX_BYTES + ';');
     L.push('  function fillDec(dec){var t=window.__fsDecoderUrls;if(!t||!dec||typeof dec!=="object")return;for(var i=0;i<DEC_FILES.length;i++){var n=DEC_FILES[i];if(t[n]||!Object.prototype.hasOwnProperty.call(dec,n))continue;var v=dec[n],w=n.slice(-5)===".wasm";if(w?!(v instanceof ArrayBuffer&&v.byteLength>0&&v.byteLength<=DEC_MAX):!(typeof v==="string"&&v.length>0&&v.length<=DEC_MAX))continue;try{t[n]=URL.createObjectURL(new Blob([v],{type:w?"application/wasm":"text/javascript"}));}catch(e){}}}');
-    L.push('  function setModel(kind,bytes,regen,rot,dec){try{if(window.FastShaders&&FastShaders.decoders)FastShaders.decoders.clearError();}catch(e){}clearGeo();fillDec(dec);try{if(modelUrl)URL.revokeObjectURL(modelUrl);}catch(e){}var splat=kind==="splat"||kind==="spz"||kind==="ply"||kind==="ksplat";var mime=kind==="obj"?"text/plain":splat?"application/octet-stream":"model/gltf-binary";modelUrl=URL.createObjectURL(new Blob([bytes],{type:mime}));if(splat){entity.setAttribute("fit-bounds","size: 1.6; regen: false");entity.setAttribute("splat-model","src: url("+modelUrl+"); kind: "+kind+"; size: 1.6");}else{entity.setAttribute("fit-bounds","size: 1.6; regen: "+(regen?"true":"false"));entity.setAttribute("gltf-anim","");if(kind==="obj")entity.setAttribute("obj-model","obj: url("+modelUrl+")");else entity.setAttribute("gltf-model","url("+modelUrl+")");}entity.setAttribute("rotation",rot||"0 0 0");if(attached)reportUniforms();}');
+    L.push('  function setModel(kind,bytes,regen,rot,dec,keep){try{if(window.FastShaders&&FastShaders.decoders)FastShaders.decoders.clearError();}catch(e){}clearGeo();fillDec(dec);try{if(modelUrl)URL.revokeObjectURL(modelUrl);}catch(e){}var splat=kind==="splat"||kind==="spz"||kind==="ply"||kind==="ksplat";var mime=kind==="obj"?"text/plain":splat?"application/octet-stream":"model/gltf-binary";modelUrl=URL.createObjectURL(new Blob([bytes],{type:mime}));if(splat){entity.setAttribute("fit-bounds","size: 1.6; regen: false");entity.setAttribute("splat-model","src: url("+modelUrl+"); kind: "+kind+"; size: 1.6");}else{entity.setAttribute("fit-bounds","size: 1.6; regen: "+(regen?"true":"false")+(keep?"; keepScale: true":""));entity.setAttribute("gltf-anim","");if(kind==="obj")entity.setAttribute("obj-model","obj: url("+modelUrl+")");else entity.setAttribute("gltf-model","url("+modelUrl+")");}entity.setAttribute("rotation",rot||"0 0 0");if(attached)reportUniforms();}');
     // Colour uniforms mutate in place via .set() — assigning a hex string to
     // .value would replace the THREE.Color object with a string.
     L.push('  function setUniform(name,value){var comp=entity&&entity.components&&entity.components.shader;if(!comp||!comp._propertyUniforms||!comp._propertyUniforms[name])return;var u=comp._propertyUniforms[name];if(u.value&&u.value.isColor){try{u.value.set(value);}catch(e){}}else{u.value=value;}}');
@@ -4313,8 +4521,19 @@
     // saveView pins the CURRENT framing as what reset() returns to, so the
     // idle return in fullscreen restores the framing the exhibitor chose —
     // not the boot camera.
+    // setLighting: the mode is a NAME looked up in the baked table, so nothing
+    // but a known rig can reach the scene. The sweep removes every <a-light>,
+    // exactly like the editor's live swap.
+    L.push('  var LIGHTS=' + jsonForScript(LIGHT_PRESETS) + ',lightMode=' + jsonForScript(isLighting(state.lighting) ? state.lighting : "studio") + ';');
+    L.push('  function setLighting(mode){if(!Object.prototype.hasOwnProperty.call(LIGHTS,mode)||mode===lightMode)return;lightMode=mode;var s=document.querySelector("a-scene");if(!s)return;var old=s.querySelectorAll("a-light");for(var i=0;i<old.length;i++)old[i].parentNode.removeChild(old[i]);var list=LIGHTS[mode];for(var j=0;j<list.length;j++){var l=list[j],el=document.createElement("a-light");el.setAttribute("type",l.type);el.setAttribute("color",l.color);if(l.position)el.setAttribute("position",l.position);el.setAttribute("intensity",String(l.intensity));s.appendChild(el);}}');
+    // applyFrame: twin of the editor bridge's. A dropped model keeps its own
+    // size (fit-bounds keepScale), so the camera scales with it: position,
+    // orbit target, reset home (saveView's too), zoom range and clipping
+    // planes together, i.e. the same framing at that model's size.
+    L.push('  var frameK=1,frameTries=0;function applyFrame(){var oc=camEl&&camEl.components&&camEl.components["orbit-controls"];if(!oc||!oc.controls){if(frameTries++<200)setTimeout(applyFrame,50);return;}frameTries=0;var k=window.__fsFrame;if(!(k>0)||!isFinite(k))k=1;if(k===frameK)return;var r=k/frameK;frameK=k;var c=oc.controls,d=oc.data;if(d){if(d.minDistance>0)d.minDistance*=r;if(d.maxDistance>0)d.maxDistance*=r;}var cm=camEl.getObject3D&&camEl.getObject3D("camera");if(cm){cm.position.multiplyScalar(r);if(cm.near>0)cm.near*=r;if(cm.far>0)cm.far*=r;if(typeof cm.updateProjectionMatrix==="function")cm.updateProjectionMatrix();}if(c.target)c.target.multiplyScalar(r);if(c.position0)c.position0.multiplyScalar(r);if(c.target0)c.target0.multiplyScalar(r);if(d){c.minDistance=d.minDistance;c.maxDistance=d.maxDistance;}try{c.update();}catch(e){}}');
+    L.push('  window.addEventListener("fs-frame",applyFrame);');
     L.push('  function saveView(){var oc=camEl&&camEl.components&&camEl.components["orbit-controls"];if(oc&&oc.controls&&typeof oc.controls.saveState==="function"){try{oc.controls.saveState();}catch(e){}}}');
-    L.push('  window.addEventListener("message",function(e){if(e.source!==window.parent)return;var m=e.data;if(!m)return;switch(m.type){case"fs:shader":applyShaderSource(m.source);break;case"fs:detach-shader":detachShader();break;case"fs:geometry":setPrimitive(m.geometryAttr,m.rotation);break;case"fs:model":setModel(m.modelType,m.bytes,m.regen,m.rotation,m.decoders);break;case"fs:uniform":setUniform(m.name,m.value);break;case"fs:uniform-set":if(m.values&&typeof m.values==="object")for(var k in m.values)if(Object.prototype.hasOwnProperty.call(m.values,k))setUniform(k,m.values[k]);break;case"fs:assign-part":assignPart(m.mesh,m.part);break;case"fs:context-hook":ctxHook=!!m.on;break;case"fs:spin":setSpin(m.playing,m.dur);break;case"fs:stats-on":setStats(m.on);break;case"fs:background":setBackground(m.color);break;case"fs:reset-camera":resetCamera();break;case"fs:save-view":saveView();break;}});');
+    L.push('  window.addEventListener("message",function(e){if(e.source!==window.parent)return;var m=e.data;if(!m)return;switch(m.type){case"fs:shader":applyShaderSource(m.source);break;case"fs:detach-shader":detachShader();break;case"fs:geometry":setPrimitive(m.geometryAttr,m.rotation);break;case"fs:model":setModel(m.modelType,m.bytes,m.regen,m.rotation,m.decoders,m.keepScale===true);break;case"fs:lighting":setLighting(m.mode);break;case"fs:uniform":setUniform(m.name,m.value);break;case"fs:uniform-set":if(m.values&&typeof m.values==="object")for(var k in m.values)if(Object.prototype.hasOwnProperty.call(m.values,k))setUniform(k,m.values[k]);break;case"fs:assign-part":assignPart(m.mesh,m.part);break;case"fs:context-hook":ctxHook=!!m.on;break;case"fs:spin":setSpin(m.playing,m.dur);break;case"fs:stats-on":setStats(m.on);break;case"fs:background":setBackground(m.color);break;case"fs:reset-camera":resetCamera();break;case"fs:save-view":saveView();break;}});');
     // kickResize: a fresh WebGPU boot can record a stale/zero canvas size,
     // leaving the scene unpainted until renderer.setSize re-runs (the "blank
     // until the window is resized" bug) — re-run A-Frame's resize path a few

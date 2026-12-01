@@ -287,7 +287,7 @@ describe('podest decoders: the wiring (source)', () => {
     expect(setModel).toBeTruthy();
     expect(setModel!.indexOf('fillDec(dec)')).toBeGreaterThan(-1);
     expect(setModel!.indexOf('fillDec(dec)')).toBeLessThan(setModel!.indexOf('setAttribute("gltf-model"'));
-    expect(page).toContain('case"fs:model":setModel(m.modelType,m.bytes,m.regen,m.rotation,m.decoders);break;');
+    expect(page).toContain('case"fs:model":setModel(m.modelType,m.bytes,m.regen,m.rotation,m.decoders,m.keepScale===true);break;');
     expect(page).toContain("L.push('  var DEC_FILES=' + jsonForScript(DECODER_FILES) + ',DEC_MAX=' + DECODER_MAX_BYTES + ';');");
   });
 

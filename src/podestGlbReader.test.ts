@@ -302,7 +302,7 @@ describe('podest.html wiring (source pins)', () => {
     expect(confirm).toBeGreaterThan(read);
     expect(dispatch.slice(confirm)).toContain('fsSafeName(model.name)');
     expect(dispatch.slice(confirm)).toContain('contains a FastShaders shader');
-    expect(dispatch.indexOf('loadShaderText(fsr.moduleText, model.name)')).toBeGreaterThan(confirm);
+    expect(dispatch.indexOf('loadShaderText(fsr.moduleText, model.name, fsr.projectText)')).toBeGreaterThan(confirm);
     expect(dispatch).toContain('noteRestoreLimits(!!model, !!shader || glbShader)');
   });
 

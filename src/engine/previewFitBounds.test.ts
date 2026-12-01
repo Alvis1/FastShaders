@@ -71,7 +71,7 @@ function loadComponent(): FitComponent {
 }
 
 /** podest.html's fit-bounds twin: each helper is one `L.push('  <needle>…');` line. */
-const PODEST_FIT_PUSHES = ['function mergeByPosition', 'function rawComponent', 'function expandAttribute', 'function splitUVSeam', 'function splitByAuthored', 'function sphericalUVs', 'function flipWinding', 'function dequantize', 'AFRAME.registerComponent("fit-bounds"'];
+const PODEST_FIT_PUSHES = ['function setFrame', 'function mergeByPosition', 'function rawComponent', 'function expandAttribute', 'function splitUVSeam', 'function splitByAuthored', 'function sphericalUVs', 'function flipWinding', 'function dequantize', 'AFRAME.registerComponent("fit-bounds"'];
 
 /** The payloads of those lines, each passed through `payload`, joined into one script. */
 function podestPushes(needles: string[], payload: (body: string) => string): string {
@@ -994,20 +994,50 @@ describe('fit-bounds keepScale: a dropped model keeps its own size', () => {
 });
 
 describe('podest fit-bounds twin', () => {
-  function loadPodestComponent(): FitComponent {
+  function loadPodestComponent(win: Record<string, unknown> = {}): FitComponent {
     // The payloads quote with " so the single-quoted host string needs no
     // unescaping.
     const script = podestPushes(PODEST_FIT_PUSHES, (body) => {
       expect(body).not.toContain("\\'");
       return body;
     });
-    const comp = evalFit(script, false);
+    const comp = evalFit(script, win);
     expect(comp, 'podest fit-bounds was not registered').toBeTruthy();
     return comp;
   }
 
   const runPodestFit = (root: THREE.Object3D, regen = true) =>
     loadPodestComponent().fit.call({ el: { getObject3D: () => root }, data: { size: 1.6, regen } });
+
+  // A dropped model keeps its own size in podest too (keepScale): before the
+  // twin learned it, podest normalized every GLB to 1.6 while the editor kept
+  // it, so a position-driven shader read different units on the two surfaces.
+  it('keeps a dropped model its own size and sets the same camera frame as the editor', () => {
+    const build = (): THREE.Object3D => {
+      const root = new THREE.Object3D();
+      const group = new THREE.Object3D();
+      group.scale.setScalar(0.01);
+      group.position.set(3, 0, 0);
+      root.add(group);
+      group.add(new THREE.Mesh(bare(new THREE.SphereGeometry(100, 32, 16)), new THREE.MeshBasicMaterial()));
+      return root;
+    };
+    for (const regen of [false, true]) {
+      const editorRoot = build(), podestRoot = build();
+      const editorWin: Record<string, unknown> = {}, podestWin: Record<string, unknown> = {};
+      evalFit(editorFitBody(), editorWin).fit.call({ el: { getObject3D: () => editorRoot }, data: { size: 1.6, regen, keepScale: true } });
+      const podest = loadPodestComponent(podestWin);
+      podest.fit.call({ el: { getObject3D: () => podestRoot }, data: { size: 1.6, regen, keepScale: true } });
+      expect(longestAxis(attributeBounds(podestRoot))).toBeCloseTo(2, 4);
+      expect(podestWin.__fsFrame).toBeCloseTo(editorWin.__fsFrame as number, 9);
+      const e = (editorRoot.children[0].children[0] as THREE.Mesh).geometry;
+      const p = (podestRoot.children[0].children[0] as THREE.Mesh).geometry;
+      expect(p.attributes.position.count).toBe(e.attributes.position.count);
+      expect(Array.from(p.attributes.position.array)).toEqual(Array.from(e.attributes.position.array));
+      podest.remove!();
+      expect(podestWin.__fsFrame).toBe(1);
+    }
+  });
 
   it('splits the UV seam exactly like the editor preview does', () => {
     // A dropped model is textured on both surfaces, so a podest that kept the
@@ -1188,7 +1218,7 @@ describe('podest fit-bounds twin', () => {
     const html = readFileSync(new URL('../../public/podest.html', import.meta.url), 'utf8');
     const line = html.split('\n').find((l) => l.includes('L.push(\'  AFRAME.registerComponent("fit-bounds"'))!;
     expect(line).toContain('root.traverse(function(node){if(node.isGaussianSplat){splatSeen=true;return;}if(!node.isMesh||!node.geometry)return;');
-    expect(line).toContain('});if(splatSeen)return;if(skinned||animated){');
+    expect(line).toContain('});if(splatSeen){setFrame(1);return;}if(skinned||animated){');
     expect(FIT_BOUNDS_SCRIPT).toContain('if (node.isGaussianSplat) { splatSeen = true; return; }');
     expect(FIT_BOUNDS_SCRIPT).toContain('if (splatSeen) { setFrame(1); return; }');
   });
@@ -1223,7 +1253,7 @@ describe('a bare OBJ is welded, not split by invented normals', () => {
     const script = podestPushes(['function patchObjNormals', 'patchObjNormals();', ...PODEST_FIT_PUSHES], (body) =>
       body.replace(/\\\\/g, '\\'),
     );
-    return { comp: evalFit(script, false, { OBJLoader: ProbeOBJLoader }), Loader: ProbeOBJLoader };
+    return { comp: evalFit(script, true, { OBJLoader: ProbeOBJLoader }), Loader: ProbeOBJLoader };
   }
 
   /** Coincident vertices whose normals differ — a crack under displacement. */
