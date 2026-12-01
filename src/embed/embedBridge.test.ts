@@ -61,12 +61,15 @@ describe('embed mode', () => {
     expect(app).toMatch(/isEmbedMode\(\) && !isEvalMode\(\) && \(/);
   });
 
-  it('embedded, only the canvas pane mounts: no toolbar, no preview, no code pane, no intro', () => {
+  it('embedded, only the canvas pane mounts: no toolbar, no preview, no intro, the code pane only as the host asks', () => {
     const layout = read('../components/Layout/AppLayout.tsx');
     expect(layout).toMatch(/isEmbedMode\(\) \? <EmbeddedLayout \/> : <FullLayout \/>/);
     const embedded = layout.match(/function EmbeddedLayout\(\) \{[\s\S]*?\n\}/)![0];
     expect(embedded).toMatch(/CANVAS_PANE/);
-    expect(embedded).not.toMatch(/TOOLBAR|PREVIEW_PANE|CODE_PANE/);
+    expect(embedded).not.toMatch(/TOOLBAR|PREVIEW_PANE|[^_]CODE_PANE/);
+    // protocol 4: the code pane is the split's right side only while the host shows it, and the
+    // canvas is the same left pane either way (embedPanes.test.ts mounts it)
+    expect(embedded).toMatch(/left=\{CANVAS_PANE\}\s*right=\{code \? EMBED_CODE_PANE : null\}/);
     expect(read('../App.tsx')).toMatch(/introVia && !desktopBooting && !isEmbedMode\(\) && \(/);
   });
 
@@ -185,7 +188,7 @@ describe('protocol 3', () => {
       "{ type: 'superwxr:rename', name: string, id?: string }",
       "{ type: 'superwxr:appearance', theme?: 'dark' | 'light',",
       'canvasOpacity?: number }',
-      "{ type: 'superwxr:ready', protocol: 3 }",
+      "{ type: 'superwxr:ready', protocol: 4 }",
       "{ type: 'superwxr:module', module: string, name: string, id, replaced? }",
       "{ type: 'superwxr:export', kind, fileName, mime, bytes, id }",
       "{ type: 'superwxr:open-failed', id, reason, retry }",

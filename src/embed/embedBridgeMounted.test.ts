@@ -230,7 +230,7 @@ async function mount(): Promise<string> {
   }
   root.render(createElement(Fragment, null, createElement(Sync), createElement(EmbedBridge)));
   await settle();
-  expect(posts[0]).toEqual({ type: 'superwxr:ready', protocol: 3 });
+  expect(posts[0]).toEqual({ type: 'superwxr:ready', protocol: 4 });
   const boot = modules(null)[0];
   expect(boot, 'the mount-time broadcast').toBeDefined();
   open(boot.module, 'normal-0');

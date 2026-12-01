@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { SplitPane, clampPreviewSplit } from './SplitPane';
 import { Toolbar } from './Toolbar';
 import { NodeEditor } from '@/components/NodeEditor/NodeEditor';
@@ -12,6 +12,14 @@ import { t } from '@/i18n';
 import { lazyOr } from '@/utils/lazyOr';
 import { isEmbedMode } from '@/embed/embedMode';
 import { EMBED_ROOT_CLASS } from '@/embed/embedLook';
+import {
+  EMBED_CODE_SPLIT_KEY,
+  clampEmbedCodeSplit,
+  embedCodeShown,
+  embedCodeSplit,
+  subscribeEmbedPanes,
+} from '@/embed/embedPanes';
+import { usePersistedState } from '@/hooks/usePersistedState';
 import './AppLayout.css';
 
 // Monaco (a ~3.7MB chunk + its CSS) rides CodeEditor's import graph; loading
@@ -107,6 +115,17 @@ const PREVIEW_PANE = (
   </div>
 );
 const CODE_PANE = <CodePane />;
+// Embedded, the host asked for it (embed/embedPanes.ts): mounted at once, no
+// idle wait — the host's press is the reason, and nothing else is booting.
+const EMBED_CODE_PANE = (
+  <div className="app-layout__code-panel app-layout__code-panel--embed">
+    <div className="app-layout__code">
+      <Suspense fallback={null}>
+        <CodeEditor />
+      </Suspense>
+    </div>
+  </div>
+);
 const OVERLAYS = (
   <>
     <CsvImportModal />
@@ -132,16 +151,31 @@ export function AppLayout() {
  * AppLayout.css makes every full-size ancestor of the canvas transparent by
  * (embed/embedLook.ts). An explicit class rather than a `:has()` guess, and
  * only here, so a full FastShaders page never gets it.
+ *
+ * The TSL code pane (protocol 4, embed/embedPanes.ts) is the canvas's right
+ * side while the host shows it. The split is mounted either way, its left
+ * pane always the same element, so showing or hiding the code never remounts
+ * the canvas; hidden, the canvas takes the whole width and the seam goes
+ * (AppLayout.css). The code pane keeps its own opaque plate over the host.
  */
+const embedCodeHidden = () => false;
 function EmbeddedLayout() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.classList.add(EMBED_ROOT_CLASS);
     return () => root.classList.remove(EMBED_ROOT_CLASS);
   }, []);
+  const code = useSyncExternalStore(subscribeEmbedPanes, embedCodeShown, embedCodeHidden);
+  const [split, setSplit] = usePersistedState(EMBED_CODE_SPLIT_KEY, embedCodeSplit, { debounceMs: 200 });
   return (
-    <div className="app-layout app-layout--embed">
-      {CANVAS_PANE}
+    <div className={code ? 'app-layout app-layout--embed app-layout--embed-code' : 'app-layout app-layout--embed'}>
+      <SplitPane
+        ratio={code ? split : 1}
+        onRatioChange={setSplit}
+        clamp={clampEmbedCodeSplit}
+        left={CANVAS_PANE}
+        right={code ? EMBED_CODE_PANE : null}
+      />
       {OVERLAYS}
     </div>
   );

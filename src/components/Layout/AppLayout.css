@@ -96,6 +96,11 @@
 .app-layout--embed .app-layout__left::before {
   display: none;
 }
+/* The host's TSL code pane (protocol 4) is the split's right side; with it
+   hidden the split stays mounted (the canvas never remounts) and its seam goes. */
+.app-layout--embed:not(.app-layout--embed-code) > div > .split-pane__divider {
+  display: none;
+}
 /* The Output node's socket is the anchor of a wire to a preview that is not here. */
 .app-layout--embed .output-node__preview-socket {
   display: none;

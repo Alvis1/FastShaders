@@ -41,9 +41,12 @@
  * carrying that document's own `ui` block, and its own `preview` block; a
  * bare module that is the document only once its graph landed; and
  * `superwxr:open-failed` (with `retry`) for every host open that is not
- * (EmbedBridge.tsx has the list).
+ * (EmbedBridge.tsx has the list). 4 adds, over 3: `superwxr:settings`, in
+ * and out — the TSL code pane beside the canvas, and the optional libraries
+ * (Textures, SDF, Presets 2) the full app switches from its toolbar
+ * (embed/embedPanes.ts).
  */
-export const EMBED_PROTOCOL = 3;
+export const EMBED_PROTOCOL = 4;
 
 /** A host id is echoed on every message, so it is bounded like the name is. */
 export const EMBED_ID_MAX = 200;

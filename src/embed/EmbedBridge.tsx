@@ -36,7 +36,16 @@
  *          the host's theme back. `canvasOpacity` (0–1) is how much of the
  *          canvas backdrop covers the host's view, which the page lets show
  *          through (embed/embedLook.ts); opaque until the host sends it.
- *   out  { type: 'superwxr:ready', protocol: 3 }
+ *   in   { type: 'superwxr:settings', code?: boolean,
+ *          libraries?: { texture?: boolean, sdf?: boolean, presets2?: boolean } }  (4)
+ *        — what the editor shows besides its canvas, applied at once, each
+ *          field on its own and only when it is a boolean (embed/embedPanes.ts
+ *          `hostSettings`): `code` the TSL code pane to the canvas's right
+ *          (off until the host shows it; the canvas never remounts for it),
+ *          `libraries` the optional categories the full app switches from its
+ *          toolbar's right-click list (the store's own switches and keys).
+ *          Answered with `superwxr:settings` out, even when it changed nothing.
+ *   out  { type: 'superwxr:ready', protocol: 4 }
  *        — posted once the bridge listens.
  *   out  { type: 'superwxr:module', module: string, name: string, id, replaced? }
  *        — the settled EXPORT module (images inlined, project block appended):
@@ -55,6 +64,10 @@
  *          name over 120 characters, a device this browser does not have.)
  *   out  { type: 'superwxr:export', kind, fileName, mime, bytes, id }
  *        — what downloadShader would have downloaded (exportShader.ts).
+ *   out  { type: 'superwxr:settings', code: boolean,
+ *          libraries: { texture: boolean, sdf: boolean, presets2: boolean } }  (4)
+ *        — the answer to every `superwxr:settings` in: what is shown now.
+ *          Never posted unasked.
  *   out  { type: 'superwxr:open-failed', id, reason, retry }              (3)
  *        — a host open that did NOT become the document, posted for every
  *          one: `id` is that OPEN's (null when it sent none), `reason` one
@@ -79,7 +92,8 @@
  *          because a file was opened inside the editor meanwhile leaves that
  *          file the document, under the id minted for it (`replaced: null`).
  *
- * Protocol 3 adds, over 2: appearance and rename, the transparent page, the
+ * Protocol 4 adds, over 3: settings, in and out (the code pane and the
+ * libraries). Protocol 3 adds, over 2: appearance and rename, the transparent page, the
  * fresh history of a host open, the host's theme kept, the document's own
  * `ui` and `preview` blocks sent back, the order below, a bare module that is
  * the document only once its graph landed, and open-failed (with `retry`). 2
@@ -101,7 +115,8 @@
  * part runs at arrival: it cancels the mount-time broadcast, and nothing
  * else. A message that throws is logged and the next one still runs.
  * Appearance applies at once: it records the host's look, which an open still
- * waiting in the chain reads when its import runs.
+ * waiting in the chain reads when its import runs. Settings apply at once too:
+ * they change no document.
  *
  * Every outgoing message names the document it is about (embedDocument.ts):
  * `id` is the id of the open the graph came from; for a file opened INSIDE the
@@ -132,6 +147,7 @@ import { embedProjectState, extractProjectState, type FastShadersProject } from 
 import { importShaderText, preloadShaderImport, SHADER_CONVERTER_MISSING } from '@/engine/projectImport';
 import { moduleSettingsOutput } from '@/utils/outputMaterials';
 import { sanitizeDroppedName } from '@/utils/shaderDropName';
+import { OPTIONAL_CATEGORIES } from '@/registry/optionalCategories';
 import type { AppNode, OutputNodeData } from '@/types';
 import { embedTargetOrigin } from './embedMode';
 import {
@@ -145,6 +161,7 @@ import {
   openFailedReason,
 } from './embedDocument';
 import { EMBED_CANVAS_ALPHA_VAR, embedCanvasAlpha, hostTheme } from './embedLook';
+import { embedCodeShown, hostSettings, setEmbedCodeShown } from './embedPanes';
 
 /** The preview's own settle delay (PREVIEW_REBUILD_DEBOUNCE_MS) plus a margin. */
 const SETTLE_MS = 300;
@@ -185,6 +202,8 @@ interface HostMessage {
   id?: unknown;
   theme?: unknown;
   canvasOpacity?: unknown;
+  code?: unknown;
+  libraries?: unknown;
 }
 
 type EditorTheme = 'vs' | 'vs-dark';
@@ -531,6 +550,28 @@ export function EmbedBridge() {
       if (alpha !== null) document.documentElement.style.setProperty(EMBED_CANVAS_ALPHA_VAR, alpha);
     };
 
+    /**
+     * `superwxr:settings`, at once: the code pane and each library switch the
+     * host gave (only a boolean counts), then what is shown now, posted back.
+     * A switch is written only when it differs (setOptionalCategory stores it).
+     */
+    const settings = (data: HostMessage) => {
+      const want = hostSettings(data, OPTIONAL_CATEGORIES);
+      if (want.code !== undefined) setEmbedCodeShown(want.code);
+      for (const id of OPTIONAL_CATEGORIES) {
+        const on = want.libraries[id];
+        if (on === undefined) continue;
+        const store = useAppStore.getState();
+        if (store.optionalCategories[id] !== on) store.setOptionalCategory(id, on);
+      }
+      const libraries = useAppStore.getState().optionalCategories;
+      post({
+        type: 'superwxr:settings',
+        code: embedCodeShown(),
+        libraries: Object.fromEntries(OPTIONAL_CATEGORIES.map((id) => [id, libraries[id] === true])),
+      });
+    };
+
     const onMessage = (e: MessageEvent) => {
       if (e.source !== window.parent || e.origin !== embedTargetOrigin()) return;
       const data = e.data as HostMessage | null;
@@ -579,6 +620,8 @@ export function EmbedBridge() {
         inTurn(() => rename(name, id));
       } else if (data.type === 'superwxr:appearance') {
         appearance(data);
+      } else if (data.type === 'superwxr:settings') {
+        settings(data);
       }
     };
     window.addEventListener('message', onMessage);
