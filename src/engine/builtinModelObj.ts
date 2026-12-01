@@ -201,7 +201,7 @@ export function bakeToPreviewFrame(positions: Float32Array, size = PREVIEW_FRAME
 }
 
 /** three's computeVertexNormals on an indexed mesh: area-weighted face normals, normalised. */
-function vertexNormals(positions: Float32Array, indices: Uint32Array): Float32Array {
+export function vertexNormals(positions: Float32Array, indices: Uint32Array): Float32Array {
   const n = new Float32Array(positions.length);
   for (let t = 0; t + 2 < indices.length; t += 3) {
     const a = indices[t] * 3, b = indices[t + 1] * 3, c = indices[t + 2] * 3;
@@ -323,7 +323,7 @@ export function bareObjArrays(text: string): MeshArrays | null {
  * exported bunny exactly as on the preview's (until 2026-10-08 u ran the other
  * way, in all three copies). Keep it identical to the preview's and podest's.
  */
-function sphericalUvs(positions: Float32Array, c: number[]): Float32Array {
+export function sphericalUvs(positions: Float32Array, c: number[]): Float32Array {
   const uvs = new Float32Array((positions.length / 3) * 2);
   for (let i = 0; i < positions.length / 3; i++) {
     let x = positions[i * 3] - c[0], y = positions[i * 3 + 1] - c[1], z = positions[i * 3 + 2] - c[2];
@@ -340,7 +340,7 @@ function sphericalUvs(positions: Float32Array, c: number[]): Float32Array {
 }
 
 /** fit-bounds' `splitUVSeam` (indexed): a straddling triangle's low-u corners get copies at u + 1. */
-function splitUvSeam(m: MeshArrays): MeshArrays {
+export function splitUvSeam(m: MeshArrays): MeshArrays {
   const uv = m.uvs!;
   const count = uv.length / 2;
   const dupOf: number[] = [];

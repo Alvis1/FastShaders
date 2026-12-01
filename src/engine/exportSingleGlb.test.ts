@@ -211,14 +211,75 @@ describe('export → "Mesh with Materials": a picture comes back under its own n
   });
 });
 
+function objMesh(text: string, name = 'rock.obj'): PreviewMesh {
+  const r = createPreviewMesh(name, new TextEncoder().encode(text));
+  if (!('mesh' in r)) throw new Error('obj refused');
+  return r.mesh;
+}
+
+describe('a dropped OBJ is converted into the .glb (owner, 2026-12-01)', () => {
+  const TWO = 'v 0 0 0\nv 1 0 0\nv 0 1 0\no Cube.001\nf 1 2 3\no Plain\nf 1 3 2\n';
+  /** A plain Output (optionally targeting meshes by name) with a picture on Color. */
+  const plain = (targets?: string[]) => {
+    const out = makeNode('out', 'output');
+    if (targets) Object.assign(out.data as Record<string, unknown>, { meshTargets: targets });
+    const pic = makeNode('P', 'imageNode', { imageB64: SRC.N, width: 4, height: 4, fileName: 'p.png' });
+    return { nodes: [out, pic], edges: [makeEdge('P', 'out', 'out', 'color')] };
+  };
+
+  it('writes the mesh the preview draws, its objects as named meshes, with the shader and its picture', async () => {
+    setStore(plain(), undefined, objMesh(TWO));
+    const p = await prepared();
+    expect(p.fileName).toBe('golden.glb');
+    const bytes = p.build('fallback').bytes;
+    const read = readGltfModel(bytes, 'glb');
+    if (!read.ok) throw new Error('re-read');
+    expect(read.model.sceneMeshes.map((m) => m.name)).toEqual(['Cube001', 'Plain']);
+    const r = readGlbFsExtras(bytes);
+    if (r.state !== 'ok') throw new Error('reader: ' + JSON.stringify(r));
+    // The shader rides inside, its picture with it (resolvable from the file).
+    expect(r.shader.moduleText?.length ?? 0).toBeGreaterThan(0);
+    expect([...r.shader.assets.values()]).toContain(SRC.N);
+  });
+
+  it('re-targets a material at the name the .glb gives its mesh, in the module AND the project block', async () => {
+    setStore(plain(['Cube.001']), undefined, objMesh(TWO));
+    const p = await prepared();
+    expect(p.renamedMeshes).toEqual([{ from: 'Cube.001', to: 'Cube001' }]);
+    const r = readGlbFsExtras(p.build('fallback').bytes);
+    if (r.state !== 'ok') throw new Error('reader: ' + JSON.stringify(r));
+    expect(r.shader.moduleText).toContain('"Cube001"');
+    expect(r.shader.moduleText).not.toContain('Cube.001');
+    const project = extractProjectState(r.shader.projectText!)!.project;
+    const out = project.graph.nodes.find((n) => n.id === 'out')!;
+    expect((out.data as { meshTargets?: string[] }).meshTargets).toEqual(['Cube001']);
+    // The live canvas is untouched: only the file's copy moved.
+    expect((useAppStore.getState().nodes[0].data as { meshTargets?: string[] }).meshTargets).toEqual(['Cube.001']);
+  });
+
+  it('a name the loader keeps needs no re-targeting', async () => {
+    setStore(plain(['Plain']), undefined, objMesh(TWO));
+    expect((await prepared()).renamedMeshes).toEqual([]);
+  });
+
+  it('never rewrites code the nodes do not generate: refused, the .zip offered', async () => {
+    setStore(plain(['Cube.001']), plain(), objMesh(TWO));
+    expect(await prepareSingleGlb()).toEqual({ ok: false, reason: 'obj-mesh-code', name: 'Cube.001', detail: 'Cube001' });
+  });
+
+  it('an OBJ the strict reader refuses says so', async () => {
+    setStore(plain(), undefined, objMesh('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n'));
+    expect(await prepareSingleGlb()).toEqual({ ok: false, reason: 'obj-unreadable', name: 'rock.obj', detail: 'bad-index' });
+  });
+});
+
 describe('refusals', () => {
-  it('no model, an OBJ, a signature mismatch', async () => {
+  it('no model, a signature mismatch', async () => {
     setStore(graph(), undefined, null);
     expect(await prepareSingleGlb()).toEqual({ ok: false, reason: 'no-model' });
-    const obj = createPreviewMesh('rock.obj', new TextEncoder().encode('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'));
-    if (!('mesh' in obj)) throw new Error('obj');
-    setStore(graph(), undefined, obj.mesh);
-    expect(await prepareSingleGlb()).toEqual({ ok: false, reason: 'not-gltf', name: 'rock.obj' });
+    // An OBJ converts, but holds none of the glTF materials the sections bind.
+    setStore(graph(), undefined, objMesh('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n'));
+    expect(await prepareSingleGlb()).toEqual({ ok: false, reason: 'model-mismatch' });
     setStore(graph(['Body', 'Glass', 'Other']));
     expect(await prepareSingleGlb()).toEqual({ ok: false, reason: 'model-mismatch' });
   });

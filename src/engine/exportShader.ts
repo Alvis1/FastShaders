@@ -520,6 +520,7 @@ export async function buildShaderExportChecked(asks: ShaderExportAsks): Promise<
           prepared.problems,
           prepared.notes,
           mode === 'no-ktx2' ? undefined : { written: prepared.ktx2Written, skipped: prepared.ktx2Skipped },
+          prepared.renamedMeshes,
         ),
       }, graph);
     } catch (e) {

@@ -263,3 +263,26 @@ export function planExportGraph(
     return whole;
   }
 }
+
+/**
+ * `graph` with its nodes replaced by `nodes` (the same nodes and wires, only
+ * node DATA changed — the single-GLB export's OBJ mesh re-targeting) and its
+ * module REGENERATED from them, or null when that would not be the same
+ * shader: only when the code is exactly what the graph generates — the whole
+ * graph's codegen (a pruned export's, a study session's) or the panel's own
+ * connected-only text — the rule `planExportGraph` prunes by. Typed or
+ * applied code the graph does not reproduce is never replaced.
+ */
+export function regenerateExportGraph(graph: ExportGraph, nodes: AppNode[]): ExportGraph | null {
+  try {
+    if (graphToCode(graph.nodes, graph.edges, NODE_REGISTRY).code === graph.code) {
+      return { ...graph, nodes, code: graphToCode(nodes, graph.edges, NODE_REGISTRY).code };
+    }
+    if (panelCodegen(graph.nodes, graph.edges, false).result.code === graph.code) {
+      return { ...graph, nodes, code: panelCodegen(nodes, graph.edges, false).result.code };
+    }
+  } catch {
+    // Fall through: nothing regenerable.
+  }
+  return null;
+}

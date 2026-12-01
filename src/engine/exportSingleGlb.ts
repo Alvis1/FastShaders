@@ -1,7 +1,7 @@
 /**
  * THE single-GLB EXPORT COMPOSER, reached only through
  * `buildShaderExportChecked` (engine/exportShader.ts, lazy import). One `.glb`:
- * the loaded preview model, the textures the shader uses written into the
+ * the loaded preview model (a dropped OBJ converted first, engine/objToGlb.ts), the textures the shader uses written into the
  * glTF material slots the import mapped, the shader module and the project
  * block (engine/glbShaderContract.ts).
  *
@@ -62,6 +62,8 @@ import { payloadToRgba, type Ktx2Pixels } from '@/utils/ktx2Pixels';
 import { EXPORT_ERROR_PREFIX, buildExportModule, buildProjectState, exportGraphFor, shaderBaseName } from './exportShader';
 import type { ExportGraph } from './exportGraph';
 import { embedProjectState } from './fastShadersProject';
+import { objToGlb, retargetObjMeshes, type ObjMeshRename } from './objToGlb';
+import { regenerateExportGraph } from './exportGraph';
 import { planGlbExport, type GlbExportPlan, type GlbSlotProblem } from './glbExportPlan';
 import { imageAssetFor } from './imageAssets';
 import { referenceImagesInSet } from './projectImageRefs';
@@ -72,12 +74,21 @@ import { referenceImagesInSet } from './projectImageRefs';
  * writes the bundle for it — `glbExportAvailability` via `exportFormatFor` —
  * so this is the build's own guard). `splat-driven`: a Splat Output drives the
  * graph, so the module is a splat program a `.glb` has nothing to run on.
+ * `obj-unreadable`: a dropped OBJ the strict reader refused (`detail` is its
+ * reason). `obj-mesh-names`: re-targeting the per-mesh Outputs at the
+ * converted file's names cannot keep a material on its meshes (`name` the
+ * OBJ's name, `detail` the loader's). `obj-mesh-code`: they could be
+ * re-targeted, but the code is not what the graph generates, so the module
+ * cannot be regenerated.
  */
 export type SingleGlbRefusalReason =
   | 'study'
   | 'no-model'
   | 'not-gltf'
   | 'splat-model'
+  | 'obj-unreadable'
+  | 'obj-mesh-names'
+  | 'obj-mesh-code'
   | 'splat-driven'
   | 'external-data'
   | 'module-error'
@@ -119,6 +130,8 @@ export interface SingleGlbPrepared {
   ktx2Skipped: Ktx2Skipped[];
   /** How many textures carry a KTX2 copy. */
   ktx2Written: number;
+  /** A dropped OBJ's targeted meshes the `.glb` names differently (re-targeted). */
+  renamedMeshes: ObjMeshRename[];
   /** SYNC: call inside the user's click. Throws only on an internal invariant failure. */
   build(mode: SingleGlbBuildMode): { bytes: Uint8Array<ArrayBuffer>; report: GlbRepackReport };
 }
@@ -220,19 +233,56 @@ export async function prepareSingleGlb(
   const mesh = state.previewMesh;
   if (!mesh) return { ok: false, reason: 'no-model' };
   if (isSplatKind(mesh.kind)) return { ok: false, reason: 'splat-model', name: mesh.name };
-  if (mesh.kind !== 'glb' && mesh.kind !== 'gltf') return { ok: false, reason: 'not-gltf', name: mesh.name };
+  if (mesh.kind !== 'glb' && mesh.kind !== 'gltf' && mesh.kind !== 'obj') {
+    return { ok: false, reason: 'not-gltf', name: mesh.name };
+  }
   const fileName = `${shaderBaseName(state.shaderName)}.glb`;
-  const graph = opts.graph ?? exportGraphFor('whole');
+  let graph = opts.graph ?? exportGraphFor('whole');
 
-  const moduleText = buildExportModule({ inlineImages: false, glbFile: fileName, graph });
-  if (moduleText.startsWith(EXPORT_ERROR_PREFIX)) return { ok: false, reason: 'module-error' };
+  // A dropped OBJ is CONVERTED first (engine/objToGlb.ts): the mesh the
+  // preview draws, as a plain glTF the rest of this path packs like any
+  // other. Synchronous, so it still reads the state captured above.
+  let modelBytes: Uint8Array = mesh.bytes;
+  let modelKind: 'glb' | 'gltf' = mesh.kind === 'gltf' ? 'gltf' : 'glb';
+  let objNames: string[] | null = null;
+  if (mesh.kind === 'obj') {
+    const conv = objToGlb(mesh.text ?? new TextDecoder().decode(mesh.bytes), generatorName());
+    if (!conv.ok) return { ok: false, reason: 'obj-unreadable', name: mesh.name, detail: conv.reason };
+    modelBytes = conv.bytes;
+    modelKind = 'glb';
+    objNames = conv.names;
+  }
 
-  const read = readGltfModel(mesh.bytes, mesh.kind);
+  const read = readGltfModel(modelBytes, modelKind);
   if (!read.ok) {
     const r = read.refusal.reason;
     if (r === 'external-data') return { ok: false, reason: 'external-data', name: mesh.name };
     return { ok: false, reason: r === 'too-complex' ? 'too-complex' : 'unreadable', detail: read.refusal.detail };
   }
+
+  // The module's `parts` name the OBJ's Meshes as OBJLoader does; the .glb's
+  // are GLTFLoader's (`Cube.001` → `Cube001`, a second `Twin` → `Twin_1`).
+  // A per-mesh Output targeting a name that changes is RE-TARGETED at the
+  // new one and the module regenerated from that graph, so the project block
+  // inside the file names the .glb's meshes too; the report lists each
+  // rename. Refused only when that cannot keep every material on its meshes
+  // — or when the code is not what the graph generates, which is never
+  // rewritten — and the failed dialog then offers the .zip.
+  let renamedMeshes: ObjMeshRename[] = [];
+  if (objNames) {
+    const re = retargetObjMeshes(graph.nodes, objNames, read.model.sceneMeshes);
+    if (!re.ok) return { ok: false, reason: 'obj-mesh-names', name: re.name, detail: re.renamed };
+    if (re.nodes !== graph.nodes) {
+      const regenerated = regenerateExportGraph(graph, re.nodes);
+      const first = re.renamed[0];
+      if (!regenerated) return { ok: false, reason: 'obj-mesh-code', name: first?.from, detail: first?.to };
+      graph = regenerated;
+    }
+    renamedMeshes = re.renamed;
+  }
+
+  const moduleText = buildExportModule({ inlineImages: false, glbFile: fileName, graph });
+  if (moduleText.startsWith(EXPORT_ERROR_PREFIX)) return { ok: false, reason: 'module-error' };
 
   const planned = planGlbExport(graph.nodes, graph.edges, moduleText, read.model.signature);
   if (!planned.ok) return { ok: false, reason: planned.reason };
@@ -376,6 +426,7 @@ export async function prepareSingleGlb(
       notes: plan.notes,
       ktx2Skipped,
       ktx2Written: ktx2Sources.size,
+      renamedMeshes,
       build(mode) {
         const r = repackGlb({
           ...input,

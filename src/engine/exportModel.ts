@@ -7,7 +7,11 @@
  *  - EXPORT ('primary'):
  *      a dropped model on screen that one `.glb` can hold → that `.glb` (the
  *        model, its textures and the shader inside);
- *      a dropped model on screen that it cannot (an OBJ, a Gaussian splat, an
+ *      a dropped OBJ on screen → a `.glb` too (owner, 2026-12-01): the mesh
+ *        the preview draws, converted (engine/objToGlb.ts), with the shader
+ *        and its images inside — EXPORT only, never a document save, which
+ *        keeps the `.obj` itself;
+ *      a dropped model on screen that it cannot hold (a Gaussian splat, an
  *        external-data or unreadable glTF) → the `.zip` with the model under
  *        models/, as before;
  *      a BUILT-IN shape (sphere, cube, plane, the Raymarch window, the Utah
@@ -17,7 +21,8 @@
  *      a built-in shape on screen → "Export with model": the `.zip` with the
  *        shape written as an `.obj` (engine/builtinModelObj.ts);
  *      a dropped model EXPORT would pack into a `.glb` → "Export .zip": the
- *        shader file with the model under models/.
+ *        shader file with the model under models/ ("Export .obj + shader +
+ *        images" for an OBJ, whose `.obj` is the file it ships).
  *      Otherwise there is no other way to offer, and no button.
  *  - A DOCUMENT save ('document') — NEW's Export Current, the Work-folder
  *    Save, the study package — carries what it always did: the dropped model
@@ -95,9 +100,20 @@ export function glbCandidate(s: ExportModelState, evalMode: boolean, surface: Ex
   return active?.kind === 'dropped' ? active.mesh : null;
 }
 
+/**
+ * A dropped OBJ, which EXPORT converts into its `.glb` (engine/objToGlb.ts)
+ * rather than packing as-is. `glbExportAvailability` still says an OBJ is no
+ * glTF — the DOCUMENT saves keep writing the `.obj` itself.
+ */
+export function convertsToGlb(mesh: Pick<PreviewMesh, 'kind'> | null): boolean {
+  return mesh?.kind === 'obj';
+}
+
 /** THE format a surface writes: `.glb` or the bundle (`.js`/`.zip`). */
 export function exportFormatFor(s: ExportModelState, evalMode: boolean, surface: ExportSurface): ExportFormat {
-  return effectiveExportFormat(glbCandidate(s, evalMode, surface), evalMode);
+  const candidate = glbCandidate(s, evalMode, surface);
+  if (!evalMode && surface === 'primary' && convertsToGlb(candidate)) return 'glb';
+  return effectiveExportFormat(candidate, evalMode);
 }
 
 /**
@@ -159,7 +175,7 @@ export function exportAlternate(s: ExportModelState, evalMode: boolean): 'with-m
   if (evalMode) return null;
   const active = activePreviewModel(s.previewShape, s.previewMesh);
   if (!active) return null;
-  if (active.kind === 'dropped') return glbExportAvailability(active.mesh).ok ? 'zip' : null;
+  if (active.kind === 'dropped') return glbExportAvailability(active.mesh).ok || convertsToGlb(active.mesh) ? 'zip' : null;
   return exportModelChoice(s, false, 'alternate') ? 'with-model' : null;
 }
 

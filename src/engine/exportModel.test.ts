@@ -59,8 +59,20 @@ describe('exportFormatFor: EXPORT follows the preview, a save follows the docume
     expect(exportFormatFor(state({}), false, 'primary')).toBe('bundle');
   });
 
+  it('an OBJ on screen is converted into the .glb by EXPORT; a save keeps the .obj', () => {
+    const shownObj = state({ previewMesh: objMesh, previewShape: shape('custom') });
+    expect(exportFormatFor(shownObj, false, 'primary')).toBe('glb');
+    expect(exportFormatFor(state({ previewMesh: objMesh }), false, 'primary')).toBe('glb');
+    expect(exportFormatFor(shownObj, false, 'document')).toBe('bundle');
+    expect(exportFormatFor(shownObj, false, 'alternate')).toBe('bundle');
+    expect(exportFormatFor(shownObj, true, 'primary')).toBe('bundle');
+    // Parked behind a shape, EXPORT writes the shader file.
+    expect(exportFormatFor(state({ previewMesh: objMesh, previewShape: shape('cube') }), false, 'primary')).toBe('bundle');
+  });
+
   it('a model one .glb cannot hold stays the bundle', () => {
-    expect(exportFormatFor(state({ previewMesh: objMesh, previewShape: shape('custom') }), false, 'primary')).toBe('bundle');
+    const splat = { name: 'scan.splat', kind: 'splat', bytes: new Uint8Array([1]) } as unknown as PreviewMesh;
+    expect(exportFormatFor(state({ previewMesh: splat, previewShape: shape('custom') }), false, 'primary')).toBe('bundle');
   });
 
   it('a PARKED model is the shader file for EXPORT, but a save still packs it', () => {
@@ -129,13 +141,16 @@ describe('exportAlternate: what the popover\'s smaller button offers', () => {
   it('"Export with model" beside a built-in shape, "Export .zip" beside a packable model', () => {
     expect(exportAlternate(state({ previewShape: shape('teapot') }), false)).toBe('with-model');
     expect(exportAlternate(state({ previewMesh: mesh, previewShape: shape('custom') }), false)).toBe('zip');
+    // An OBJ exports as the .glb, so the .zip (.obj + shader + images) is the other way.
+    expect(exportAlternate(state({ previewMesh: objMesh, previewShape: shape('custom') }), false)).toBe('zip');
     // A parked model: the shape on screen decides.
     expect(exportAlternate(state({ previewMesh: mesh, previewShape: shape('plane') }), false)).toBe('with-model');
   });
 
   it('no button when there is no other way out', () => {
-    // An OBJ already exports as the .zip with it.
-    expect(exportAlternate(state({ previewMesh: objMesh, previewShape: shape('custom') }), false)).toBeNull();
+    // A splat already exports as the .zip with it.
+    const splat = { name: 'scan.splat', kind: 'splat', bytes: new Uint8Array([1]) } as unknown as PreviewMesh;
+    expect(exportAlternate(state({ previewMesh: splat, previewShape: shape('custom') }), false)).toBeNull();
     // The bunny before its text: no .obj to write.
     expect(exportAlternate(state({ previewShape: shape('bunny') }), false)).toBeNull();
     expect(exportAlternate(state({}), false)).toBeNull();

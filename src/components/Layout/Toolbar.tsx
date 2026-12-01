@@ -253,8 +253,8 @@ export function Toolbar() {
   // other way for one export. Both are string selectors, so they are stable.
   const exportFormat = useAppStore((s) => exportFormatFor(s, isEvalMode(), 'primary'));
   const exportAlt = useAppStore((s) => exportAlternate(s, isEvalMode()));
-  // A custom model on screen that one .glb cannot hold (an OBJ, a splat, an
-  // external-data glTF): EXPORT writes the .zip with it, and its tooltip says
+  // A custom model on screen that one .glb cannot hold (a splat, an
+  // external-data glTF — an OBJ is converted into one): EXPORT writes the .zip with it, and its tooltip says
   // why it is not the .glb — the one place that reason is written now.
   const shownForExport = activePreviewModel(previewShape, previewMesh);
   const exportWhyNotGlb =
@@ -1073,12 +1073,14 @@ export function Toolbar() {
               </div>
               {/* The smaller button: the OTHER way out, for this one export
                   (engine/exportModel.ts `exportAlternate`). EXPORT itself is
-                  contextual — a packable model on screen exports as the .glb,
-                  a built-in shape as the shader file — so this is "Export
-                  .zip" beside a model and "Export with model" beside a shape,
-                  and absent when there is no other way (an OBJ or a splat
-                  already exports as the .zip with it). Never in a study
-                  session: EXPORT opens the finish dialog there.
+                  contextual — a packable model on screen exports as the .glb
+                  (an OBJ converted into one), a built-in shape as the shader
+                  file — so this is "Export .zip" beside a model ("Export .obj
+                  + shader + images" beside an OBJ, owner 2026-12-01) and
+                  "Export with model" beside a shape, and absent when there is
+                  no other way (a splat already exports as the .zip with it).
+                  Never in a study session: EXPORT opens the finish dialog
+                  there.
 
                   No prose in the popover: each row's explanation is its
                   TOOLTIP (TooltipLayer reads the title). An inactive input is
@@ -1101,7 +1103,9 @@ export function Toolbar() {
                 >
                   {exportAlt === 'with-model'
                     ? fillTemplate(t('Export with model ({name})', language), { name: shownName })
-                    : t('Export .zip', language)}
+                    : shownForExport?.kind === 'dropped' && shownForExport.mesh.kind === 'obj'
+                      ? t('Export .obj + shader + images', language)
+                      : t('Export .zip', language)}
                 </button>
               )}
               {/* A study session keeps its "Export model" checkbox: the study

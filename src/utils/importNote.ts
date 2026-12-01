@@ -149,6 +149,7 @@ export function importNoteLineText(line: ImportNoteLine, lang: Language): string
     case 'glb-export-approximated':
     case 'glb-export-ktx2':
     case 'glb-export-ktx2-skipped':
+    case 'glb-export-mesh-renamed':
       return glbExportNoteLineText(line, lang);
     case 'generated-added':
       return fillTemplate(

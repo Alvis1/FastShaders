@@ -32,6 +32,12 @@ export const GLB_EXPORT_KEYS = {
     'The Splat Output drives this shader, and it shades Gaussian splats only; a .glb model holds none, so the shader would do nothing there. Export as .zip, or make a plain Output active.',
   externalData:
     '{name} keeps its data in separate files, so it cannot be packed into one .glb. Export it again from your 3D software as .glb or as a .gltf with embedded data.',
+  objUnreadable: '{name} could not be read as an .obj model, so it cannot be turned into a .glb.',
+  objMeshNames:
+    'Inside a .glb the mesh {name} is named {renamed}, and this shader’s materials could not be moved to the new names without changing which meshes they shade. Rename the object in your 3D software, or export as .zip.',
+  objMeshCode:
+    'Inside a .glb the mesh {name} is named {renamed}. The shader’s material for it moves to the new name only when the code is what the nodes generate, and this code was edited. Apply it, or export as .zip.',
+  reportMeshRenamed: 'Inside the .glb the mesh {from} is named {to}; its material was moved to the new name.',
   moduleError: 'The shader code has an error, so there is nothing to export.',
   unreadable: 'The model could not be read.',
   tooComplex: 'This model is too complex to repack into one .glb.',
@@ -84,6 +90,8 @@ export const GLB_EXPORT_KEYS = {
 } as const;
 
 const K = GLB_EXPORT_KEYS;
+/** At most this many rename lines in one report (an Output names at most MAX_PARTS meshes each). */
+const MESH_RENAME_LINES = 12;
 const NAME_MAX = 64;
 
 /** A file-supplied name as `“…”`, capped, with its control and bidi characters neutralised. */
@@ -102,6 +110,11 @@ const REFUSAL_TEXT: { readonly [R in SingleGlbRefusalReason]: ((lang: Language, 
   'no-model': (lang) => t(K.noModel, lang),
   'not-gltf': (lang, name) => fillTemplate(t(K.notGltf, lang), { name: name ?? '.obj' }),
   'splat-model': (lang, name) => fillTemplate(t(K.notGltfSplat, lang), { name: name ?? '.splat' }),
+  'obj-unreadable': (lang, name) => fillTemplate(t(K.objUnreadable, lang), { name: name ?? '.obj' }),
+  'obj-mesh-names': (lang, name, detail) =>
+    fillTemplate(t(K.objMeshNames, lang), { name: name ?? '', renamed: quoted(detail) ?? '“”' }),
+  'obj-mesh-code': (lang, name, detail) =>
+    fillTemplate(t(K.objMeshCode, lang), { name: name ?? '', renamed: quoted(detail) ?? '“”' }),
   'splat-driven': (lang) => t(K.splatDriven, lang),
   'external-data': (lang, name) => fillTemplate(t(K.externalData, lang), { name: name ?? '.gltf' }),
   'module-error': (lang) => t(K.moduleError, lang),
@@ -191,7 +204,8 @@ export type GlbExportNoteLine =
   | { kind: 'glb-export-slots-empty'; count: number }
   | { kind: 'glb-export-approximated' }
   | { kind: 'glb-export-ktx2'; count: number; total: number }
-  | { kind: 'glb-export-ktx2-skipped'; name: string; reason: Ktx2Refusal };
+  | { kind: 'glb-export-ktx2-skipped'; name: string; reason: Ktx2Refusal }
+  | { kind: 'glb-export-mesh-renamed'; from: string; to: string };
 
 /** What a finished export reports. `ktx2` is absent unless copies were asked
  *  for: with no encoder the export is exactly today's file and says nothing. */
@@ -200,8 +214,13 @@ export function glbExportReportNoteLines(
   problems: readonly GlbSlotProblem[],
   notes: readonly { note: GlbSlotNote }[],
   ktx2?: { written: number; skipped: readonly { name: string; reason: Ktx2Refusal }[] },
+  renamedMeshes: readonly { from: string; to: string }[] = [],
 ): GlbExportNoteLine[] {
   const lines: GlbExportNoteLine[] = [];
+  // A dropped OBJ's meshes the .glb names differently, each re-targeted.
+  for (const r of renamedMeshes.slice(0, MESH_RENAME_LINES)) {
+    lines.push({ kind: 'glb-export-mesh-renamed', from: r.from, to: r.to });
+  }
   if (size.fallbackMissing > 0) lines.push({ kind: 'glb-export-fallback-missing', count: size.fallbackMissing });
   if (problems.length > 0) lines.push({ kind: 'glb-export-slots-empty', count: problems.length });
   if (notes.some((n) => n.note === 'uv-approximated')) lines.push({ kind: 'glb-export-approximated' });
@@ -226,6 +245,11 @@ export function glbExportNoteLineText(line: GlbExportNoteLine, lang: Language): 
       return t(K.reportApproximated, lang);
     case 'glb-export-ktx2':
       return fillTemplate(t(K.ktx2Report, lang), { n: line.count, total: line.total });
+    case 'glb-export-mesh-renamed':
+      return fillTemplate(t(K.reportMeshRenamed, lang), {
+        from: quoted(line.from) ?? '“”',
+        to: quoted(line.to) ?? '“”',
+      });
     case 'glb-export-ktx2-skipped':
       return fillTemplate(t(K.ktx2Skipped, lang), {
         name: quoted(line.name)?.slice(1, -1) ?? '?',
