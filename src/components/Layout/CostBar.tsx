@@ -29,6 +29,18 @@ const SPLAT_FIGURE_HINT_KEY =
   'How many Gaussian splats the 3D preview is drawing. Shown for information only — splats are not priced in points: their cost depends on how much of the screen they cover and on depth sorting, not on the node graph.';
 
 /**
+ * The tag beside a device whose prices were MEASURED: how many node TYPES a
+ * benchmark run priced. It read "measured · 7 nodes", which a user took for a
+ * count of the GRAPH's nodes (2026-12-05: "it says 7 nodes, but I placed the
+ * wood texture"), so it names prices, never nodes. A quantity form ("…: {n}")
+ * needs no plural ending in Latvian (`t()` has no plural rules).
+ */
+const MEASURED_PRICES_KEY = 'measured node prices: {n}';
+function measuredPricesText(n: number, language: Language): string {
+  return fillTemplate(t(MEASURED_PRICES_KEY, language), { n });
+}
+
+/**
  * Action rows in the device dropdown. Sentinels rather than ids so a real
  * device can never collide with one; matched against this Set, never by
  * prefix, so an id that happens to start with `__` stays selectable.
@@ -690,7 +702,7 @@ export const CostBar = memo(function CostBar({ onFocusOutput, cyclesOutputs = fa
         >
           <span className="cost-bar__bench-offer-label">
             {pendingBench.parsed.meta.valid === false ? '⚠ ' : '◆ '}
-            {pendingBench.label} · {pendingBench.parsed.meta.count} {t('nodes', language)} {t('measured', language)}
+            {pendingBench.label} · {measuredPricesText(pendingBench.parsed.meta.count, language)}
           </span>
           <button className="cost-bar__bench-add" onClick={addPendingBench}>
             {t('Add', language)}
@@ -731,13 +743,13 @@ export const CostBar = memo(function CostBar({ onFocusOutput, cyclesOutputs = fa
             ].filter(Boolean).join('\n')}
           >
             {invalid ? '⚠ ' : activeProfile.meta.manual ? '✎ ' : '● '}
-            {activeProfile.meta.manual ? t('custom', language) : t('measured', language)}
+            {activeProfile.meta.manual ? t('custom', language) : measuredPricesText(activeProfile.meta.count, language)}
             {activeProfile.meta.manual
               // The count that means something for a hand-authored table is
               // how many prices were CHANGED — its size is every node, which
               // would read as far better-specified than a measured run.
               ? ` · ${editedCostCount(activeProfile.costs)} ${t('edited', language)}`
-              : ` · ${activeProfile.meta.count} ${t('nodes', language)}`}
+              : null}
           </span>
           <button className="cost-bar__override-btn" onClick={downloadMerged} title={t('Download the merged complexity.json to commit into the repo', language)}>
             ⭳ complexity.json
@@ -754,7 +766,7 @@ export const CostBar = memo(function CostBar({ onFocusOutput, cyclesOutputs = fa
               `run: ShaderCarousel/benchData/${pricedHeadset.costsBasis ?? pricedHeadset.id}`,
             ].join('\n')}
           >
-            {'● '}{t('measured', language)}{` · ${Object.keys(pricedHeadset.costs).length} ${t('nodes', language)}`}
+            {'● '}{measuredPricesText(Object.keys(pricedHeadset.costs).length, language)}
           </span>
         </div>
       )}
