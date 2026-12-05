@@ -1,0 +1,1 @@
+import{a$ as o,b0 as r,W as i}from"./main-BmGLuCdX.js";function n(e,s){const a=o();return r(e,t=>{if(t.key==="Escape"){t.stopPropagation(),i()||s?.();return}(t.metaKey||t.ctrlKey)&&t.key.toLowerCase()==="s"&&t.preventDefault(),t.key!=="Tab"&&t.stopPropagation()},!0),a}export{n as u};
