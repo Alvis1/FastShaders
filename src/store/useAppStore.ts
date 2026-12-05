@@ -1638,6 +1638,10 @@ interface AppState {
 
   // Complexity
   totalCost: number;
+  /** How many nodes `totalCost` adds up (`countReachableNodes`) — the cost
+   *  bar's "Nodes: N". Written beside `totalCost` by the cost effect in
+   *  useSyncEngine.ts; a device change reprices but never moves it. */
+  reachableNodeCount: number;
 
   // Sync
   syncSource: SyncSource;
@@ -2235,6 +2239,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   codeDraft: null,
   codeErrors: [],
   totalCost: 0,
+  reachableNodeCount: 0,
   syncSource: 'graph',
   syncInProgress: false,
   codeSyncRequested: false,

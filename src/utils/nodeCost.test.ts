@@ -24,7 +24,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   getBaseCosts, getCost, computeReachableCost, computeGraphCost, costSeeds,
-  sinkCosts, nodeCostPoints, setCostOverrides,
+  sinkCosts, nodeCostPoints, setCostOverrides, countReachableNodes,
 } from './nodeCost';
 import { makeNode, makeEdge } from '@/test-utils';
 import type { AppNode } from '@/types';
@@ -147,6 +147,38 @@ describe('computeGraphCost prices the whole canvas once (the study snapshot)', (
   it('an empty document and a lone Output price at 0', () => {
     expect(computeGraphCost([], [])).toBe(0);
     expect(computeGraphCost([makeNode('o1', 'output')], [])).toBe(0);
+  });
+});
+
+/**
+ * The cost bar's "Nodes: N" (owner, 2026-12-05) counts exactly the nodes the
+ * points add up. It replaced a measured device's "· 7 nodes", a count of the
+ * node TYPES a benchmark priced that a user read as the graph's own after
+ * placing the Wood texture.
+ */
+describe('countReachableNodes counts what computeReachableCost adds up', () => {
+  const unk = (id: string) => makeNode(id, 'unknown', { functionName: id, rawExpression: `${id}()` });
+
+  it('counts the whole chain into the Output, never a parked node or the sink', () => {
+    const nodes = [makeNode('o1', 'output'), unk('a'), makeNode('m', 'add'), unk('p')];
+    const edges = [makeEdge('a', 'out', 'm', 'a'), makeEdge('m', 'out', 'o1', 'color')];
+    expect(countReachableNodes(nodes, edges)).toBe(2);
+  });
+
+  it('a muted node is bypassed, as it is in the price', () => {
+    const m = makeNode('m', 'add');
+    const muted = { ...m, data: { ...m.data, muted: true } } as AppNode;
+    const nodes = [makeNode('o1', 'output'), unk('a'), muted];
+    const edges = [makeEdge('a', 'out', 'm', 'a'), makeEdge('m', 'out', 'o1', 'color')];
+    expect(countReachableNodes(nodes, edges)).toBe(1);
+  });
+
+  it('a feeder shared by two Outputs counts once; no Output counts 0', () => {
+    const nodes = [makeNode('o1', 'output'), makeNode('o2', 'output'), unk('s')];
+    const edges = [makeEdge('s', 'out', 'o1', 'color'), makeEdge('s', 'out', 'o2', 'color')];
+    expect(countReachableNodes(nodes, edges)).toBe(1);
+    expect(countReachableNodes([unk('s')], [])).toBe(0);
+    expect(countReachableNodes([], [])).toBe(0);
   });
 });
 

@@ -397,6 +397,26 @@ export function envOnlyChain(
 }
 
 /**
+ * How many nodes `computeReachableCost` adds up — the cost bar's "Nodes: N"
+ * (owner, 2026-12-05). The SAME walk over the same edges: the seeds
+ * (`costSeeds`), the priced wires (a muted node is bypassed, an unlit
+ * material's dead channels dropped), every node reached minus the sinks. A
+ * node parked off the counted Outputs counts in neither figure, so the two
+ * always describe one shader. Group frames and pass-throughs are never
+ * reached on unwrapped edges. Same edge contract: hand in UNWRAPPED edges.
+ */
+export function countReachableNodes(nodes: AppNode[], edges: AppEdge[]): number {
+  edges = pricedEdges(nodes, edges);
+  const seeds = costSeeds(nodes, edges);
+  if (seeds.length === 0) return 0;
+  const sources = buildIncoming(edges);
+  const visited = closure(seeds.map((s) => s.id), (id) => sources.get(id) ?? []);
+  let count = 0;
+  for (const n of nodes) if (visited.has(n.id) && !isSinkNode(n)) count++;
+  return count;
+}
+
+/**
  * Every node on the canvas priced ONCE, wired or not — the study snapshot's
  * `costPointsAll`, the graph's SIZE in points beside `computeReachableCost`'s
  * RENDERED price. The two differ by whatever is parked off the counted Outputs:

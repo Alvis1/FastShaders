@@ -6,7 +6,7 @@ import { onUnknownExpressionValidated, loadUnknownExpressionValidator } from '@/
 // NB codeToGraph is deliberately NOT imported here — see doCodeSync, which
 // pulls it in on demand so the Babel front end stays off the boot wave.
 import { autoLayout } from '@/engine/layoutEngine';
-import { computeReachableCost, sinkCosts, sinkBadgesStale, stampSinkCosts } from '@/utils/nodeCost';
+import { computeReachableCost, countReachableNodes, sinkCosts, sinkBadgesStale, stampSinkCosts } from '@/utils/nodeCost';
 import { activeSink, isSinkNode, hasActiveFlag, normalizeActiveOutput } from '@/utils/sdfPartition';
 import { carryModelMeshes, isOutputNode, moduleSettingsOutput } from '@/utils/outputMaterials';
 import { carryMaterialSettings, pairResyncNodes, placeParsedOutputs } from '@/utils/resyncPairing';
@@ -873,6 +873,7 @@ export function useSyncEngine() {
 
   // Recalculate complexity (use ref to avoid double-run when updating output node cost)
   const lastCostRef = useRef(-1);
+  const lastCountRef = useRef(-1);
   const prevCostGraphRef = useRef<{ nodes: AppNode[]; edges: typeof edges } | null>(null);
   useEffect(() => {
     // Same inert-frame skip as the graph→code effect above: cost reads node
@@ -896,9 +897,13 @@ export function useSyncEngine() {
     // it stops being true as soon as several Outputs contribute — the union
     // price would land on one node's badge.
     const total = computeReachableCost(nodes, unwrapped);
+    // The nodes that total adds up — the bar's "Nodes: N". Its own bail
+    // term: a zero-priced node joining the shader moves the count alone.
+    const count = countReachableNodes(nodes, unwrapped);
 
-    if (total === lastCostRef.current) return;
+    if (total === lastCostRef.current && count === lastCountRef.current) return;
     lastCostRef.current = total;
+    lastCountRef.current = count;
 
     // Collapse the `totalCost` write and the output-node cost writes into a
     // single setState so we don't re-enter this effect twice for one change.
@@ -910,6 +915,7 @@ export function useSyncEngine() {
     const needsOutputUpdate = sinkBadgesStale(nodes, perSink);
     useAppStore.setState((state) => ({
       totalCost: total,
+      reachableNodeCount: count,
       ...(needsOutputUpdate ? { nodes: stampSinkCosts(state.nodes, perSink) } : {}),
     }));
 

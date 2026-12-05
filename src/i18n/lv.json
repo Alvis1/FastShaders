@@ -681,6 +681,7 @@
     "Headsets": "VR brilles",
     "measured": "izmērīts",
     "measured node prices: {n}": "izmērītās mezglu cenas: {n}",
+    "Nodes connected to an Output — the ones these points add up.": "Ar Izvadi savienotie mezgli — tie, ko saskaita šajos punktos.",
     "A ShaderCarousel benchmark finished on this browser. Add adds it as a measured device profile — same as dragging the profile file here.": "Šajā pārlūkā pabeigts ShaderCarousel etalontests. Pievienot to pievieno kā izmērītas ierīces profilu — tāpat kā ievelkot profila failu šeit.",
     "Device comparison": "Ierīču salīdzinājums",
     "Every device’s budget is 100 points: a node’s points are its share of that device’s frame. Each column is compared with the first one, the reference.": "Katras ierīces budžets ir 100 punkti. Mezgla punkti rāda, cik lielu daļu no ierīces kadra laika tas aizņem. Katru kolonnu salīdzina ar pirmo — atskaites kolonnu.",

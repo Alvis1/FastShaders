@@ -29,13 +29,16 @@ const SPLAT_FIGURE_HINT_KEY =
   'How many Gaussian splats the 3D preview is drawing. Shown for information only — splats are not priced in points: their cost depends on how much of the screen they cover and on depth sorting, not on the node graph.';
 
 /**
- * The tag beside a device whose prices were MEASURED: how many node TYPES a
- * benchmark run priced. It read "measured · 7 nodes", which a user took for a
- * count of the GRAPH's nodes (2026-12-05: "it says 7 nodes, but I placed the
- * wood texture"), so it names prices, never nodes. A quantity form ("…: {n}")
- * needs no plural ending in Latvian (`t()` has no plural rules).
+ * The finished-benchmark offer's count: how many node TYPES the run priced.
+ * The bar's tags said "measured · 7 nodes", which a user took for a count of
+ * the GRAPH's nodes (2026-12-05: "it says 7 nodes, but I placed the wood
+ * texture"), so a price count names prices, never nodes, and the bar's own
+ * "Nodes: N" row counts the graph. A quantity form ("…: {n}") needs no plural
+ * ending in Latvian (`t()` has no plural rules).
  */
 const MEASURED_PRICES_KEY = 'measured node prices: {n}';
+/** The "Nodes: N" row's tooltip: which nodes it counts. */
+const NODES_HINT_KEY = 'Nodes connected to an Output — the ones these points add up.';
 function measuredPricesText(n: number, language: Language): string {
   return fillTemplate(t(MEASURED_PRICES_KEY, language), { n });
 }
@@ -176,6 +179,7 @@ export interface CostBarProps {
 // panel reads everything it shows from its own store selectors.
 export const CostBar = memo(function CostBar({ onFocusOutput, cyclesOutputs = false }: CostBarProps) {
   const totalCost = useAppStore((s) => s.totalCost);
+  const nodeCount = useAppStore((s) => s.reachableNodeCount);
   const language = useAppStore((s) => s.language);
   const selectedHeadsetId = useAppStore((s) => s.selectedHeadsetId);
   const setSelectedHeadsetId = useAppStore((s) => s.setSelectedHeadsetId);
@@ -677,6 +681,26 @@ export const CostBar = memo(function CostBar({ onFocusOutput, cyclesOutputs = fa
           />
         }
       />
+      {/* "Nodes: N" — how many nodes the points above add up (the store's
+          `reachableNodeCount`), on every device. It replaced the measured
+          tag's "· 7 nodes" (owner, 2026-12-05), a count of the node TYPES a
+          benchmark priced that read as the graph's own; a built-in device's
+          measured prices are now this row's tooltip. */}
+      <div className="cost-bar__override">
+        <span
+          className="cost-bar__override-tag"
+          title={[
+            t(NODES_HINT_KEY, language),
+            pricedHeadset?.costs
+              ? t('Measured prices active — {n} node types repriced from a benchmark run.', language)
+                .replace('{n}', String(Object.keys(pricedHeadset.costs).length))
+              : null,
+            pricedHeadset?.costs ? `run: ShaderCarousel/benchData/${pricedHeadset.costsBasis ?? pricedHeadset.id}` : null,
+          ].filter(Boolean).join('\n')}
+        >
+          {fillTemplate(t('Nodes: {n}', language), { n: nodeCount })}
+        </span>
+      </div>
       {notice && (
         <div className="cost-bar__notice" role="status" aria-live="polite">
           <span className="cost-bar__notice-text">{notice.text}</span>
@@ -743,7 +767,7 @@ export const CostBar = memo(function CostBar({ onFocusOutput, cyclesOutputs = fa
             ].filter(Boolean).join('\n')}
           >
             {invalid ? '⚠ ' : activeProfile.meta.manual ? '✎ ' : '● '}
-            {activeProfile.meta.manual ? t('custom', language) : measuredPricesText(activeProfile.meta.count, language)}
+            {activeProfile.meta.manual ? t('custom', language) : t('measured', language)}
             {activeProfile.meta.manual
               // The count that means something for a hand-authored table is
               // how many prices were CHANGED — its size is every node, which
@@ -754,20 +778,6 @@ export const CostBar = memo(function CostBar({ onFocusOutput, cyclesOutputs = fa
           <button className="cost-bar__override-btn" onClick={downloadMerged} title={t('Download the merged complexity.json to commit into the repo', language)}>
             ⭳ complexity.json
           </button>
-        </div>
-      )}
-      {pricedHeadset?.costs && (
-        <div className="cost-bar__override">
-          <span
-            className="cost-bar__override-tag"
-            title={[
-              t('Measured prices active — {n} node types repriced from a benchmark run.', language)
-                .replace('{n}', String(Object.keys(pricedHeadset.costs).length)),
-              `run: ShaderCarousel/benchData/${pricedHeadset.costsBasis ?? pricedHeadset.id}`,
-            ].join('\n')}
-          >
-            {'● '}{measuredPricesText(Object.keys(pricedHeadset.costs).length, language)}
-          </span>
         </div>
       )}
       {modal && (
