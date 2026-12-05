@@ -61,7 +61,7 @@ export function DataDisclosureModal({ onClose }: Props) {
     closeRef.current?.focus({ preventScroll: true });
   }, []);
 
-  useStudyDialog(true, onClose);
+  const inertOutside = useStudyDialog(true, onClose);
 
   /**
    * One disclosed item: a plain-language LINE anyone can read at a glance,
@@ -90,7 +90,7 @@ export function DataDisclosureModal({ onClose }: Props) {
   );
 
   return createPortal(
-    <div className="csv-import-modal__backdrop eval-disclosure__backdrop">
+    <div ref={inertOutside} className="csv-import-modal__backdrop eval-disclosure__backdrop">
       <div
         className="csv-import-modal__panel eval-modal__panel"
         role="dialog"

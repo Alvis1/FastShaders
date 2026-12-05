@@ -1,0 +1,30 @@
+{
+  "meta": {
+    "schemaVersion": 2,
+    "kind": "complexity-patch",
+    "source": "shadercarousel-microplane-qualcomm-adreno-7xx-2026-12-04T1948.json",
+    "bench": "microplane",
+    "device": "qualcomm / adreno-7xx",
+    "generatedAt": "2026-12-04T19:48:36.709Z",
+    "valid": true,
+    "reasons": [],
+    "timingMethod": "gpu-timestamp",
+    "resolution": {
+      "width": 1024,
+      "height": 1024,
+      "label": "microplane"
+    },
+    "refPixels": 4557312,
+    "note": "Partial complexity.json patch. Drag onto FastShaders (the cost bar) to reprice these nodes live; it merges over the current table. Trust the numbers only when valid:true."
+  },
+  "costs": {
+    "perlin": 16,
+    "perlinVec3": 31,
+    "fbm": 64,
+    "fbmVec3": 119,
+    "cellNoise": 2,
+    "voronoi": 157,
+    "voronoiVec2": 165,
+    "voronoiVec3": 169
+  }
+}

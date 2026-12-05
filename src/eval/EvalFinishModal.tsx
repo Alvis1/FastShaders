@@ -40,12 +40,12 @@ interface Props {
 export function EvalFinishModal({ open, onContinue, onFinish }: Props) {
   const language = useAppStore((s) => s.language);
 
-  useStudyDialog(open, onContinue);
+  const inertOutside = useStudyDialog(open, onContinue);
 
   if (!open) return null;
 
   return createPortal(
-    <div className="csv-import-modal__backdrop">
+    <div ref={inertOutside} className="csv-import-modal__backdrop">
       <div
         className="csv-import-modal__panel eval-modal__panel eval-finish__panel"
         role="dialog"

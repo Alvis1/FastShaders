@@ -34,6 +34,7 @@ import { Points } from '@/components/Points/Points';
 import { preloadShaderImport } from '@/engine/projectImport';
 import { fullscreenElement } from '@/components/inputs/colorPickerModel';
 import { useModalKeys } from '@/components/Modals/useModalKeys';
+import { useInertOutside } from '@/components/Modals/useInertOutside';
 import { buildCatalogue, type Catalogue } from './catalogue';
 import { exampleCorpus, type Example } from './examples';
 import { liveUniformNames, storedUniformNames } from './names';
@@ -168,6 +169,7 @@ export function GeneratorDialog({ initialPrompt, at, autostart, initialPicture, 
   const textRef = useRef<HTMLTextAreaElement>(null);
   const routesRef = useRef<HTMLDivElement>(null);
   const downOnBackdrop = useRef(false);
+  const inertOutside = useInertOutside();
 
   // Local route state.
   // The local server's PORT (a pasted address is taken too — endpoint.ts).
@@ -584,6 +586,7 @@ export function GeneratorDialog({ initialPrompt, at, autostart, initialPicture, 
 
   return createPortal(
     <div
+      ref={inertOutside}
       className="csv-import-modal__backdrop"
       // Only a click that STARTED on the backdrop closes: selecting text in
       // the result and releasing outside the panel fires `click` here too,

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAppStore } from '@/store/useAppStore';
 import { t } from '@/i18n';
 import { useModalKeys } from '@/components/Modals/useModalKeys';
+import { useInertOutside } from '@/components/Modals/useInertOutside';
 import '@/components/Modals/CsvImportModal.css';
 import './AiPromptDialog.css';
 
@@ -26,6 +27,7 @@ export function AiPromptDialog({ onClose }: { onClose: () => void }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const copyRef = useRef<HTMLButtonElement>(null);
+  const inertOutside = useInertOutside();
 
   useEffect(() => {
     let live = true;
@@ -88,7 +90,7 @@ export function AiPromptDialog({ onClose }: { onClose: () => void }) {
   }, true);
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={onClose}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={onClose}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel ai-prompt"

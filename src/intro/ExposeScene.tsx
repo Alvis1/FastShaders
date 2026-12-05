@@ -214,7 +214,7 @@ export function ExposeScene() {
                 label={key}
                 language={language}
               >
-                {typeof value === 'number' ? <DragNumberInput value={value} onChange={noop} /> : null}
+                {typeof value === 'number' ? <DragNumberInput inert value={value} onChange={noop} /> : null}
               </ParamRowView>
             );
           })}

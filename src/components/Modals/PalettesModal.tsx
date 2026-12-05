@@ -38,6 +38,7 @@ import {
 } from '@/utils/paletteUi';
 import { isTypingTarget } from '@/utils/isTypingTarget';
 import { downloadBlob } from '@/utils/downloadBlob';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 import './PalettesModal.css';
 
@@ -148,6 +149,7 @@ export function PalettesModal({ open, onClose, importFiles, onImportFilesTaken }
   const [graphColors, setGraphColors] = useState<string[]>([]);
 
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
   const fileRef = useRef<HTMLInputElement>(null);
   // Mirrors so the Escape/close paths can commit an open draft without
   // re-binding their listeners on every keystroke.
@@ -460,7 +462,7 @@ export function PalettesModal({ open, onClose, importFiles, onImportFilesTaken }
   );
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={requestClose}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={requestClose}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel palettes-modal__panel"

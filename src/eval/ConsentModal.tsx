@@ -75,7 +75,7 @@ export function ConsentModal({ onAgree, onDecline }: Props) {
   // consent record was downloaded and uploaded — and every key but Tab stops
   // before the canvas's window shortcuts. The Details dialog registers its own
   // listener later on the same target, so it still sees Escape.
-  useStudyDialog(true);
+  const inertOutside = useStudyDialog(true);
 
   // While Details is open, this panel is inert as well: Details is a separate
   // portal AFTER it, so Shift+Tab from Details' first control landed on the
@@ -85,7 +85,7 @@ export function ConsentModal({ onAgree, onDecline }: Props) {
   }, [showDisclosure]);
 
   return createPortal(
-    <div className="csv-import-modal__backdrop">
+    <div ref={inertOutside} className="csv-import-modal__backdrop">
       <div
         ref={panelRef}
         className="csv-import-modal__panel eval-modal__panel"

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAppStore } from '@/store/useAppStore';
 import { t } from '@/i18n';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 import './LimitModal.css';
 
@@ -27,6 +28,7 @@ export function ImageConvertInfoModal({ open, onClose }: Props) {
   const convertMode = useAppStore((s) => s.imageConvertMode);
   const setConvertMode = useAppStore((s) => s.setImageConvertMode);
   const [checked, setChecked] = useState(hide);
+  const inertOutside = useInertOutside();
 
   useEffect(() => {
     if (open) setChecked(useAppStore.getState().hideImageConvertNotice);
@@ -45,7 +47,7 @@ export function ImageConvertInfoModal({ open, onClose }: Props) {
   };
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={commit}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={commit}>
       <div
         className="csv-import-modal__panel"
         role="dialog"

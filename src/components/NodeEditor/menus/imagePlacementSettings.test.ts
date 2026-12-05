@@ -304,7 +304,10 @@ describe('a click in and out of an imported Offset writes nothing', () => {
     // 4 places through the ONE field text rule (utils/numberField.ts): `formatFieldNumber(v, 4)` prints
     // `Math.round(v*1e4)/1e4`, which `parseFieldNumber` reads back exactly — the rounding the guard knows.
     expect(DRAG).toContain('setEditText(formatFieldNumber(value, 4));');
-    expect(DRAG).toMatch(/const num = parseFieldNumber\(editText\);\s*if \(num !== null\) onChange\(num\);/);
+    // Held to the range, and never committed when that is the stored number itself (2026-12-04).
+    expect(DRAG).toMatch(
+      /const num = parseFieldNumber\(editText\);\s*if \(num === null\) return;\s*const next = clampFieldNumber\(num, min, max\);\s*if \(next !== value\) onChange\(next\);/,
+    );
     expect(PARAM_ROW).toContain('const EDIT_DECIMALS = 4;');
     expect(code(PARAM_ROW)).toMatch(
       /onChange=\{\(v\) => \{\s*if \(!isRoundingOnlyCommit\(v, Number\(currentValue\)\)\) handleValueChange\(paramKey, v\);\s*\}\}/,

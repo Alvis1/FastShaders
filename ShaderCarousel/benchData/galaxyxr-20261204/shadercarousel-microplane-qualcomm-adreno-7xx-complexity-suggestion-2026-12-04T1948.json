@@ -1,0 +1,113 @@
+{
+  "metadata": {
+    "schemaVersion": 2,
+    "bench": "microplane",
+    "source": "shadercarousel-microplane-qualcomm-adreno-7xx-2026-12-04T1948.json",
+    "generatedAt": "2026-12-04T19:48:38.123Z",
+    "device": "qualcomm / adreno-7xx",
+    "adapterInfo": {
+      "vendor": "qualcomm",
+      "architecture": "adreno-7xx",
+      "device": "",
+      "description": ""
+    },
+    "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "timingMethod": "gpu-timestamp",
+    "quantized": false,
+    "clockPinned": null,
+    "stereo": false,
+    "resolution": {
+      "width": 1024,
+      "height": 1024,
+      "label": "microplane"
+    },
+    "refPixels": 4557312,
+    "resolutionScale": 4.3462,
+    "budgetMs": 8.33,
+    "valid": true,
+    "reasons": [],
+    "note": "Suggested complexity points derived from measured marginal per-pass cost (slope-based msPerPass − baseline, scaled to the 2064×2208 reference resolution). suggestedPoints = round(marginalMsAtRef / budgetMs × 100). Do not merge runs with different timingMethod/device/stereo without ratio bridging."
+  },
+  "suggestions": [
+    {
+      "id": "noise_perlin",
+      "label": "Perlin",
+      "category": "noise",
+      "medianMs": 0.6575,
+      "msPerPass": 0.66301,
+      "marginalMs": 0.3015,
+      "marginalMsAtRef": 1.3102,
+      "suggestedPoints": 16
+    },
+    {
+      "id": "noise_perlinVec3",
+      "label": "Perlin (vec3)",
+      "category": "noise",
+      "medianMs": 0.9863,
+      "msPerPass": 0.96447,
+      "marginalMs": 0.6029,
+      "marginalMsAtRef": 2.6204,
+      "suggestedPoints": 31
+    },
+    {
+      "id": "noise_fbm",
+      "label": "fBm",
+      "category": "noise",
+      "medianMs": 1.5882,
+      "msPerPass": 1.58269,
+      "marginalMs": 1.2211,
+      "marginalMsAtRef": 5.3074,
+      "suggestedPoints": 64
+    },
+    {
+      "id": "noise_fbmVec3",
+      "label": "fBm (vec3)",
+      "category": "noise",
+      "medianMs": 2.6258,
+      "msPerPass": 2.63455,
+      "marginalMs": 2.273,
+      "marginalMsAtRef": 9.8789,
+      "suggestedPoints": 119
+    },
+    {
+      "id": "noise_cellNoise",
+      "label": "Cell Noise",
+      "category": "noise",
+      "medianMs": 0.3845,
+      "msPerPass": 0.39103,
+      "marginalMs": 0.0295,
+      "marginalMsAtRef": 0.1282,
+      "suggestedPoints": 2
+    },
+    {
+      "id": "noise_voronoi",
+      "label": "Voronoi F1",
+      "category": "noise",
+      "medianMs": 3.3429,
+      "msPerPass": 3.37183,
+      "marginalMs": 3.0103,
+      "marginalMsAtRef": 13.0833,
+      "suggestedPoints": 157
+    },
+    {
+      "id": "noise_voronoiVec2",
+      "label": "Voronoi F1/F2",
+      "category": "noise",
+      "medianMs": 3.516,
+      "msPerPass": 3.52911,
+      "marginalMs": 3.1676,
+      "marginalMsAtRef": 13.7669,
+      "suggestedPoints": 165
+    },
+    {
+      "id": "noise_voronoiVec3",
+      "label": "Voronoi F1/F2/F3",
+      "category": "noise",
+      "medianMs": 3.5843,
+      "msPerPass": 3.60994,
+      "marginalMs": 3.2484,
+      "marginalMsAtRef": 14.1182,
+      "suggestedPoints": 169
+    }
+  ]
+}

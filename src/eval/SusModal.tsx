@@ -169,7 +169,7 @@ export function SusModal({ open, onClose }: Props) {
 
   // Inert app behind, every key but Tab swallowed (studyDialog.ts says what
   // used to leak through). Escape is Cancel, except while Submit is packing.
-  useStudyDialog(open, () => {
+  const inertOutside = useStudyDialog(open, () => {
     if (!busy) onClose();
   });
 
@@ -449,7 +449,7 @@ export function SusModal({ open, onClose }: Props) {
       ].join('\n'),
     );
     return createPortal(
-      <div className="csv-import-modal__backdrop">
+      <div ref={inertOutside} className="csv-import-modal__backdrop">
         <div
           className="csv-import-modal__panel eval-modal__panel"
           role="dialog"
@@ -686,7 +686,7 @@ export function SusModal({ open, onClose }: Props) {
   };
 
   return createPortal(
-    <div className="csv-import-modal__backdrop">
+    <div ref={inertOutside} className="csv-import-modal__backdrop">
       <div
         ref={panelRef}
         className="csv-import-modal__panel eval-modal__panel"

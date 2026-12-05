@@ -16,6 +16,7 @@
  * the frame runs the same code the top-level page does.
  */
 import { useModalKeys } from '@/components/Modals/useModalKeys';
+import { useInertOutside } from '@/components/Modals/useInertOutside';
 // The Graphs-page modal chrome, shared with GraphModal — one class set for
 // both (`gm__`), so the two headers cannot drift apart again.
 import './GraphModal.css';
@@ -46,9 +47,12 @@ export function DesignerModal({ type, label, onClose }: DesignerModalProps) {
   useModalKeys(true, (e) => {
     if (e.key === 'Escape') onClose();
   });
+  // The overview page behind it is inert: Tab walked from Close out to the
+  // page's search field.
+  const inertOutside = useInertOutside();
 
   return (
-    <div className="gm__backdrop gm__backdrop--full" onClick={onClose}>
+    <div ref={inertOutside} className="gm__backdrop gm__backdrop--full" onClick={onClose}>
       <div className="gm__panel gm__panel--full" onClick={(e) => e.stopPropagation()}>
         <header className="gm__head">
           <div className="gm__titles">

@@ -45,10 +45,12 @@ describe('the study dialogs', () => {
     expect(src.match(/<LangSwitch\b[^>]*\/>/g) ?? []).toHaveLength(screens);
   });
 
-  it.each(DIALOGS)('$file goes through useStudyDialog, and nothing else listens for keys', ({ file }) => {
+  it.each(DIALOGS)('$file goes through useStudyDialog, and nothing else listens for keys', ({ file, screens }) => {
     const src = read(file);
     expect(src).toMatch(/import \{ useStudyDialog \} from '\.\/studyDialog';/);
-    expect(src).toMatch(/useStudyDialog\(/);
+    expect(src).toMatch(/const inertOutside = useStudyDialog\(/);
+    // Its ref on every screen's backdrop: the hold is the element's, not the hook's.
+    expect(backdropTags(src).filter((tag) => tag.includes('ref={inertOutside}'))).toHaveLength(screens);
     expect(src).not.toMatch(/useModalKeys\(|(window|document)\.addEventListener\('keydown'/);
   });
 });
@@ -56,12 +58,13 @@ describe('the study dialogs', () => {
 describe('useStudyDialog', () => {
   const helper = read('./studyDialog.ts');
 
-  it('makes the app root inert while open, counted across overlapping dialogs', () => {
+  it('makes everything outside the dialog inert, under the one stack every dialog shares', () => {
     // Keys alone left FOCUS free: Tab walked from the consent to EXPORT and a
     // package with no consent record was uploaded; Shift+Tab reached Monaco.
-    expect(helper).toMatch(/document\.getElementById\('root'\)/);
-    expect(helper).toMatch(/inertHolders \+= 1;\s*root\.inert = true;/);
-    expect(helper).toMatch(/inertHolders -= 1;\s*if \(inertHolders === 0\) root\.inert = false;/);
+    // The helper hands each dialog the hold's ref for its backdrop
+    // (useInertOutside.test.ts runs the stack and sweeps every backdrop).
+    expect(helper).toMatch(/import \{ useInertOutside \} from '@\/components\/Modals\/useInertOutside';/);
+    expect(helper).toMatch(/export function useStudyDialog\(open: boolean, onEscape\?: \(\) => void\): \(el: HTMLElement \| null\) => void \{\s*const inertOutside = useInertOutside\(\);/);
   });
 
   it('swallows every key but Tab in the window capture phase, and prevents ⌘S', () => {

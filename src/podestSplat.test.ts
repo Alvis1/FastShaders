@@ -387,7 +387,7 @@ describe('podest wiring (source pins)', () => {
       attrs.length = 0;
       setModel(kind, new ArrayBuffer(32), false, '0 0 0', null);
       expect(attrs, kind).toEqual([
-        ['fit-bounds', 'size: 1.6; regen: false'],
+        ['fit-bounds', 'size: 1.6; regen: false; keepScale: false'],
         ['splat-model', `src: url(blob:s); kind: ${kind}; size: 1.6`],
         ['rotation', '0 0 0'],
       ]);
@@ -397,6 +397,56 @@ describe('podest wiring (source pins)', () => {
     expect(attrs.map((a) => a[0])).toEqual(['fit-bounds', 'gltf-anim', 'gltf-model', 'rotation']);
     const clearGeo = page.split('\n').find((l) => l.includes("L.push('  function clearGeo("))!;
     expect(clearGeo).toContain('entity.removeAttribute("splat-model");');
+  });
+
+  // A-Frame 1.8 cannot remove a component and add it back in one task: its
+  // MutationObserver replays both DOM records after the re-add and hands the
+  // new component "", so a single-property gltf-model kept no url and every
+  // .glb after the first in one stage loaded nothing (blank until a reload;
+  // measured 2026-12-01). setModel therefore keeps what it sets again MOUNTED,
+  // and states every fit-bounds key (an update in place MERGES the string).
+  it('the stage swaps a model in place: what setModel sets again is never removed first', () => {
+    const line = page.split('\n').find((l) => l.includes("L.push('  function setModel("))!;
+    const body = line.trim().replace(/^L\.push\('/, '').replace(/'\);$/, '');
+    const kept: Record<string, number>[] = [];
+    const attrs: [string, string][] = [];
+    const entity = { setAttribute: (k: string, v: string) => attrs.push([k, v]) };
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const setModel = new Function(
+      'window', 'FastShaders', 'entity', 'attached', 'URL', 'Blob', 'clearGeo', 'fillDec', 'reportUniforms',
+      'var modelUrl=null;' + body + '\nreturn setModel;',
+    )({}, undefined, entity, false, { createObjectURL: () => 'blob:s', revokeObjectURL() {} }, class {}, (k: Record<string, number>) => kept.push(k ?? {}), () => {}, () => {});
+    for (const kind of ['gltf', 'obj', ...SPLAT_KINDS]) {
+      kept.length = 0;
+      attrs.length = 0;
+      setModel(kind, new ArrayBuffer(4), true, '0 0 0', null, true);
+      expect(kept, kind).toHaveLength(1);
+      const reSet = attrs.map((a) => a[0]).filter((n) => n !== 'rotation' && n !== 'splat-model');
+      expect(Object.keys(kept[0]).sort(), kind).toEqual(reSet.sort());
+      const fit = attrs.find((a) => a[0] === 'fit-bounds')![1];
+      expect(fit, kind).toMatch(/regen: (true|false); keepScale: (true|false)$/);
+    }
+
+    const clearLine = page.split('\n').find((l) => l.includes("L.push('  function clearGeo("))!;
+    const clearBody = clearLine.trim().replace(/^L\.push\('/, '').replace(/'\);$/, '');
+    const removed: string[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval
+    const clearGeo = new Function('entity', 'attached', 'toParent', clearBody + '\nreturn clearGeo;')(
+      { components: {}, removeAttribute: (n: string) => removed.push(n) }, false, () => {},
+    );
+    clearGeo();
+    expect(removed.sort()).toEqual(['fit-bounds', 'geometry', 'gltf-anim', 'gltf-model', 'material', 'obj-model', 'splat-model']);
+    removed.length = 0;
+    clearGeo({ 'fit-bounds': 1, 'gltf-anim': 1, 'gltf-model': 1 });
+    expect(removed.sort()).toEqual(['geometry', 'material', 'obj-model', 'splat-model']);
+  });
+
+  // A component removed and never added back (a model, then a built-in shape,
+  // then a model) still has its model-loaded listener on the entity, bound to
+  // a DESTROYED instance whose data is undefined.
+  it('a destroyed fit-bounds or gltf-anim ignores the next model-loaded', () => {
+    expect(page).toContain('fit:function(){if(!this.data)return;');
+    expect(page).toContain('onModel:function(){if(!this.data)return;');
   });
 
   it('a splat is never a part, and model-error prefers the event’s own message', () => {

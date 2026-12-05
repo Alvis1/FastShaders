@@ -273,15 +273,17 @@ been checked, and step 0's from a desktop GPU.
 1. **Prepare the Quest 3.** Charge it to at least 80 % and keep it on the
    charger. Let it sit idle for 10 minutes to cool. Close every other Quest
    Browser tab and every other app. The browser version lands in the run's
-   `metadata.userAgent` by itself. Wear the headset for the whole run, or cover
+   `metadata.userAgent` by itself; the headset's NAME does not (a Galaxy XR
+   and a Steam Frame report a desktop-Linux browser and the Quest 3's GPU),
+   so choose it in the launcher's **Headset** menu first. Wear the headset for the whole run, or cover
    the proximity sensor, so the display never sleeps and the page is never
    suspended. Do not touch the controllers while a run is going.
 2. **MicroPlane run.**
    - Open the https host's `/ShaderCarousel/` → **Advanced** → **MicroPlane**.
    - Press **Reset defaults** (size 1024, frames 60, passes 30, warmup 5,
      stride 1).
-   - Tick the same 37 shaders as step 0 → ▶ Start. Expect roughly 12 minutes
-     (an estimate; nobody has timed it).
+   - Tick the same 37 shaders as step 0 → ▶ Start. Expect at most about 5
+     minutes: every shader stops after 6 s (an estimate; nobody has timed it).
    - When it finishes, press BOTH **⬇ Research data (raw + CSV + suggestion)**
      and **⬇ Device profile (.json)**.
 3. **Cool for 5 minutes.**
@@ -395,5 +397,5 @@ Owner decisions that the run may raise:
   stays documented only.
 - **Then, and only then**, add `'texture'` to MicroPlane's `DEFAULT_GROUPS`
   (`bench-microplane/bench.js`, one line), so every one-button profile carries
-  measured `imageNode`/`colormap` prices. Update the launcher's "≈3 min" note
+  measured `imageNode`/`colormap` prices. Update the launcher's "about 1–2 min" note
   and the ShaderCarousel README's Default column with it.

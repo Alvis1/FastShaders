@@ -15,7 +15,7 @@ import {
   FORMULA_FUNC_NAMES,
   type FormulaErrorCode,
 } from '@/utils/dataRangeFormula';
-import { rowStyle, labelStyle, fieldStyle, NumberRow, NodeActions } from './menuShared';
+import { rowStyle, labelStyle, hintStyle, fieldStyle, NumberRow, NodeActions } from './menuShared';
 import { ColumnStatsRows, useUpstreamColumnStats } from './DataColumnStats';
 
 interface DataRangeSettingsMenuProps {
@@ -84,9 +84,10 @@ export function DataRangeSettingsMenu({ nodeId }: DataRangeSettingsMenuProps) {
   // thing (and render an error row whose message is the empty string).
   const storedFormula = hasCustomFormula(v.formula) ? v.formula : '';
 
-  // Local draft so a half-typed formula never reaches the store (the NumberRow
-  // precedent). Re-seeded when the node's stored text changes underneath us —
-  // switching method, undo, or opening the menu on a different node.
+  // Local draft so a half-typed formula never reaches the store (as a number
+  // box keeps its typed text until Enter or a blur). Re-seeded when the
+  // node's stored text changes underneath us — switching method, undo, or
+  // opening the menu on a different node.
   const [draft, setDraft] = useState<string | null>(null);
   useEffect(() => setDraft(null), [storedFormula, nodeId]);
 
@@ -177,7 +178,7 @@ export function DataRangeSettingsMenu({ nodeId }: DataRangeSettingsMenuProps) {
         step={0.1}
       />
       {mode !== 'manual' && (
-        <div style={{ ...rowStyle, ...labelStyle, display: 'block', paddingTop: 0 }}>
+        <div style={{ ...rowStyle, ...hintStyle, paddingTop: 0 }}>
           {t('Set by the method. Editing a number switches to manual.', language)}
         </div>
       )}
@@ -204,7 +205,7 @@ export function DataRangeSettingsMenu({ nodeId }: DataRangeSettingsMenuProps) {
           ))}
         </select>
       </div>
-      <div style={{ ...rowStyle, ...labelStyle, display: 'block', paddingTop: 0 }}>
+      <div style={{ ...rowStyle, ...hintStyle, paddingTop: 0 }}>
         {t(MODES.find((m) => m.id === mode)?.hint ?? '', language)}
       </div>
 
@@ -243,8 +244,7 @@ export function DataRangeSettingsMenu({ nodeId }: DataRangeSettingsMenuProps) {
         <div
           style={{
             ...rowStyle,
-            ...labelStyle,
-            display: 'block',
+            ...hintStyle,
             paddingTop: 0,
             color: '#d33',
           }}
@@ -257,7 +257,7 @@ export function DataRangeSettingsMenu({ nodeId }: DataRangeSettingsMenuProps) {
         </div>
       )}
       {isCustom && !formulaError && (
-        <div style={{ ...rowStyle, display: 'block', paddingTop: 0 }}>
+        <div style={{ ...rowStyle, ...hintStyle, paddingTop: 0 }}>
           <span style={labelStyle}>{t('shader', language)} </span>
           <span
             style={{
@@ -271,7 +271,7 @@ export function DataRangeSettingsMenu({ nodeId }: DataRangeSettingsMenuProps) {
           </span>
         </div>
       )}
-      <div style={{ ...rowStyle, ...labelStyle, display: 'block', paddingTop: 0 }}>
+      <div style={{ ...rowStyle, ...hintStyle, paddingTop: 0 }}>
         {t('Values', language)}: {FORMULA_VAR_NAMES.join(', ')}
         <br />
         {t('Functions', language)}: {FORMULA_FUNC_NAMES.join(', ')}
@@ -298,7 +298,7 @@ export function DataRangeSettingsMenu({ nodeId }: DataRangeSettingsMenuProps) {
       <ColumnStatsRows stats={stats} name={name} />
 
       {!stats && mode !== 'manual' && (
-        <div style={{ ...rowStyle, ...labelStyle, display: 'block' }}>
+        <div style={{ ...rowStyle, ...hintStyle }}>
           {t('No Data column wired — using the manual domain.', language)}
         </div>
       )}

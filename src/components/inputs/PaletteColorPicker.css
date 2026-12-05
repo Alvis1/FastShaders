@@ -37,11 +37,15 @@
 /* WIDTH IS DERIVED, not chosen. Everything is border-box (reset.css), so one
  * swatch is exactly 20px and a row of the canonical SIX is
  * 6x20 + 5x4 = 140px. The popover adds 6px padding and a 1px border per side
- * (14px) and then reserves ~15px more for a classic (non-overlay) scrollbar,
+ * (14px) and then reserves 17px more for a classic (non-overlay) scrollbar,
  * which `overflow-y: auto` can take out of the content box at any moment:
- * 140 + 14 + 15 = 169px. Under-reserving is not cosmetic — the six columns
- * would reflow to 5+1 the instant the popover grew tall enough to scroll,
- * i.e. exactly when a user palette made it interesting.
+ * 140 + 14 + 17 = 171px. 17, not the app's own 6px (--scrollbar-size): Firefox
+ * ignores that styling and draws Windows' 17px bar, and the 15px this used to
+ * reserve left the 140px rows 2px short there — a horizontal scrollbar the
+ * moment the popover scrolled. Under-reserving is not cosmetic — the six
+ * columns are a fixed grid, so they scroll sideways the instant the popover
+ * grows tall enough to scroll, i.e. exactly when a user palette made it
+ * interesting.
  *
  * SIX, not five, because the shipped palettes hold 12 colours: 12 = 2 x 6, so
  * each one fills exactly two full rows instead of the ragged 5 + 5 + 2 a
@@ -56,7 +60,7 @@
 .palette-pop {
   position: fixed;
   z-index: var(--z-overlay);
-  width: 169px;
+  width: 171px;
   max-height: min(60vh, 380px);
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -70,7 +70,27 @@ The two WebGPU benches defeat vsync clamping, clock granularity **and** fixed
 per-batch overhead at once: each shader's pass count is calibrated upward until
 a batch spans ~20 ms, then measured at both *N* and *2N* passes, and the
 per-pass cost is taken as the **slope** so the constant overhead cancels. The
-30-pass default is a floor, not the count.
+30-pass default is a floor for CHEAP shaders, not the count.
+
+A slow shader is the opposite case and gets the opposite treatment
+(`lib/bench-timing.js` `MAX_BATCH_MS`, `lib/bench-driver.js`): one render is timed
+alone first, and no batch may hold the GPU longer than 40 ms (80 ms at *2N*) —
+down to one pass per batch. A batch is submitted whole, so on a standalone headset
+nothing else is drawn until it ends; at the 30-pass floor a shader of sixteen
+Voronois sent 1.9 s and 3.7 s blocks for about six minutes, freezing the view.
+Warmup stops after 1 s, every shader stops after 6 s (`SHADER_TIME_BOX_MS`, or
+Static's own `duration`) but never before 8 pairs (`MIN_PAIRS`), the page hands
+the browser a frame between batches, and Stop takes effect between batches. A
+heavy shader's price settles in a few pairs; a cheap one still runs its 60 inside
+the 6 s. The limits are recorded in every export's `metadata.calibration`.
+
+**Name the headset.** The browser cannot: a Samsung Galaxy XR, a Valve Steam
+Frame and a Meta Quest 3 report the same GPU (`qualcomm / adreno-7xx`), the
+first two with a desktop-Linux user agent. The launcher's menu under "Benchmark
+this device" (and each bench's start screen) stores the name once per browser
+(`shadercarousel:headset`), the button refuses to start without it, and every
+export carries it as `metadata.headset` — and as the profile's `device`, the
+label FastShaders gives an imported profile.
 
 Mode selection lives in the collapsed **Advanced** panel; `?mode=bench-static`
 deep-links one, and the choice is remembered. `M` toggles the sidebar.

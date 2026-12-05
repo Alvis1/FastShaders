@@ -23,7 +23,7 @@ describe('recents grid', () => {
   it('is two rows of six — twelve slots', () => {
     // Pinned as LITERALS deliberately. `.palette-pop__row` in
     // PaletteColorPicker.css declares `grid-template-columns: repeat(6, 20px)`
-    // and the popover's 169px width is derived from that count; CSS cannot read
+    // and the popover's 171px width is derived from that count; CSS cannot read
     // a TS const, so the six is ONE decision expressed twice, and moving it
     // here without moving it there reflows every row to 5 + 1.
     expect(SWATCHES_PER_ROW).toBe(6);

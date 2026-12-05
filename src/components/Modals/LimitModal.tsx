@@ -5,6 +5,7 @@ import { limitNoticeCopy, type NoticeCopy } from './limitNoticeCopy';
 import { desktopLiftsLimit } from '@/utils/desktopAppNoteRules';
 import { DesktopAppNote } from './DesktopAppNote';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 import './LimitModal.css';
 
@@ -24,6 +25,7 @@ export function LimitModal() {
   const ignoreLimits = useAppStore((s) => s.ignoreImageLimits);
   const [checkboxOn, setCheckboxOn] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
 
   // The device-downscale notice hides a warning (`hideImageDownscaleWarning`);
   // every other notice toggles the size-limit opt-out (`ignoreImageLimits`).
@@ -67,7 +69,7 @@ export function LimitModal() {
   if (!head || !copy) return null;
 
   return (
-    <div className="csv-import-modal__backdrop" onClick={() => commit('dismiss')}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={() => commit('dismiss')}>
       <LimitNoticePanel
         copy={copy}
         language={language}

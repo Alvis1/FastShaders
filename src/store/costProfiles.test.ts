@@ -202,8 +202,9 @@ describe('cost profiles (store lifecycle)', () => {
     // A budget nobody measured certifies shaders for hardware nobody ran. A
     // device earns a row by being benchmarked — run ShaderCarousel on it and
     // import the result JSON — so this list only ever grows with evidence.
-    // Steam Frame joined 2026-10-21 on its own run (steamFrameHeadset.test.ts).
-    expect(VR_HEADSETS.map((h) => h.id)).toEqual(['quest3', 'steamframe']);
+    // Steam Frame joined 2026-10-21 on its own run (steamFrameHeadset.test.ts),
+    // the Galaxy XR 2026-12-04 on its own (galaxyXrHeadset.test.ts).
+    expect(VR_HEADSETS.map((h) => h.id)).toEqual(['quest3', 'steamframe', 'galaxyxr']);
     expect(VR_HEADSETS[0].maxPoints).toBe(200); // the quest3-20260723 calibration basis
   });
 

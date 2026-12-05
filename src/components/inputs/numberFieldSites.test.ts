@@ -79,12 +79,55 @@ describe('every number field is the shared one', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('DragNumberInput renders it: the edit box of every number switch', () => {
+    expect(code(read('components/NodeEditor/inputs/DragNumberInput.tsx'))).toContain('<NumberField');
+  });
+
+  // Every number field is the rolling switch since 2026-12-04 (owner: "Add the roller in all location where there is
+  // a number"), so these reach the shared field THROUGH it — its edit box.
   it.each([
-    ['components/NodeEditor/inputs/DragNumberInput.tsx', 'the edit box of every drag number (nodes and settings menus)'],
     ['components/NodeEditor/menus/menuShared.tsx', 'NumberRow (Stripes, Data Viz, Colormap, Data Range, the sink menus)'],
     ['components/Preview/ShaderPreview.tsx', 'a uniform slider\'s min and max'],
-  ])('%s renders it (%s)', (rel) => {
-    expect(code(read(rel))).toContain('<NumberField');
+    ['components/Preview/FlySettingsMenu.tsx', 'the Fly menu\'s speed and field of view'],
+    ['intro/UniformScene.tsx', 'the intro\'s copy of the uniform panel'],
+  ])('%s renders the switch (%s)', (rel) => {
+    const src = code(read(rel));
+    expect(src).toContain('<DragNumberInput');
+    expect(src).not.toContain('<NumberField');
+  });
+
+  it('a PREFERENCE site\'s switch never opens the graph\'s history bracket', () => {
+    // beginInteraction empties the redo stack: a uniform bound, a Fly setting and the intro's picture are not graph
+    // state, so their switch says history="none" (the colour picker's rule, `history` there).
+    for (const rel of ['components/Preview/ShaderPreview.tsx', 'components/Preview/FlySettingsMenu.tsx', 'intro/UniformScene.tsx']) {
+      const src = code(read(rel));
+      const switches = src.match(/<DragNumberInput\b[\s\S]*?\/>/g) ?? [];
+      expect(switches.length, rel).toBeGreaterThan(0);
+      for (const el of switches) expect(el, rel).toContain('history="none"');
+    }
+    expect(code(read('components/NodeEditor/inputs/DragNumberInput.tsx'))).toMatch(/if \(!d\.bracketed && history === 'bracket'\) \{/);
+  });
+
+  it('a display copy is INERT: the intro\'s switches open no box, step nothing and take no Tab stop', () => {
+    const switches = code(read('intro/UniformScene.tsx')).match(/<DragNumberInput\b[\s\S]*?\/>/g) ?? [];
+    expect(switches.length).toBeGreaterThan(0);
+    for (const el of switches) expect(el).toMatch(/\sinert\s/);
+    const drag = code(read('components/NodeEditor/inputs/DragNumberInput.tsx'));
+    expect(drag).toContain('if (editing || inert) return;'); // no press: no drag, no edit box
+    expect(drag).toContain('onPointerDown={inert ? undefined : onPress}'); // a side steps nothing
+    expect(drag).toContain('tabIndex={inert ? -1 : undefined}'); // nor takes the focus
+    expect(drag).toContain("'.drag-num:not(.drag-num--typed):not(.drag-num--inert)'"); // nor gets Tab's hand-off
+  });
+
+  it('a switch\'s side names follow the UI language, in a memoized card too: subscribed, never read once', () => {
+    for (const rel of ['components/NodeEditor/inputs/DragNumberInput.tsx', 'components/NodeEditor/menus/lutEditorGestures.tsx']) {
+      const src = code(read(rel));
+      expect(src, rel).toContain('const language = useAppStore((s) => s.language);');
+      expect(src, rel).not.toContain('getState().language');
+      const sides = src.match(/<DrumSide\b[^\n]*\/>/g) ?? [];
+      expect(sides.length, rel).toBe(2);
+      for (const el of sides) expect(el, rel).toContain('language={language}');
+    }
   });
 
   it('the text rule has ONE home: utils/numberField.ts', () => {
@@ -95,7 +138,13 @@ describe('every number field is the shared one', () => {
   });
 
   it('a typed NumberRow number is held to the row\'s range, as a step is', () => {
-    expect(code(read('components/NodeEditor/menus/menuShared.tsx'))).toContain('clampFieldNumber(parseFieldNumber(raw) ?? NaN, min, max)');
+    // NumberRow hands its range to the switch, and EVERY write of the switch — drag, side press, typed — goes through
+    // one clamp (the prop is renamed so no write can reach the caller around it).
+    expect(code(read('components/NodeEditor/menus/menuShared.tsx'))).toMatch(/min=\{min\}\s*max=\{max\}\s*onChange=\{onCommit\}/);
+    const drag = code(read('components/NodeEditor/inputs/DragNumberInput.tsx'));
+    expect(drag).toContain('onChange: onChangeProp,');
+    expect(drag).toContain('(v: number) => onChangeProp(clampFieldNumber(v, min, max)),');
+    expect((drag.match(/onChangeProp\(/g) ?? []).length).toBe(1);
   });
 
   it('a step that leaves the text as it is — at a bound — is swallowed but reports nothing', () => {
@@ -115,14 +164,18 @@ describe('every number field is the shared one', () => {
   it('DragNumberInput opens at 4 places and commits through the shared parse (ParamRow\'s rounding guard assumes both)', () => {
     const drag = code(read('components/NodeEditor/inputs/DragNumberInput.tsx'));
     expect(drag).toContain('setEditText(formatFieldNumber(value, 4));');
-    expect(drag).toMatch(/const num = parseFieldNumber\(editText\);\s*if \(num !== null\) onChange\(num\);/);
+    // …and a typed number that changes nothing once held in range (`0.50` over 0.5, past a bound the value already
+    // sits at) writes nothing, as a press at a bound does: an undo entry restoring nothing empties the redo stack.
+    expect(drag).toMatch(
+      /const num = parseFieldNumber\(editText\);\s*if \(num === null\) return;\s*const next = clampFieldNumber\(num, min, max\);\s*if \(next !== value\) onChange\(next\);/,
+    );
     expect(read('components/NodeEditor/menus/ParamRow.tsx')).toContain('const EDIT_DECIMALS = 4;');
   });
 
   it('a click in and out of a ParamRow\'s drag number writes no rounding: what the box shows and commits, the guard knows', () => {
     // The edit box opens at formatFieldNumber(value, 4) and Enter/blur commit parseFieldNumber of that text once it is
     // edited (an untouched box commits nothing since 2026-11-13; an edit can still type the rounding back).
-    // Whatever comes back is either the stored number itself (the row writes it, as it always has) or exactly the
+    // Whatever comes back is either the stored number itself (which the switch never commits) or exactly the
     // rounding isRoundingOnlyCommit refuses — never a third number, which would round an import on a click.
     const stored = [0.30358983848622445, -0.30358983848622445, 0.1 + 0.2, 1 / 3, -1 / 3, 0.5, -0.5, 0, -0.00004, 0.00005, 12345.678901, -7.25e-3, 2 ** 52 + 0.5, 1e21, 123456789.987654];
     for (let k = 1; k < 60; k++) stored.push(Math.sin(k * 12.9898) * 10 ** ((k % 9) - 4));

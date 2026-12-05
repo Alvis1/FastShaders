@@ -4,6 +4,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { glbDialogCopy, type GlbDialogCopy } from '@/utils/glbImportCopy';
 import type { GlbDialogPlan, GlbImportFacts } from '@/utils/glbImportGate';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 import './GlbImportModal.css';
 
@@ -63,6 +64,7 @@ export function GlbImportModal({ request, phase, progress, portalHost, onChoose 
   const hasModel = useAppStore((s) => s.previewMesh !== null);
   const panelRef = useRef<HTMLDivElement>(null);
   const modelOnlyRef = useRef<HTMLButtonElement>(null);
+  const inertOutside = useInertOutside();
   const open = request !== null;
 
   useModalKeys(open, (e) => {
@@ -90,6 +92,7 @@ export function GlbImportModal({ request, phase, progress, portalHost, onChoose 
 
   return createPortal(
     <div
+      ref={inertOutside}
       className="csv-import-modal__backdrop"
       onClick={() => { if (!building) onChoose('cancel'); }}
       onDragOver={(e) => e.preventDefault()}

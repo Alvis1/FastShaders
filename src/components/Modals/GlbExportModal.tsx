@@ -7,6 +7,7 @@ import { fillTemplate } from '@/utils/fillTemplate';
 import { GLB_EXPORT_KEYS, glbTooLargeCopy } from '@/utils/glbExportCopy';
 import type { GlbExportUi, GlbTooLargeChoice, GlbTooLargeRequest } from '@/engine/exportShader';
 import { preflightKeydown } from './ExportPreflightModal';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 
 /**
@@ -56,6 +57,7 @@ export function GlbExportModal({ state, onAnswer, onCancelBuild }: Props) {
   const language = useAppStore((s) => s.language);
   const panelRef = useRef<HTMLDivElement>(null);
   const open = state.view !== 'hidden';
+  const inertOutside = useInertOutside();
   // ONE cancel for the three ways out (Escape, the backdrop, the button): on
   // the building view it must also ABORT the build, or the dialog would go
   // away while the encodes ran on and asked again.
@@ -102,7 +104,7 @@ export function GlbExportModal({ state, onAnswer, onCancelBuild }: Props) {
           : null;
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={cancel}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={cancel}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel"

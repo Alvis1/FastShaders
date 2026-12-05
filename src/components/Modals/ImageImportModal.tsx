@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAppStore } from '@/store/useAppStore';
 import { t, type Language } from '@/i18n';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 
 export type ImageImportChoice = 'convert' | 'keep';
@@ -32,6 +33,7 @@ export function ImageImportModal({ request, onResolve }: Props) {
   const language = useAppStore((s) => s.language);
   const [remember, setRemember] = useState(false);
   const yesRef = useRef<HTMLButtonElement>(null);
+  const inertOutside = useInertOutside();
 
   useEffect(() => {
     if (request) setRemember(false);
@@ -56,7 +58,7 @@ export function ImageImportModal({ request, onResolve }: Props) {
   if (!request) return null;
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={() => onResolve('keep', false)}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={() => onResolve('keep', false)}>
       <ImageImportPanel
         count={request.count}
         language={language}

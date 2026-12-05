@@ -87,8 +87,17 @@ Top-right; click its header to collapse it. It wears the editor's dark theme
 step). Top to bottom:
 
 **Work folder…** — pick a folder of exported shaders and every `.js`, `.mjs`,
-`.tsl` and `.zip` inside it (up to 512 files, 3 levels deep) appears in a
-dropdown. Then:
+`.tsl` and `.zip` inside it — and every model (`.glb`, `.gltf`, `.obj`) and
+Gaussian splat (`.splat`, `.spz`, `.ply`, `.ksplat`) — appears in a dropdown
+(up to 512 files, 3 levels deep). With two or more, **◀ ▶** appear on either
+side of the title over the artwork and step through the list in folder order;
+they stay in fullscreen and presentation mode, and keep showing even with the
+title switched off. The keyboard's `←`/`→` do the same. A model entry puts that model on screen and names it in the
+title; without a shader of its own it wears the shader already showing. If the
+folder holds a `.glb`, Podest asks once, right after the pick, whether a
+FastShaders shader stored inside one may run — yes runs each `.glb`'s own
+shader with its model (in the sandbox, like a `.js`), Cancel shows the models
+alone. The answer lasts until the next pick. Then:
 
 - **Cycle** — show each one in turn (needs at least two)
 - **Shuffle** — random order
@@ -379,7 +388,10 @@ The one deliberate crossing is *Enter VR*, which is why it asks first.
 
 **Keyboard** — `Esc` closes the clip menu and leaves fullscreen; `Enter`/`Space`
 on the title opens its editor; arrows / `Home` / `End` scrub the animation
-timeline when it has focus. There are no other global shortcuts.
+timeline when it has focus; `←`/`→` step through the work folder like ◀ ▶
+(also in fullscreen and after a click on the 3D view, but not while a field,
+list, slider, the timeline or a menu has the keys). There are no other global
+shortcuts.
 
 **Remembered settings** (per browser): spin and its speed, background colour,
 per-uniform slider bounds, title text, title colour and whether the title is

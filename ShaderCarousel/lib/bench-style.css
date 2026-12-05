@@ -186,6 +186,8 @@ label.field input[type="number"] { width: 56px; text-align: right; }
   display: flex; align-items: center; gap: 8px; margin-top: 6px;
 }
 #bench-start-gate .gate-detect input[type="text"] { flex: 1; font-size: 12px; }
+#bench-start-gate .gate-detect .headset-picker { margin-top: 0; }
+#bench-start-gate .gate-detect .headset-picker select { font-size: 12px; }
 #bench-start-gate .gate-go {
   font-size: 16px; padding: 14px 32px;
   background: #0a8e52; border-color: #0a8e52; color: #fff; font-weight: 700;

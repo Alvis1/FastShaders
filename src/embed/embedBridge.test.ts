@@ -395,7 +395,7 @@ describe('protocol 3', () => {
     expect(imp.match(emptied)).toHaveLength(2);
     // Both branches get it, the bare script's deferred continuation included.
     const body = imp.slice(imp.indexOf('export function importShaderText('), imp.indexOf('\n}\n', imp.indexOf('export function importShaderText(')));
-    expect(body).toContain("applyProjectToStore(projectResult.project, projectResult.stripped, opts?.nameFallback ?? '', freshHistory, opts?.keepPreviewMesh === true);");
+    expect(body).toContain("applyProjectToStore(projectResult.project, projectResult.stripped, opts?.nameFallback ?? '', freshHistory, opts?.keepPreviewMesh === true, opts?.beforeWrite);");
     expect(body.match(/applyConvertedScript\([^;]*, freshHistory\);/g)).toHaveLength(2);
     // The bare script's one undo entry is the sync engine's doCodeSync
     // pushHistory, AFTER the clear: the request says not to record it (and,

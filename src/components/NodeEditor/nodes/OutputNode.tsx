@@ -304,8 +304,9 @@ export const OutputNode = memo(function OutputNode({
   // of them BARE now, one node being one material. The two-step cheap-string
   // subscription (and the unwrapped-edge rule that keeps a collapsed feeder
   // from degrading a row to a grey ellipsis) lives in the hook. `compact`:
-  // the value cell is a FIXED 20px (OutputNode.css `.output-node__val`), ~4
-  // characters, so an interval prints whole numbers rounded outward.
+  // the value cell is ONE number switch wide (OutputNode.css
+  // `.output-node__val`, 32px at text scale 1), so an interval prints whole
+  // numbers rounded outward.
   const wiredLabels = useWiredLabels(id, { compact: true });
   const anyWired = wiredLabels.size > 0;
 

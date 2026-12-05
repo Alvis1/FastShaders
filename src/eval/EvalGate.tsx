@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { clearImageOrigins } from '@/utils/imageOriginCache';
+import { clearShaderBackups } from '@/backup/shaderBackups';
 import { useAppStore, resolveDeviceBudget, TUTORIALS_DONE_KEY, UNLIMITED_DEVICE_ID, VR_HEADSETS } from '@/store/useAppStore';
 import { countProject } from '@/utils/feedbackReport';
 import { computeGraphCost } from '@/utils/nodeCost';
@@ -107,6 +108,10 @@ function cleanSlateForStudy(): void {
   // the study machine's browser after their session, which neither the
   // consent text nor the disclosure covers. Fire-and-forget, like the mesh.
   void clearImageOrigins();
+  // The shader backups (src/backup/shaderBackups.ts) go too (owner,
+  // 2026-12-03: no backups in studies): a study session takes none and offers
+  // none, and nobody's shader is left in the Recent list of a lab machine.
+  void clearShaderBackups();
   try {
     localStorage.removeItem('fs:previewUniformValues');
     localStorage.removeItem('fs:previewUniformBounds');

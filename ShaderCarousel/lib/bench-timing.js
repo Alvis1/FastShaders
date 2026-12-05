@@ -31,6 +31,14 @@ import { TimestampQuery } from 'three';
  *  clock so per-batch clock quantization stays a small fraction. */
 export const CALIBRATE_TARGET_MS = 20;
 
+/** The longest a lo (N-pass) batch may hold the GPU; the hi batch is twice
+ *  this. A batch is submitted in one go, so on a standalone headset nothing
+ *  else is drawn until it finishes: the 30-pass floor once sent a shader of
+ *  sixteen Voronois (62 ms per render on a Galaxy XR) in 1.9 s and 3.7 s
+ *  blocks, which froze the headset's view for minutes. The floor still holds
+ *  for every shader cheap enough to fit it under this ceiling. */
+export const MAX_BATCH_MS = 40;
+
 // Pass-count ceilings. Wall-clock mode keeps the historical 4000 cap.
 // Timestamp mode is bounded by three's query pool: 2048 queries =
 // 1024 begin/end pairs per resolve, so a batch must not allocate more —
@@ -46,7 +54,9 @@ const TS_QUERY_PAIR_BUDGET = 1000; // headroom below the 1024-pair pool
  * Returned API:
  *   timingMethod        — 'gpu-timestamp' | 'wallclock-fence'
  *   measure(passes)     — Promise<{ wallMs, gpuMs|null, totalMs }>
- *   calibrate(minPasses)— Promise<{ passesLo, passesHi }> (passesHi = 2·passesLo)
+ *   perRenderMs()       — Promise<ms>: one render's cost, timed alone
+ *   batchCeiling(ms)    — passes that fit MAX_BATCH_MS at that per-render cost
+ *   calibrate(minPasses, ceiling?) — Promise<{ passesLo, passesHi }> (passesHi = 2·passesLo)
  *   maxPasses()         — current per-batch pass ceiling
  *   quantized()         — true/false/null: were the GPU timestamps 100 µs-quantized?
  */
@@ -126,15 +136,53 @@ export function createBenchTimer({ renderer, renderFn, log = () => {} }) {
   }
 
   /**
+   * The cost of ONE render, from batches of one and four: the first render
+   * (pipeline compile, first upload) is thrown away. GPU time when the timer
+   * has it; on wall clock the SLOPE of the two batches, so the fence wait
+   * (a few ms, often more than a cheap render) cancels instead of making a
+   * cheap shader look slow. Lets the driver size the warmup and calibration
+   * below MAX_BATCH_MS before any long batch runs. At most six renders, and
+   * the batch of four is skipped when one render alone already says it would
+   * be too long: on GPU time when four of them exceed MAX_BATCH_MS, on wall
+   * clock (whose single render also holds the fence) only when one does.
+   */
+  async function perRenderMs() {
+    await measure(1);
+    const one = await measure(1);
+    // Wall clock first: it is what holds a headset's view, and it also holds
+    // the fence, so one slow render on it is slow for certain.
+    if (one.wallMs > MAX_BATCH_MS) return one.wallMs;
+    if (one.gpuMs != null && one.gpuMs * 4 > MAX_BATCH_MS) return one.gpuMs;
+    const four = await measure(4);
+    const slope = (four.wallMs - one.wallMs) / 3;
+    const wallEst = slope > 0 ? slope : four.wallMs / 4;
+    // The larger of the two readings: a GPU timer can under-read (measured
+    // on an Apple GPU, whose timestamps did not add up to the wall clock).
+    return Math.max(1e-3, wallEst, four.gpuMs != null ? four.gpuMs / 4 : 0);
+  }
+
+  /** How many passes fit under MAX_BATCH_MS at `msPerRender` (at least 1). */
+  function batchCeiling(msPerRender) {
+    return Math.max(1, Math.floor(MAX_BATCH_MS / Math.max(1e-3, msPerRender)));
+  }
+
+  /**
    * Find the smallest pass count ≥ `minPasses` whose batch spans
    * CALIBRATE_TARGET_MS of wall clock, capped so the 2N (hi) level still
    * fits the per-batch ceiling. Returns both slope levels.
+   *
+   * `ceiling` (passes, from batchCeiling) bounds it from ABOVE as well and
+   * WINS over `minPasses`: a shader whose renders already take long gets
+   * fewer passes, down to one, instead of the floor. Slope pricing does not
+   * need the floor for a slow shader — the floor only exists so a cheap
+   * shader's batch is long enough for the clock.
    */
-  async function calibrate(minPasses) {
+  async function calibrate(minPasses, ceiling = Infinity) {
     // Recomputed each iteration: pairs-per-pass detection during the
     // probes can shrink maxPasses(), and a stale cap would let the hi
     // (2N) batches overflow the query pool and undercount GPU time.
-    const cap = () => Math.max(1, Math.floor(maxPasses() / 2));
+    const top = Math.max(1, Math.floor(ceiling) || 1);
+    const cap = () => Math.max(1, Math.min(Math.floor(maxPasses() / 2), top));
     let p = Math.min(Math.max(1, Math.floor(minPasses) || 1), cap());
     await measure(p); // burn one batch to warm the pipeline
     for (let probe = 0; probe < 10; probe++) {
@@ -147,6 +195,18 @@ export function createBenchTimer({ renderer, renderFn, log = () => {} }) {
       p = Math.min(p * scale, cap());
     }
     p = Math.min(p, cap());
+    // Check the real thing before measuring: one hi (2N) batch on the WALL
+    // clock, which is what holds a headset's view. A probe of one to four
+    // renders can under-read a long batch (a GPU that clocks or schedules
+    // differently under sustained load), so shrink until the hi batch fits
+    // twice MAX_BATCH_MS with a quarter's slack, or one pass is left.
+    if (Number.isFinite(ceiling)) {
+      for (let check = 0; check < 6 && p > 1; check++) {
+        const { wallMs } = await measure(p * 2);
+        if (wallMs <= 2.5 * MAX_BATCH_MS) break;
+        p = Math.max(1, Math.floor(p * (2 * MAX_BATCH_MS) / wallMs));
+      }
+    }
     return { passesLo: p, passesHi: p * 2 };
   }
 
@@ -168,5 +228,5 @@ export function createBenchTimer({ renderer, renderFn, log = () => {} }) {
   log(`GPU timing: ${timingMethod}${tsAvailable ? '' : ' (timestamp-query unavailable — wall clock around fence)'}`,
     tsAvailable ? 'ok' : 'warn');
 
-  return { timingMethod, measure, calibrate, maxPasses, quantized };
+  return { timingMethod, measure, perRenderMs, batchCeiling, calibrate, maxPasses, quantized };
 }

@@ -1,49 +1,107 @@
+/* The ROLLING SWITCH (owner, 2026-12-04, from a sketch; drumRidges.ts): the
+   number on a flat plate in front of a drum whose two sides show as bands of
+   ridges, and the drum's shadow under the box. Turning it — a drag — rolls the
+   ridges, and a ridge that reaches the plate slips BEHIND it, so the number is
+   never crossed. The sides are exactly as wide as the ◂ ▸ step arrows were,
+   and they keep the arrows' job: a press steps.
+
+   The ROLLER never changes size (owner, 2026-12-04: "Never extend the roller,
+   extend only the box with the number"): the plate sits in a fixed SLOT, and a
+   number wider than the slot — a drag's extra places, a long figure — widens
+   the PLATE alone, in front of the drum's sides. At rest the plate prints one
+   decimal ("0.0", numberPlate.ts), which the slot holds.
+
+   ONE ink for the whole drum — its outline, its ridges and the plate's edges,
+   as the sketch draws every line alike: `--drum-ink`, set per variant. */
 .drag-num {
+  --drum-ink: var(--border-strong);
+  --drum-shadow: var(--shadow-float-color);
+  /* An EIGHTH of the box's height (24px here; .drag-num__shadow). */
+  --drum-shadow-depth: 3px;
+  --drum-plate: var(--bg-input);
+  position: relative;
+  /* The plate's z-index stays inside the switch. */
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   width: 90px;
   height: 24px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--drum-ink);
   border-radius: var(--border-radius-sm);
-  background: var(--bg-input);
-  overflow: hidden;
+  background: var(--drum-plate);
+  /* NEVER `overflow: hidden` here: the drum's shadow hangs BELOW the box and a
+     wide plate in FRONT of it, and both would be cut off (drumRidges.test.ts). */
   user-select: none;
 }
 
 .drag-num:hover {
-  border-color: var(--border-default);
+  --drum-ink: var(--text-secondary);
 }
 
-/* Arrow buttons */
-.drag-num__arrow {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+/* A side of the drum: a band of ridges, and the step button the arrow was. */
+.drag-num__side {
+  display: block;
   width: 16px;
   height: 100%;
-  font-size: 9px;
-  color: var(--text-muted);
-  cursor: pointer;
   flex-shrink: 0;
+  color: var(--drum-ink);
+  cursor: pointer;
   background: transparent;
   border: none;
   padding: 0;
-  line-height: 1;
 }
 
-.drag-num__arrow:hover {
+.drag-num__side:hover {
   background: rgba(var(--node-ink-rgb), 0.08);
   color: var(--text-primary);
 }
 
-.drag-num__arrow:active {
+.drag-num__side:active {
   background: rgba(var(--node-ink-rgb), 0.14);
 }
 
-/* Value area: draggable + clickable */
+/* The ridges (DrumRidges): lines inside the band, never on its edge — the
+   plate's border is the edge they slip behind. */
+.drag-num__ridges {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.drag-num__ridges line {
+  stroke: currentColor;
+  stroke-width: 1px;
+}
+
+/* The drum's shadow: a hard-edged half-ellipse under the box, EDGE TO EDGE —
+   the outer corners of the box are where it starts and ends — and an EIGHTH of
+   the box's height deep in every variant (`--drum-shadow-depth`): between the
+   first cut's sixth (the sketch's), which the owner made shallower ("make the
+   shadow shallower and edge to edge"), and the second cut's twelfth, whose
+   curve they then deepened ("slightly increase the bulge"; 2026-12-04). No blur,
+   like every shadow in the app; curved, unlike every other one, because the
+   drum is round (the owner's exception, docs/dev/node-visuals-and-designer.md).
+   `top` and `left` are measured from the padding box, so the 1px border is
+   added to reach the box's outer edges. */
+.drag-num__shadow {
+  position: absolute;
+  left: -1px;
+  width: calc(100% + 2px);
+  top: calc(100% + 1px);
+  height: var(--drum-shadow-depth);
+  fill: var(--drum-shadow);
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* The plate's SLOT: draggable + clickable, and a FIXED width (the rest of a
+   menu's 90px box; a set width on a node), so nothing in it can widen the
+   roller. Its plate is centred in it and may be wider: it then overhangs both
+   sides alike. */
 .drag-num__value {
   flex: 1;
-  min-width: 24px;
+  min-width: 0;
   height: 100%;
   display: flex;
   align-items: center;
@@ -52,13 +110,35 @@
   font-family: var(--font-mono);
   color: var(--text-primary);
   cursor: ew-resize;
-  padding: 0 2px;
   white-space: nowrap;
+}
+
+/* The PLATE: the number's own box, in front of the drum. At rest exactly the
+   slot plus its two edge lines, and the box's full height (its top and bottom
+   lie on the outline); a longer number widens it — the plate, never the
+   roller. The edit box is a plate too (`.drag-num__edit`), as wide as what is
+   typed. */
+.drag-num__plate {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  margin: -1px 0;
+  padding: 0 2px;
+  border: 1px solid var(--drum-ink);
+  background: var(--drum-plate);
 }
 
 .drag-num__value--dragging {
   cursor: ew-resize;
-  background: rgba(var(--node-ink-rgb), 0.04);
+}
+
+.drag-num__value--dragging .drag-num__plate {
+  background-image: linear-gradient(rgba(var(--node-ink-rgb), 0.04), rgba(var(--node-ink-rgb), 0.04));
 }
 
 /* The step a drag moves by, above the field while it is dragged
@@ -83,21 +163,31 @@
 }
 
 /* Edit mode: a TEXT input (components/inputs/NumberField.tsx), so there are no
-   native spin buttons to hide — the ◂ ▸ arrows and the arrow keys step it.
-   Its fill is a TOKEN that flips with the theme, like the text on it: a
-   literal white here left the light dark-mode text white on white while
+   native spin buttons to hide — the drum's sides and the arrow keys step it.
+   Its fill is the plate's, a TOKEN that flips with the theme like the text on
+   it: a literal white here left the light dark-mode text white on white while
    typing (a professional participant's report, 2026-11). */
 .drag-num__edit {
-  width: 100%;
-  height: 100%;
-  border: none;
+  display: block;
   outline: none;
-  background: var(--bg-input);
   font-size: var(--font-size-xs);
   font-family: var(--font-mono);
   color: var(--text-primary);
   text-align: center;
-  padding: 0 2px;
+}
+
+/* A chrome switch being TYPED in says so in its ink — the outline, the plate's
+   edges and the ridges turn the focus colour (the plain number fields' focused
+   border was it). Never on a node, whose ink is the node's own. */
+.drag-num:not(.drag-num--compact):has(.drag-num__edit:focus) {
+  --drum-ink: var(--border-focus);
+}
+
+/* TYPED = the LUT editors' always-open field (lutEditorGestures.tsx
+   LazyNumberField): its plate is the input itself, text to click into, so it
+   has the text cursor and no drag. */
+.drag-num--typed .drag-num__value {
+  cursor: text;
 }
 
 /* Compact = the ON-NODE variant, so the on-node look lives HERE, never on an
@@ -105,30 +195,41 @@
    --node-text-scale. The plate is a NODE token, not chrome, and OPAQUE: the
    fill marks the value editable, and the operator glyph must not show through. */
 .drag-num--compact {
+  /* The drum on a node is drawn in the node's own ink, which flips with the
+     node surface in dark mode; its shadow is the node shadows' ink, shallow. */
+  --drum-ink: rgba(var(--node-ink-rgb), 0.4);
+  --drum-shadow: var(--shadow-node-ink);
+  --drum-shadow-depth: calc(1.5px * var(--node-text-scale, 1));
+  --drum-plate: var(--node-plate);
   width: auto;
   height: calc(12px * var(--node-text-scale, 1));
-  border-color: rgba(var(--node-ink-rgb), 0.15);
-  background: var(--node-plate);
 }
 
 .drag-num--compact:hover {
-  border-color: rgba(var(--node-ink-rgb), 0.3);
+  --drum-ink: rgba(var(--node-ink-rgb), 0.55);
 }
 
-.drag-num--compact .drag-num__arrow {
+/* 6px: the width the compact arrows had. */
+.drag-num--compact .drag-num__side {
   width: 6px;
-  font-size: calc(5px * var(--node-text-scale, 1));
-  color: rgba(var(--node-ink-rgb), 0.4);
 }
 
-.drag-num--compact .drag-num__arrow:hover {
-  color: rgba(var(--node-ink-rgb), 0.7);
+.drag-num--compact .drag-num__side:hover {
+  color: rgba(var(--node-ink-rgb), 0.8);
 }
 
-/* The on-node edit box keeps the node's own plate, which flips with the
-   node surface in dark mode (never the chrome input fill). */
-.drag-num--compact .drag-num__edit {
-  background: var(--node-plate);
+/* Thinner than the outline: three ridges share a 6px side. */
+.drag-num--compact .drag-num__ridges line {
+  stroke-width: 0.6px;
+}
+
+/* The on-node slot holds "0.0" at the node's value font (JetBrains Mono, 0.6em
+   a character: 13.9px, plus the plate's padding) — a set width, so every
+   number box on a node is ONE size. It grows only where its cell is wider (an
+   Output's value column). */
+.drag-num--compact .drag-num__value {
+  flex: 1 0 auto;
+  width: calc(18px * var(--node-text-scale, 1));
 }
 
 .drag-num--compact .drag-num__value,
@@ -136,50 +237,65 @@
   /* Node value font — MUST match .shader-node__edge-val so every number on a
      node reads at one size. */
   font-size: calc(7.7px * var(--node-text-scale, 1));
-  min-width: calc(16px * var(--node-text-scale, 1));
   color: rgba(var(--node-ink-rgb), 0.7);
 }
 
-/* Touch devices: shrink-to-6px arrows are unhittable and the 24px value pad is
+/* SMALL = a chrome switch in a narrow cell (the 3D view's uniform bounds, the
+   Fly menu): the node's narrow sides in the chrome's colours, as wide as the
+   site's cell. */
+.drag-num--small {
+  --drum-shadow-depth: 2px;
+  width: 100%;
+  height: 16px;
+}
+
+.drag-num--small .drag-num__side {
+  width: 6px;
+}
+
+.drag-num--small .drag-num__ridges line {
+  stroke-width: 0.6px;
+}
+
+.drag-num--small .drag-num__value,
+.drag-num--small .drag-num__edit {
+  font-size: 10px;
+}
+
+/* Touch devices: 6px sides are unhittable and the 24px value pad is
    below the 44px Apple HIG minimum. Widen the touch target without changing
    layout flow more than necessary. */
 @media (pointer: coarse) {
-  /* CHROME inputs only (context menus / settings panels): widen for touch.
-     Scoped :not(--compact) so the ON-NODE compact number boxes keep their
-     DESIGNED size — enlarging those (7.7->10px font, 16->24px min-width)
-     rendered them ~2x too big on iPad and broke node proportions. The zoomable
-     canvas + drag-to-adjust handle on-node touch precision; only the tiny
-     compact arrows get a small nudge so they stay tappable. */
-  .drag-num:not(.drag-num--compact) {
+  /* MENU inputs only: widen for touch. Scoped off --compact so the ON-NODE
+     number boxes keep their DESIGNED size — enlarging those (7.7->10px font,
+     16->24px min-width) rendered them ~2x too big on iPad and broke node
+     proportions. The zoomable canvas + drag-to-adjust handle on-node touch
+     precision; only the narrow sides (a node's, a small chrome switch's) get
+     a small nudge so they stay tappable. */
+  .drag-num:not(.drag-num--compact):not(.drag-num--small) {
     height: 32px;
   }
-  .drag-num:not(.drag-num--compact) .drag-num__arrow {
+  .drag-num:not(.drag-num--compact):not(.drag-num--small) .drag-num__side {
     width: 28px;
-    font-size: 12px;
   }
-  .drag-num--compact .drag-num__arrow {
+  .drag-num--compact .drag-num__side,
+  .drag-num--small .drag-num__side {
     width: 10px;
-    /* Touch floor of 8px, but never SMALLER than the designer text scale's
-       desktop size (base is 5px × --node-text-scale, which passes 8px at
-       scale 1.6) — a hardcoded 8px would shrink the arrows on exactly the
-       nodes the designer made bigger. */
-    font-size: max(8px, calc(5px * var(--node-text-scale, 1)));
   }
 }
 
-/* ===== Dark theme — CHROME variant only =====
+/* ===== Dark theme — CHROME variants only =====
    The base selectors above assume a light input (black washes).
    Scoping with :not(.drag-num--compact) flips only the menu/chrome inputs; the
    on-node compact variant is drawn in the node tokens, which flip on their own. */
-:root[data-theme="dark"] .drag-num:not(.drag-num--compact) .drag-num__arrow:hover {
+:root[data-theme="dark"] .drag-num:not(.drag-num--compact) .drag-num__side:hover {
   background: rgba(255, 255, 255, 0.08);
 }
 
-:root[data-theme="dark"] .drag-num:not(.drag-num--compact) .drag-num__arrow:active {
+:root[data-theme="dark"] .drag-num:not(.drag-num--compact) .drag-num__side:active {
   background: rgba(255, 255, 255, 0.14);
 }
 
-:root[data-theme="dark"] .drag-num:not(.drag-num--compact) .drag-num__value--dragging {
-  background: rgba(255, 255, 255, 0.05);
+:root[data-theme="dark"] .drag-num:not(.drag-num--compact) .drag-num__value--dragging .drag-num__plate {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.05));
 }
-

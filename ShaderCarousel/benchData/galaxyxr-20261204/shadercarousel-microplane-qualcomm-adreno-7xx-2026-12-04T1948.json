@@ -1,0 +1,7861 @@
+{
+  "metadata": {
+    "schemaVersion": 2,
+    "bench": "microplane",
+    "tool": "ShaderCarousel — MicroPlane",
+    "resolution": {
+      "width": 1024,
+      "height": 1024,
+      "label": "microplane"
+    },
+    "date": "2026-12-04T19:48:30.492Z",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "gpu": "qualcomm / adreno-7xx",
+    "adapterInfo": {
+      "vendor": "qualcomm",
+      "architecture": "adreno-7xx",
+      "device": "",
+      "description": ""
+    },
+    "timingMethod": "gpu-timestamp",
+    "quantized": false,
+    "clockPinned": null,
+    "stereo": false,
+    "config": {
+      "size": 1024,
+      "frames": 60,
+      "passes": 30,
+      "warmup": 5,
+      "stride": 1
+    },
+    "calibration": {
+      "targetMs": 20,
+      "maxPasses": 333,
+      "method": "two-level slope"
+    },
+    "notes": "Per-node microbenchmark on a 2×2 ortho quad, timed via GPU timestamp queries when available (timingMethod) with a wall-clock fence fallback. Each shader is measured at N and 2N passes per batch (stats.passesLo/passesHi); per-pass cost = (median(total@2N) − median(total@N)) / N so fixed per-batch overhead cancels. stats.msPerPass is authoritative; marginal points are normalized to the 2064×2208 reference resolution in the export."
+  },
+  "shaders": [
+    {
+      "id": "ref_baseline",
+      "label": "Flat Color (baseline)",
+      "category": "baseline",
+      "stats": {
+        "points": 4,
+        "medianFt": 0.3692,
+        "meanFt": 0.3699,
+        "p95Ft": 0.4116,
+        "p99Ft": 0.4337,
+        "sdFt": 0.0246,
+        "cvPercent": 6.65,
+        "avgFps": 2703.6,
+        "thermalDrift": 0.989,
+        "frameCount": 60,
+        "filteredCount": 59,
+        "outlierCount": 1,
+        "msPerPass": 0.36154,
+        "overheadMsPerBatch": 0.5571,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 0,
+        "marginalMsAtRef": 0,
+        "marginalPoints": 0
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 11.862,
+          "gpuMs": 11.862,
+          "frameTime": 0.3954
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 25.7556,
+          "gpuMs": 25.7556,
+          "frameTime": 0.4293
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 11.4033,
+          "gpuMs": 11.4033,
+          "frameTime": 0.3801
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 24.6415,
+          "gpuMs": 24.6415,
+          "frameTime": 0.4107
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 11.4033,
+          "gpuMs": 11.4033,
+          "frameTime": 0.3801
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 25.8867,
+          "gpuMs": 25.8867,
+          "frameTime": 0.4314
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 10.8134,
+          "gpuMs": 10.8134,
+          "frameTime": 0.3604
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 21.4958,
+          "gpuMs": 21.4958,
+          "frameTime": 0.3583
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 12.4518,
+          "gpuMs": 12.4518,
+          "frameTime": 0.4151
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 19.9885,
+          "gpuMs": 19.9885,
+          "frameTime": 0.3331
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 10.3547,
+          "gpuMs": 10.3547,
+          "frameTime": 0.3452
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 22.6755,
+          "gpuMs": 22.6755,
+          "frameTime": 0.3779
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 9.5027,
+          "gpuMs": 9.5027,
+          "frameTime": 0.3168
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 20.7094,
+          "gpuMs": 20.7094,
+          "frameTime": 0.3452
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 10.8134,
+          "gpuMs": 10.8134,
+          "frameTime": 0.3604
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 23.3308,
+          "gpuMs": 23.3308,
+          "frameTime": 0.3888
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 11.4688,
+          "gpuMs": 11.4688,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.3397
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 10.0925,
+          "gpuMs": 10.0925,
+          "frameTime": 0.3364
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 20.1196,
+          "gpuMs": 20.1196,
+          "frameTime": 0.3353
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 10.6168,
+          "gpuMs": 10.6168,
+          "frameTime": 0.3539
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 20.9715,
+          "gpuMs": 20.9715,
+          "frameTime": 0.3495
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 10.2892,
+          "gpuMs": 10.2892,
+          "frameTime": 0.343
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.3397
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 12.4518,
+          "gpuMs": 12.4518,
+          "frameTime": 0.4151
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 19.0054,
+          "gpuMs": 19.0054,
+          "frameTime": 0.3168
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 10.6824,
+          "gpuMs": 10.6824,
+          "frameTime": 0.3561
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 22.8065,
+          "gpuMs": 22.8065,
+          "frameTime": 0.3801
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 11.7309,
+          "gpuMs": 11.7309,
+          "frameTime": 0.391
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 21.889,
+          "gpuMs": 21.889,
+          "frameTime": 0.3648
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 10.5513,
+          "gpuMs": 10.5513,
+          "frameTime": 0.3517
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 22.4133,
+          "gpuMs": 22.4133,
+          "frameTime": 0.3736
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 11.9931,
+          "gpuMs": 11.9931,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 22.5444,
+          "gpuMs": 22.5444,
+          "frameTime": 0.3757
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 12.3208,
+          "gpuMs": 12.3208,
+          "frameTime": 0.4107
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 23.3308,
+          "gpuMs": 23.3308,
+          "frameTime": 0.3888
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 11.5999,
+          "gpuMs": 11.5999,
+          "frameTime": 0.3867
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 23.0687,
+          "gpuMs": 23.0687,
+          "frameTime": 0.3845
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 12.8451,
+          "gpuMs": 12.8451,
+          "frameTime": 0.4282
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 23.0687,
+          "gpuMs": 23.0687,
+          "frameTime": 0.3845
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 9.9615,
+          "gpuMs": 9.9615,
+          "frameTime": 0.332
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 21.0371,
+          "gpuMs": 21.0371,
+          "frameTime": 0.3506
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 11.5999,
+          "gpuMs": 11.5999,
+          "frameTime": 0.3867
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 21.4958,
+          "gpuMs": 21.4958,
+          "frameTime": 0.3583
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 12.3208,
+          "gpuMs": 12.3208,
+          "frameTime": 0.4107
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 23.1342,
+          "gpuMs": 23.1342,
+          "frameTime": 0.3856
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 11.0756,
+          "gpuMs": 11.0756,
+          "frameTime": 0.3692
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 22.8065,
+          "gpuMs": 22.8065,
+          "frameTime": 0.3801
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 11.9276,
+          "gpuMs": 11.9276,
+          "frameTime": 0.3976
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 22.9376,
+          "gpuMs": 22.9376,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 11.7309,
+          "gpuMs": 11.7309,
+          "frameTime": 0.391
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 22.5444,
+          "gpuMs": 22.5444,
+          "frameTime": 0.3757
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 11.1411,
+          "gpuMs": 11.1411,
+          "frameTime": 0.3714
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 22.6099,
+          "gpuMs": 22.6099,
+          "frameTime": 0.3768
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 11.4033,
+          "gpuMs": 11.4033,
+          "frameTime": 0.3801
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 26.2144,
+          "gpuMs": 26.2144,
+          "frameTime": 0.4369
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 11.2067,
+          "gpuMs": 11.2067,
+          "frameTime": 0.3736
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 22.0856,
+          "gpuMs": 22.0856,
+          "frameTime": 0.3681
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 11.862,
+          "gpuMs": 11.862,
+          "frameTime": 0.3954
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 22.1512,
+          "gpuMs": 22.1512,
+          "frameTime": 0.3692
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 9.4372,
+          "gpuMs": 9.4372,
+          "frameTime": 0.3146
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 22.0201,
+          "gpuMs": 22.0201,
+          "frameTime": 0.367
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 12.9106,
+          "gpuMs": 12.9106,
+          "frameTime": 0.4304
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 21.4958,
+          "gpuMs": 21.4958,
+          "frameTime": 0.3583
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 12.2552,
+          "gpuMs": 12.2552,
+          "frameTime": 0.4085
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 23.724,
+          "gpuMs": 23.724,
+          "frameTime": 0.3954
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 10.5513,
+          "gpuMs": 10.5513,
+          "frameTime": 0.3517
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 20.6438,
+          "gpuMs": 20.6438,
+          "frameTime": 0.3441
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 11.01,
+          "gpuMs": 11.01,
+          "frameTime": 0.367
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 20.7749,
+          "gpuMs": 20.7749,
+          "frameTime": 0.3462
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 12.3208,
+          "gpuMs": 12.3208,
+          "frameTime": 0.4107
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 23.9862,
+          "gpuMs": 23.9862,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 11.2067,
+          "gpuMs": 11.2067,
+          "frameTime": 0.3736
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 19.5953,
+          "gpuMs": 19.5953,
+          "frameTime": 0.3266
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 11.1411,
+          "gpuMs": 11.1411,
+          "frameTime": 0.3714
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 21.1026,
+          "gpuMs": 21.1026,
+          "frameTime": 0.3517
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 10.6824,
+          "gpuMs": 10.6824,
+          "frameTime": 0.3561
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 22.9376,
+          "gpuMs": 22.9376,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 11.9276,
+          "gpuMs": 11.9276,
+          "frameTime": 0.3976
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 23.1342,
+          "gpuMs": 23.1342,
+          "frameTime": 0.3856
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 12.2552,
+          "gpuMs": 12.2552,
+          "frameTime": 0.4085
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 23.0031,
+          "gpuMs": 23.0031,
+          "frameTime": 0.3834
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 10.879,
+          "gpuMs": 10.879,
+          "frameTime": 0.3626
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 24.3139,
+          "gpuMs": 24.3139,
+          "frameTime": 0.4052
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 11.4688,
+          "gpuMs": 11.4688,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 24.2483,
+          "gpuMs": 24.2483,
+          "frameTime": 0.4041
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 11.4033,
+          "gpuMs": 11.4033,
+          "frameTime": 0.3801
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 22.3478,
+          "gpuMs": 22.3478,
+          "frameTime": 0.3725
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 11.7309,
+          "gpuMs": 11.7309,
+          "frameTime": 0.391
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 21.2992,
+          "gpuMs": 21.2992,
+          "frameTime": 0.355
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 10.879,
+          "gpuMs": 10.879,
+          "frameTime": 0.3626
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 23.724,
+          "gpuMs": 23.724,
+          "frameTime": 0.3954
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 11.7965,
+          "gpuMs": 11.7965,
+          "frameTime": 0.3932
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 20.7094,
+          "gpuMs": 20.7094,
+          "frameTime": 0.3452
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 10.9445,
+          "gpuMs": 10.9445,
+          "frameTime": 0.3648
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 24.2483,
+          "gpuMs": 24.2483,
+          "frameTime": 0.4041
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 10.1581,
+          "gpuMs": 10.1581,
+          "frameTime": 0.3386
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 21.758,
+          "gpuMs": 21.758,
+          "frameTime": 0.3626
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 11.9931,
+          "gpuMs": 11.9931,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 22.0856,
+          "gpuMs": 22.0856,
+          "frameTime": 0.3681
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 11.4033,
+          "gpuMs": 11.4033,
+          "frameTime": 0.3801
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 22.9376,
+          "gpuMs": 22.9376,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 13.6315,
+          "gpuMs": 13.6315,
+          "frameTime": 0.4544
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 21.0371,
+          "gpuMs": 21.0371,
+          "frameTime": 0.3506
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 12.9106,
+          "gpuMs": 12.9106,
+          "frameTime": 0.4304
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 19.3331,
+          "gpuMs": 19.3331,
+          "frameTime": 0.3222
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 11.6654,
+          "gpuMs": 11.6654,
+          "frameTime": 0.3888
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 21.9546,
+          "gpuMs": 21.9546,
+          "frameTime": 0.3659
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 11.2722,
+          "gpuMs": 11.2722,
+          "frameTime": 0.3757
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 21.2992,
+          "gpuMs": 21.2992,
+          "frameTime": 0.355
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 10.6824,
+          "gpuMs": 10.6824,
+          "frameTime": 0.3561
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 22.5444,
+          "gpuMs": 22.5444,
+          "frameTime": 0.3757
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 13.566,
+          "gpuMs": 13.566,
+          "frameTime": 0.4522
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 21.4303,
+          "gpuMs": 21.4303,
+          "frameTime": 0.3572
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 11.4688,
+          "gpuMs": 11.4688,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 20.6438,
+          "gpuMs": 20.6438,
+          "frameTime": 0.3441
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 11.9931,
+          "gpuMs": 11.9931,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 21.6269,
+          "gpuMs": 21.6269,
+          "frameTime": 0.3604
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 9.5027,
+          "gpuMs": 9.5027,
+          "frameTime": 0.3168
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 24.1172,
+          "gpuMs": 24.1172,
+          "frameTime": 0.402
+        }
+      ]
+    },
+    {
+      "id": "noise_perlin",
+      "label": "Perlin",
+      "category": "noise",
+      "stats": {
+        "points": 8,
+        "medianFt": 0.6575,
+        "meanFt": 0.6558,
+        "p95Ft": 0.6676,
+        "p99Ft": 0.6796,
+        "sdFt": 0.0084,
+        "cvPercent": 1.27,
+        "avgFps": 1524.8,
+        "thermalDrift": 1.001,
+        "frameCount": 60,
+        "filteredCount": 58,
+        "outlierCount": 2,
+        "msPerPass": 0.66301,
+        "overheadMsPerBatch": -0.2949,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 0.3015,
+        "marginalMsAtRef": 1.3102,
+        "marginalPoints": 16
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 19.6608,
+          "gpuMs": 19.6608,
+          "frameTime": 0.6554
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 39.3216,
+          "gpuMs": 39.3216,
+          "frameTime": 0.6554
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 19.9229,
+          "gpuMs": 19.9229,
+          "frameTime": 0.6641
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 39.4527,
+          "gpuMs": 39.4527,
+          "frameTime": 0.6575
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 20.1851,
+          "gpuMs": 20.1851,
+          "frameTime": 0.6728
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 38.8628,
+          "gpuMs": 38.8628,
+          "frameTime": 0.6477
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 19.2676,
+          "gpuMs": 19.2676,
+          "frameTime": 0.6423
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 39.3871,
+          "gpuMs": 39.3871,
+          "frameTime": 0.6565
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.6794
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 40.3702,
+          "gpuMs": 40.3702,
+          "frameTime": 0.6728
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 19.6608,
+          "gpuMs": 19.6608,
+          "frameTime": 0.6554
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 38.3386,
+          "gpuMs": 38.3386,
+          "frameTime": 0.639
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 19.9885,
+          "gpuMs": 19.9885,
+          "frameTime": 0.6663
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 39.7804,
+          "gpuMs": 39.7804,
+          "frameTime": 0.663
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 20.1851,
+          "gpuMs": 20.1851,
+          "frameTime": 0.6728
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 39.4527,
+          "gpuMs": 39.4527,
+          "frameTime": 0.6575
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 20.9715,
+          "gpuMs": 20.9715,
+          "frameTime": 0.6991
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 39.0595,
+          "gpuMs": 39.0595,
+          "frameTime": 0.651
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 19.6608,
+          "gpuMs": 19.6608,
+          "frameTime": 0.6554
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 39.0595,
+          "gpuMs": 39.0595,
+          "frameTime": 0.651
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 20.054,
+          "gpuMs": 20.054,
+          "frameTime": 0.6685
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 39.9114,
+          "gpuMs": 39.9114,
+          "frameTime": 0.6652
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 18.0224,
+          "gpuMs": 18.0224,
+          "frameTime": 0.6007
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 39.5837,
+          "gpuMs": 39.5837,
+          "frameTime": 0.6597
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 18.7433,
+          "gpuMs": 18.7433,
+          "frameTime": 0.6248
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 38.5352,
+          "gpuMs": 38.5352,
+          "frameTime": 0.6423
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 19.3987,
+          "gpuMs": 19.3987,
+          "frameTime": 0.6466
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 39.5182,
+          "gpuMs": 39.5182,
+          "frameTime": 0.6586
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 18.4812,
+          "gpuMs": 18.4812,
+          "frameTime": 0.616
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 39.7148,
+          "gpuMs": 39.7148,
+          "frameTime": 0.6619
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.6794
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 39.3871,
+          "gpuMs": 39.3871,
+          "frameTime": 0.6565
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 19.3987,
+          "gpuMs": 19.3987,
+          "frameTime": 0.6466
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 39.5837,
+          "gpuMs": 39.5837,
+          "frameTime": 0.6597
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 20.5783,
+          "gpuMs": 20.5783,
+          "frameTime": 0.6859
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 39.6493,
+          "gpuMs": 39.6493,
+          "frameTime": 0.6608
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 19.4642,
+          "gpuMs": 19.4642,
+          "frameTime": 0.6488
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 39.2561,
+          "gpuMs": 39.2561,
+          "frameTime": 0.6543
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 20.1851,
+          "gpuMs": 20.1851,
+          "frameTime": 0.6728
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 38.7318,
+          "gpuMs": 38.7318,
+          "frameTime": 0.6455
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 19.2676,
+          "gpuMs": 19.2676,
+          "frameTime": 0.6423
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 40.8945,
+          "gpuMs": 40.8945,
+          "frameTime": 0.6816
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 19.4642,
+          "gpuMs": 19.4642,
+          "frameTime": 0.6488
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 38.5352,
+          "gpuMs": 38.5352,
+          "frameTime": 0.6423
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 19.4642,
+          "gpuMs": 19.4642,
+          "frameTime": 0.6488
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 39.3871,
+          "gpuMs": 39.3871,
+          "frameTime": 0.6565
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 20.6438,
+          "gpuMs": 20.6438,
+          "frameTime": 0.6881
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 39.0595,
+          "gpuMs": 39.0595,
+          "frameTime": 0.651
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 19.5297,
+          "gpuMs": 19.5297,
+          "frameTime": 0.651
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 39.8459,
+          "gpuMs": 39.8459,
+          "frameTime": 0.6641
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 19.3331,
+          "gpuMs": 19.3331,
+          "frameTime": 0.6444
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 39.6493,
+          "gpuMs": 39.6493,
+          "frameTime": 0.6608
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 19.5297,
+          "gpuMs": 19.5297,
+          "frameTime": 0.651
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 38.6662,
+          "gpuMs": 38.6662,
+          "frameTime": 0.6444
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.6794
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 38.8628,
+          "gpuMs": 38.8628,
+          "frameTime": 0.6477
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 18.8088,
+          "gpuMs": 18.8088,
+          "frameTime": 0.627
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 39.5182,
+          "gpuMs": 39.5182,
+          "frameTime": 0.6586
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 19.1365,
+          "gpuMs": 19.1365,
+          "frameTime": 0.6379
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 39.6493,
+          "gpuMs": 39.6493,
+          "frameTime": 0.6608
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 19.9885,
+          "gpuMs": 19.9885,
+          "frameTime": 0.6663
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 39.5182,
+          "gpuMs": 39.5182,
+          "frameTime": 0.6586
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 19.4642,
+          "gpuMs": 19.4642,
+          "frameTime": 0.6488
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 39.5182,
+          "gpuMs": 39.5182,
+          "frameTime": 0.6586
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 20.2506,
+          "gpuMs": 20.2506,
+          "frameTime": 0.675
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 39.3216,
+          "gpuMs": 39.3216,
+          "frameTime": 0.6554
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 19.5297,
+          "gpuMs": 19.5297,
+          "frameTime": 0.651
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 38.4696,
+          "gpuMs": 38.4696,
+          "frameTime": 0.6412
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 20.054,
+          "gpuMs": 20.054,
+          "frameTime": 0.6685
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 39.977,
+          "gpuMs": 39.977,
+          "frameTime": 0.6663
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 18.6778,
+          "gpuMs": 18.6778,
+          "frameTime": 0.6226
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 39.7148,
+          "gpuMs": 39.7148,
+          "frameTime": 0.6619
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 19.0054,
+          "gpuMs": 19.0054,
+          "frameTime": 0.6335
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 39.2561,
+          "gpuMs": 39.2561,
+          "frameTime": 0.6543
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 18.8088,
+          "gpuMs": 18.8088,
+          "frameTime": 0.627
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 39.977,
+          "gpuMs": 39.977,
+          "frameTime": 0.6663
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 19.5953,
+          "gpuMs": 19.5953,
+          "frameTime": 0.6532
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 39.5837,
+          "gpuMs": 39.5837,
+          "frameTime": 0.6597
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 20.1851,
+          "gpuMs": 20.1851,
+          "frameTime": 0.6728
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 39.7804,
+          "gpuMs": 39.7804,
+          "frameTime": 0.663
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 18.4812,
+          "gpuMs": 18.4812,
+          "frameTime": 0.616
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 40.6979,
+          "gpuMs": 40.6979,
+          "frameTime": 0.6783
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.6794
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 38.7973,
+          "gpuMs": 38.7973,
+          "frameTime": 0.6466
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 18.7433,
+          "gpuMs": 18.7433,
+          "frameTime": 0.6248
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 40.0425,
+          "gpuMs": 40.0425,
+          "frameTime": 0.6674
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 20.1851,
+          "gpuMs": 20.1851,
+          "frameTime": 0.6728
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 39.7148,
+          "gpuMs": 39.7148,
+          "frameTime": 0.6619
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 17.9569,
+          "gpuMs": 17.9569,
+          "frameTime": 0.5986
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 39.0595,
+          "gpuMs": 39.0595,
+          "frameTime": 0.651
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 19.5953,
+          "gpuMs": 19.5953,
+          "frameTime": 0.6532
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 39.1905,
+          "gpuMs": 39.1905,
+          "frameTime": 0.6532
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 19.2676,
+          "gpuMs": 19.2676,
+          "frameTime": 0.6423
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 39.7148,
+          "gpuMs": 39.7148,
+          "frameTime": 0.6619
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 20.5783,
+          "gpuMs": 20.5783,
+          "frameTime": 0.6859
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 40.0425,
+          "gpuMs": 40.0425,
+          "frameTime": 0.6674
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 18.5467,
+          "gpuMs": 18.5467,
+          "frameTime": 0.6182
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 39.6493,
+          "gpuMs": 39.6493,
+          "frameTime": 0.6608
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.6794
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 38.4041,
+          "gpuMs": 38.4041,
+          "frameTime": 0.6401
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 19.8574,
+          "gpuMs": 19.8574,
+          "frameTime": 0.6619
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 39.6493,
+          "gpuMs": 39.6493,
+          "frameTime": 0.6608
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 20.1851,
+          "gpuMs": 20.1851,
+          "frameTime": 0.6728
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 39.9114,
+          "gpuMs": 39.9114,
+          "frameTime": 0.6652
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 19.5297,
+          "gpuMs": 19.5297,
+          "frameTime": 0.651
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 39.6493,
+          "gpuMs": 39.6493,
+          "frameTime": 0.6608
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 19.3331,
+          "gpuMs": 19.3331,
+          "frameTime": 0.6444
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 39.4527,
+          "gpuMs": 39.4527,
+          "frameTime": 0.6575
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 21.1026,
+          "gpuMs": 21.1026,
+          "frameTime": 0.7034
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 38.6662,
+          "gpuMs": 38.6662,
+          "frameTime": 0.6444
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 20.3817,
+          "gpuMs": 20.3817,
+          "frameTime": 0.6794
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 39.977,
+          "gpuMs": 39.977,
+          "frameTime": 0.6663
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 18.8744,
+          "gpuMs": 18.8744,
+          "frameTime": 0.6291
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 38.142,
+          "gpuMs": 38.142,
+          "frameTime": 0.6357
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 19.5953,
+          "gpuMs": 19.5953,
+          "frameTime": 0.6532
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 38.4696,
+          "gpuMs": 38.4696,
+          "frameTime": 0.6412
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 19.4642,
+          "gpuMs": 19.4642,
+          "frameTime": 0.6488
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 39.2561,
+          "gpuMs": 39.2561,
+          "frameTime": 0.6543
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 20.7749,
+          "gpuMs": 20.7749,
+          "frameTime": 0.6925
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 39.1905,
+          "gpuMs": 39.1905,
+          "frameTime": 0.6532
+        }
+      ]
+    },
+    {
+      "id": "noise_perlinVec3",
+      "label": "Perlin (vec3)",
+      "category": "noise",
+      "stats": {
+        "points": 12,
+        "medianFt": 0.9863,
+        "meanFt": 0.9861,
+        "p95Ft": 1.0141,
+        "p99Ft": 1.0352,
+        "sdFt": 0.0212,
+        "cvPercent": 2.15,
+        "avgFps": 1014.1,
+        "thermalDrift": 1.011,
+        "frameCount": 60,
+        "filteredCount": 59,
+        "outlierCount": 1,
+        "msPerPass": 0.96447,
+        "overheadMsPerBatch": 1.278,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 0.6029,
+        "marginalMsAtRef": 2.6204,
+        "marginalPoints": 31
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 30.0155,
+          "gpuMs": 30.0155,
+          "frameTime": 1.0005
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 59.4412,
+          "gpuMs": 59.4412,
+          "frameTime": 0.9907
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 29.2291,
+          "gpuMs": 29.2291,
+          "frameTime": 0.9743
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 60.0965,
+          "gpuMs": 60.0965,
+          "frameTime": 1.0016
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 30.2776,
+          "gpuMs": 30.2776,
+          "frameTime": 1.0093
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 60.8174,
+          "gpuMs": 60.8174,
+          "frameTime": 1.0136
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 29.8189,
+          "gpuMs": 29.8189,
+          "frameTime": 0.994
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 59.3756,
+          "gpuMs": 59.3756,
+          "frameTime": 0.9896
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 30.3432,
+          "gpuMs": 30.3432,
+          "frameTime": 1.0114
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 59.3756,
+          "gpuMs": 59.3756,
+          "frameTime": 0.9896
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 30.2121,
+          "gpuMs": 30.2121,
+          "frameTime": 1.0071
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 60.4242,
+          "gpuMs": 60.4242,
+          "frameTime": 1.0071
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 31.5884,
+          "gpuMs": 31.5884,
+          "frameTime": 1.0529
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 60.8174,
+          "gpuMs": 60.8174,
+          "frameTime": 1.0136
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 29.8189,
+          "gpuMs": 29.8189,
+          "frameTime": 0.994
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 60.031,
+          "gpuMs": 60.031,
+          "frameTime": 1.0005
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 30.2121,
+          "gpuMs": 30.2121,
+          "frameTime": 1.0071
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 60.162,
+          "gpuMs": 60.162,
+          "frameTime": 1.0027
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 30.0155,
+          "gpuMs": 30.0155,
+          "frameTime": 1.0005
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 56.492,
+          "gpuMs": 56.492,
+          "frameTime": 0.9415
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 29.6878,
+          "gpuMs": 29.6878,
+          "frameTime": 0.9896
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 57.7372,
+          "gpuMs": 57.7372,
+          "frameTime": 0.9623
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 29.8844,
+          "gpuMs": 29.8844,
+          "frameTime": 0.9961
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 57.4095,
+          "gpuMs": 57.4095,
+          "frameTime": 0.9568
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 28.9014,
+          "gpuMs": 28.9014,
+          "frameTime": 0.9634
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 58.2615,
+          "gpuMs": 58.2615,
+          "frameTime": 0.971
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 29.098,
+          "gpuMs": 29.098,
+          "frameTime": 0.9699
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 58.5236,
+          "gpuMs": 58.5236,
+          "frameTime": 0.9754
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 29.2291,
+          "gpuMs": 29.2291,
+          "frameTime": 0.9743
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 60.2276,
+          "gpuMs": 60.2276,
+          "frameTime": 1.0038
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 30.2121,
+          "gpuMs": 30.2121,
+          "frameTime": 1.0071
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 60.8174,
+          "gpuMs": 60.8174,
+          "frameTime": 1.0136
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 28.8358,
+          "gpuMs": 28.8358,
+          "frameTime": 0.9612
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 57.2129,
+          "gpuMs": 57.2129,
+          "frameTime": 0.9535
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 28.7048,
+          "gpuMs": 28.7048,
+          "frameTime": 0.9568
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 55.509,
+          "gpuMs": 55.509,
+          "frameTime": 0.9251
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 30.1466,
+          "gpuMs": 30.1466,
+          "frameTime": 1.0049
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 57.2785,
+          "gpuMs": 57.2785,
+          "frameTime": 0.9546
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 29.098,
+          "gpuMs": 29.098,
+          "frameTime": 0.9699
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 57.2785,
+          "gpuMs": 57.2785,
+          "frameTime": 0.9546
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 29.4912,
+          "gpuMs": 29.4912,
+          "frameTime": 0.983
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 57.8683,
+          "gpuMs": 57.8683,
+          "frameTime": 0.9645
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 30.7364,
+          "gpuMs": 30.7364,
+          "frameTime": 1.0245
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 57.8683,
+          "gpuMs": 57.8683,
+          "frameTime": 0.9645
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 30.8019,
+          "gpuMs": 30.8019,
+          "frameTime": 1.0267
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 58.6547,
+          "gpuMs": 58.6547,
+          "frameTime": 0.9776
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 31.0641,
+          "gpuMs": 31.0641,
+          "frameTime": 1.0355
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 59.8344,
+          "gpuMs": 59.8344,
+          "frameTime": 0.9972
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 29.6223,
+          "gpuMs": 29.6223,
+          "frameTime": 0.9874
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 58.9824,
+          "gpuMs": 58.9824,
+          "frameTime": 0.983
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 30.4742,
+          "gpuMs": 30.4742,
+          "frameTime": 1.0158
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 60.162,
+          "gpuMs": 60.162,
+          "frameTime": 1.0027
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 30.3432,
+          "gpuMs": 30.3432,
+          "frameTime": 1.0114
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 58.6547,
+          "gpuMs": 58.6547,
+          "frameTime": 0.9776
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 29.6223,
+          "gpuMs": 29.6223,
+          "frameTime": 0.9874
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 58.7858,
+          "gpuMs": 58.7858,
+          "frameTime": 0.9798
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 30.5398,
+          "gpuMs": 30.5398,
+          "frameTime": 1.018
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 58.327,
+          "gpuMs": 58.327,
+          "frameTime": 0.9721
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 31.2607,
+          "gpuMs": 31.2607,
+          "frameTime": 1.042
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 56.8197,
+          "gpuMs": 56.8197,
+          "frameTime": 0.947
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 28.7048,
+          "gpuMs": 28.7048,
+          "frameTime": 0.9568
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 58.7858,
+          "gpuMs": 58.7858,
+          "frameTime": 0.9798
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 31.1296,
+          "gpuMs": 31.1296,
+          "frameTime": 1.0377
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 59.4412,
+          "gpuMs": 59.4412,
+          "frameTime": 0.9907
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 31.785,
+          "gpuMs": 31.785,
+          "frameTime": 1.0595
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 60.031,
+          "gpuMs": 60.031,
+          "frameTime": 1.0005
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 30.2776,
+          "gpuMs": 30.2776,
+          "frameTime": 1.0093
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 59.5067,
+          "gpuMs": 59.5067,
+          "frameTime": 0.9918
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 29.5567,
+          "gpuMs": 29.5567,
+          "frameTime": 0.9852
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 58.4581,
+          "gpuMs": 58.4581,
+          "frameTime": 0.9743
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 28.7703,
+          "gpuMs": 28.7703,
+          "frameTime": 0.959
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 59.5067,
+          "gpuMs": 59.5067,
+          "frameTime": 0.9918
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 29.4257,
+          "gpuMs": 29.4257,
+          "frameTime": 0.9809
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 60.5553,
+          "gpuMs": 60.5553,
+          "frameTime": 1.0093
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 31.5228,
+          "gpuMs": 31.5228,
+          "frameTime": 1.0508
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 61.7349,
+          "gpuMs": 61.7349,
+          "frameTime": 1.0289
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 29.7533,
+          "gpuMs": 29.7533,
+          "frameTime": 0.9918
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 58.1304,
+          "gpuMs": 58.1304,
+          "frameTime": 0.9688
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 32.5059,
+          "gpuMs": 32.5059,
+          "frameTime": 1.0835
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 58.5892,
+          "gpuMs": 58.5892,
+          "frameTime": 0.9765
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 29.4912,
+          "gpuMs": 29.4912,
+          "frameTime": 0.983
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 58.7858,
+          "gpuMs": 58.7858,
+          "frameTime": 0.9798
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 30.9985,
+          "gpuMs": 30.9985,
+          "frameTime": 1.0333
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 59.7688,
+          "gpuMs": 59.7688,
+          "frameTime": 0.9961
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 30.933,
+          "gpuMs": 30.933,
+          "frameTime": 1.0311
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 59.3756,
+          "gpuMs": 59.3756,
+          "frameTime": 0.9896
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 29.7533,
+          "gpuMs": 29.7533,
+          "frameTime": 0.9918
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 57.6061,
+          "gpuMs": 57.6061,
+          "frameTime": 0.9601
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 29.5567,
+          "gpuMs": 29.5567,
+          "frameTime": 0.9852
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 58.327,
+          "gpuMs": 58.327,
+          "frameTime": 0.9721
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 30.4742,
+          "gpuMs": 30.4742,
+          "frameTime": 1.0158
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 61.3417,
+          "gpuMs": 61.3417,
+          "frameTime": 1.0224
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 31.1951,
+          "gpuMs": 31.1951,
+          "frameTime": 1.0398
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 60.6863,
+          "gpuMs": 60.6863,
+          "frameTime": 1.0114
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 30.5398,
+          "gpuMs": 30.5398,
+          "frameTime": 1.018
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 59.5722,
+          "gpuMs": 59.5722,
+          "frameTime": 0.9929
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 31.1951,
+          "gpuMs": 31.1951,
+          "frameTime": 1.0398
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 58.8513,
+          "gpuMs": 58.8513,
+          "frameTime": 0.9809
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 28.7703,
+          "gpuMs": 28.7703,
+          "frameTime": 0.959
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 59.1135,
+          "gpuMs": 59.1135,
+          "frameTime": 0.9852
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 35.5205,
+          "gpuMs": 35.5205,
+          "frameTime": 1.184
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 62.6524,
+          "gpuMs": 62.6524,
+          "frameTime": 1.0442
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 30.6708,
+          "gpuMs": 30.6708,
+          "frameTime": 1.0224
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 58.9824,
+          "gpuMs": 58.9824,
+          "frameTime": 0.983
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 30.8675,
+          "gpuMs": 30.8675,
+          "frameTime": 1.0289
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 56.8852,
+          "gpuMs": 56.8852,
+          "frameTime": 0.9481
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 30.5398,
+          "gpuMs": 30.5398,
+          "frameTime": 1.018
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 60.6208,
+          "gpuMs": 60.6208,
+          "frameTime": 1.0103
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 31.4573,
+          "gpuMs": 31.4573,
+          "frameTime": 1.0486
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 58.9824,
+          "gpuMs": 58.9824,
+          "frameTime": 0.983
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 29.098,
+          "gpuMs": 29.098,
+          "frameTime": 0.9699
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 57.8683,
+          "gpuMs": 57.8683,
+          "frameTime": 0.9645
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 34.2098,
+          "gpuMs": 34.2098,
+          "frameTime": 1.1403
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 59.179,
+          "gpuMs": 59.179,
+          "frameTime": 0.9863
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 31.1296,
+          "gpuMs": 31.1296,
+          "frameTime": 1.0377
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 59.179,
+          "gpuMs": 59.179,
+          "frameTime": 0.9863
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 29.5567,
+          "gpuMs": 29.5567,
+          "frameTime": 0.9852
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 60.162,
+          "gpuMs": 60.162,
+          "frameTime": 1.0027
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 32.7025,
+          "gpuMs": 32.7025,
+          "frameTime": 1.0901
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 60.2276,
+          "gpuMs": 60.2276,
+          "frameTime": 1.0038
+        }
+      ]
+    },
+    {
+      "id": "noise_fbm",
+      "label": "fBm",
+      "category": "noise",
+      "stats": {
+        "points": 19,
+        "medianFt": 1.5882,
+        "meanFt": 1.586,
+        "p95Ft": 1.6233,
+        "p99Ft": 1.6343,
+        "sdFt": 0.0212,
+        "cvPercent": 1.34,
+        "avgFps": 630.5,
+        "thermalDrift": 1,
+        "frameCount": 60,
+        "filteredCount": 59,
+        "outlierCount": 1,
+        "msPerPass": 1.58269,
+        "overheadMsPerBatch": 0.2949,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 1.2211,
+        "marginalMsAtRef": 5.3074,
+        "marginalPoints": 64
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 45.0888,
+          "gpuMs": 45.0888,
+          "frameTime": 1.503
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 95.3549,
+          "gpuMs": 95.3549,
+          "frameTime": 1.5892
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 45.2198,
+          "gpuMs": 45.2198,
+          "frameTime": 1.5073
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 94.634,
+          "gpuMs": 94.634,
+          "frameTime": 1.5772
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 45.6131,
+          "gpuMs": 45.6131,
+          "frameTime": 1.5204
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 94.5684,
+          "gpuMs": 94.5684,
+          "frameTime": 1.5761
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 48.5622,
+          "gpuMs": 48.5622,
+          "frameTime": 1.6187
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 93.4543,
+          "gpuMs": 93.4543,
+          "frameTime": 1.5576
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 48.2345,
+          "gpuMs": 48.2345,
+          "frameTime": 1.6078
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 95.9447,
+          "gpuMs": 95.9447,
+          "frameTime": 1.5991
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 46.7927,
+          "gpuMs": 46.7927,
+          "frameTime": 1.5598
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 95.8792,
+          "gpuMs": 95.8792,
+          "frameTime": 1.598
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 47.7102,
+          "gpuMs": 47.7102,
+          "frameTime": 1.5903
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 93.9786,
+          "gpuMs": 93.9786,
+          "frameTime": 1.5663
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 49.7418,
+          "gpuMs": 49.7418,
+          "frameTime": 1.6581
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 95.2893,
+          "gpuMs": 95.2893,
+          "frameTime": 1.5882
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 47.3825,
+          "gpuMs": 47.3825,
+          "frameTime": 1.5794
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 96.0102,
+          "gpuMs": 96.0102,
+          "frameTime": 1.6002
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 48.169,
+          "gpuMs": 48.169,
+          "frameTime": 1.6056
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 93.3888,
+          "gpuMs": 93.3888,
+          "frameTime": 1.5565
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 46.6616,
+          "gpuMs": 46.6616,
+          "frameTime": 1.5554
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 95.0927,
+          "gpuMs": 95.0927,
+          "frameTime": 1.5849
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 48.4311,
+          "gpuMs": 48.4311,
+          "frameTime": 1.6144
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 96.469,
+          "gpuMs": 96.469,
+          "frameTime": 1.6078
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 46.465,
+          "gpuMs": 46.465,
+          "frameTime": 1.5488
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 93.2577,
+          "gpuMs": 93.2577,
+          "frameTime": 1.5543
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 46.9238,
+          "gpuMs": 46.9238,
+          "frameTime": 1.5641
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 93.4543,
+          "gpuMs": 93.4543,
+          "frameTime": 1.5576
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 47.6447,
+          "gpuMs": 47.6447,
+          "frameTime": 1.5882
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 94.0442,
+          "gpuMs": 94.0442,
+          "frameTime": 1.5674
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 46.3995,
+          "gpuMs": 46.3995,
+          "frameTime": 1.5466
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 95.4204,
+          "gpuMs": 95.4204,
+          "frameTime": 1.5903
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 47.5791,
+          "gpuMs": 47.5791,
+          "frameTime": 1.586
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 94.3718,
+          "gpuMs": 94.3718,
+          "frameTime": 1.5729
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 47.7757,
+          "gpuMs": 47.7757,
+          "frameTime": 1.5925
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 96.4035,
+          "gpuMs": 96.4035,
+          "frameTime": 1.6067
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 48.3656,
+          "gpuMs": 48.3656,
+          "frameTime": 1.6122
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 95.7481,
+          "gpuMs": 95.7481,
+          "frameTime": 1.5958
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 48.3,
+          "gpuMs": 48.3,
+          "frameTime": 1.61
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 95.5515,
+          "gpuMs": 95.5515,
+          "frameTime": 1.5925
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 48.3656,
+          "gpuMs": 48.3656,
+          "frameTime": 1.6122
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 94.7651,
+          "gpuMs": 94.7651,
+          "frameTime": 1.5794
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 46.9893,
+          "gpuMs": 46.9893,
+          "frameTime": 1.5663
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 95.9447,
+          "gpuMs": 95.9447,
+          "frameTime": 1.5991
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 49.8074,
+          "gpuMs": 49.8074,
+          "frameTime": 1.6602
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 94.3718,
+          "gpuMs": 94.3718,
+          "frameTime": 1.5729
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 46.1373,
+          "gpuMs": 46.1373,
+          "frameTime": 1.5379
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 95.9447,
+          "gpuMs": 95.9447,
+          "frameTime": 1.5991
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 49.152,
+          "gpuMs": 49.152,
+          "frameTime": 1.6384
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 95.4204,
+          "gpuMs": 95.4204,
+          "frameTime": 1.5903
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 49.8729,
+          "gpuMs": 49.8729,
+          "frameTime": 1.6624
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 95.3549,
+          "gpuMs": 95.3549,
+          "frameTime": 1.5892
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 44.8922,
+          "gpuMs": 44.8922,
+          "frameTime": 1.4964
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 95.617,
+          "gpuMs": 95.617,
+          "frameTime": 1.5936
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 46.7272,
+          "gpuMs": 46.7272,
+          "frameTime": 1.5576
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 97.9763,
+          "gpuMs": 97.9763,
+          "frameTime": 1.6329
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 49.2175,
+          "gpuMs": 49.2175,
+          "frameTime": 1.6406
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 95.2238,
+          "gpuMs": 95.2238,
+          "frameTime": 1.5871
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 45.8097,
+          "gpuMs": 45.8097,
+          "frameTime": 1.527
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 94.7651,
+          "gpuMs": 94.7651,
+          "frameTime": 1.5794
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 48.3,
+          "gpuMs": 48.3,
+          "frameTime": 1.61
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 97.1244,
+          "gpuMs": 97.1244,
+          "frameTime": 1.6187
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 49.0209,
+          "gpuMs": 49.0209,
+          "frameTime": 1.634
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 95.486,
+          "gpuMs": 95.486,
+          "frameTime": 1.5914
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 46.9893,
+          "gpuMs": 46.9893,
+          "frameTime": 1.5663
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 96.3379,
+          "gpuMs": 96.3379,
+          "frameTime": 1.6056
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 48.5622,
+          "gpuMs": 48.5622,
+          "frameTime": 1.6187
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 95.0272,
+          "gpuMs": 95.0272,
+          "frameTime": 1.5838
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 46.334,
+          "gpuMs": 46.334,
+          "frameTime": 1.5445
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 94.7651,
+          "gpuMs": 94.7651,
+          "frameTime": 1.5794
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 47.0548,
+          "gpuMs": 47.0548,
+          "frameTime": 1.5685
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 95.5515,
+          "gpuMs": 95.5515,
+          "frameTime": 1.5925
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 49.0865,
+          "gpuMs": 49.0865,
+          "frameTime": 1.6362
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 91.8159,
+          "gpuMs": 91.8159,
+          "frameTime": 1.5303
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 47.4481,
+          "gpuMs": 47.4481,
+          "frameTime": 1.5816
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 94.1752,
+          "gpuMs": 94.1752,
+          "frameTime": 1.5696
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 48.4311,
+          "gpuMs": 48.4311,
+          "frameTime": 1.6144
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 92.7334,
+          "gpuMs": 92.7334,
+          "frameTime": 1.5456
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 49.8729,
+          "gpuMs": 49.8729,
+          "frameTime": 1.6624
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 94.8306,
+          "gpuMs": 94.8306,
+          "frameTime": 1.5805
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 48.3,
+          "gpuMs": 48.3,
+          "frameTime": 1.61
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 95.6826,
+          "gpuMs": 95.6826,
+          "frameTime": 1.5947
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 46.6616,
+          "gpuMs": 46.6616,
+          "frameTime": 1.5554
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 95.486,
+          "gpuMs": 95.486,
+          "frameTime": 1.5914
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 47.2515,
+          "gpuMs": 47.2515,
+          "frameTime": 1.575
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 92.4713,
+          "gpuMs": 92.4713,
+          "frameTime": 1.5412
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 46.7927,
+          "gpuMs": 46.7927,
+          "frameTime": 1.5598
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 94.7651,
+          "gpuMs": 94.7651,
+          "frameTime": 1.5794
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 46.5306,
+          "gpuMs": 46.5306,
+          "frameTime": 1.551
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 97.3865,
+          "gpuMs": 97.3865,
+          "frameTime": 1.6231
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 48.5622,
+          "gpuMs": 48.5622,
+          "frameTime": 1.6187
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 98.1729,
+          "gpuMs": 98.1729,
+          "frameTime": 1.6362
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 48.6277,
+          "gpuMs": 48.6277,
+          "frameTime": 1.6209
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 97.6486,
+          "gpuMs": 97.6486,
+          "frameTime": 1.6275
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 47.8413,
+          "gpuMs": 47.8413,
+          "frameTime": 1.5947
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 95.2893,
+          "gpuMs": 95.2893,
+          "frameTime": 1.5882
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 49.3486,
+          "gpuMs": 49.3486,
+          "frameTime": 1.645
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 96.469,
+          "gpuMs": 96.469,
+          "frameTime": 1.6078
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 49.152,
+          "gpuMs": 49.152,
+          "frameTime": 1.6384
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 93.5199,
+          "gpuMs": 93.5199,
+          "frameTime": 1.5587
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 48.9554,
+          "gpuMs": 48.9554,
+          "frameTime": 1.6318
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 92.8645,
+          "gpuMs": 92.8645,
+          "frameTime": 1.5477
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 48.0379,
+          "gpuMs": 48.0379,
+          "frameTime": 1.6013
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 94.7651,
+          "gpuMs": 94.7651,
+          "frameTime": 1.5794
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 46.2684,
+          "gpuMs": 46.2684,
+          "frameTime": 1.5423
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 93.7165,
+          "gpuMs": 93.7165,
+          "frameTime": 1.5619
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 47.0548,
+          "gpuMs": 47.0548,
+          "frameTime": 1.5685
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 96.6001,
+          "gpuMs": 96.6001,
+          "frameTime": 1.61
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 48.2345,
+          "gpuMs": 48.2345,
+          "frameTime": 1.6078
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 96.9933,
+          "gpuMs": 96.9933,
+          "frameTime": 1.6166
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 47.7757,
+          "gpuMs": 47.7757,
+          "frameTime": 1.5925
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 95.2893,
+          "gpuMs": 95.2893,
+          "frameTime": 1.5882
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 51.2492,
+          "gpuMs": 51.2492,
+          "frameTime": 1.7083
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 95.1583,
+          "gpuMs": 95.1583,
+          "frameTime": 1.586
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 46.5961,
+          "gpuMs": 46.5961,
+          "frameTime": 1.5532
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 94.7651,
+          "gpuMs": 94.7651,
+          "frameTime": 1.5794
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 44.8266,
+          "gpuMs": 44.8266,
+          "frameTime": 1.4942
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 94.8961,
+          "gpuMs": 94.8961,
+          "frameTime": 1.5816
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 48.169,
+          "gpuMs": 48.169,
+          "frameTime": 1.6056
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 92.93,
+          "gpuMs": 92.93,
+          "frameTime": 1.5488
+        }
+      ]
+    },
+    {
+      "id": "noise_fbmVec3",
+      "label": "fBm (vec3)",
+      "category": "noise",
+      "stats": {
+        "points": 32,
+        "medianFt": 2.6258,
+        "meanFt": 2.6258,
+        "p95Ft": 2.6804,
+        "p99Ft": 2.6846,
+        "sdFt": 0.0294,
+        "cvPercent": 1.12,
+        "avgFps": 380.8,
+        "thermalDrift": 1.006,
+        "frameCount": 60,
+        "filteredCount": 59,
+        "outlierCount": 1,
+        "msPerPass": 2.63455,
+        "overheadMsPerBatch": -0.5571,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 2.273,
+        "marginalMsAtRef": 9.8789,
+        "marginalPoints": 119
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 78.5121,
+          "gpuMs": 78.5121,
+          "frameTime": 2.6171
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 152.6333,
+          "gpuMs": 152.6333,
+          "frameTime": 2.5439
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 78.1189,
+          "gpuMs": 78.1189,
+          "frameTime": 2.604
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 156.631,
+          "gpuMs": 156.631,
+          "frameTime": 2.6105
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 77.7257,
+          "gpuMs": 77.7257,
+          "frameTime": 2.5909
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 157.9418,
+          "gpuMs": 157.9418,
+          "frameTime": 2.6324
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 78.4466,
+          "gpuMs": 78.4466,
+          "frameTime": 2.6149
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 156.7621,
+          "gpuMs": 156.7621,
+          "frameTime": 2.6127
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 78.5777,
+          "gpuMs": 78.5777,
+          "frameTime": 2.6193
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 157.0243,
+          "gpuMs": 157.0243,
+          "frameTime": 2.6171
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 79.8884,
+          "gpuMs": 79.8884,
+          "frameTime": 2.6629
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 154.665,
+          "gpuMs": 154.665,
+          "frameTime": 2.5777
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 77.6602,
+          "gpuMs": 77.6602,
+          "frameTime": 2.5887
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 157.7452,
+          "gpuMs": 157.7452,
+          "frameTime": 2.6291
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 77.9878,
+          "gpuMs": 77.9878,
+          "frameTime": 2.5996
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 158.9903,
+          "gpuMs": 158.9903,
+          "frameTime": 2.6498
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 80.085,
+          "gpuMs": 80.085,
+          "frameTime": 2.6695
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 156.3034,
+          "gpuMs": 156.3034,
+          "frameTime": 2.6051
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 79.233,
+          "gpuMs": 79.233,
+          "frameTime": 2.6411
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 155.9101,
+          "gpuMs": 155.9101,
+          "frameTime": 2.5985
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 78.5777,
+          "gpuMs": 78.5777,
+          "frameTime": 2.6193
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 156.631,
+          "gpuMs": 156.631,
+          "frameTime": 2.6105
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 78.7743,
+          "gpuMs": 78.7743,
+          "frameTime": 2.6258
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 154.2062,
+          "gpuMs": 154.2062,
+          "frameTime": 2.5701
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 78.0534,
+          "gpuMs": 78.0534,
+          "frameTime": 2.6018
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 154.665,
+          "gpuMs": 154.665,
+          "frameTime": 2.5777
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 77.398,
+          "gpuMs": 77.398,
+          "frameTime": 2.5799
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 156.9587,
+          "gpuMs": 156.9587,
+          "frameTime": 2.616
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 77.398,
+          "gpuMs": 77.398,
+          "frameTime": 2.5799
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 156.3034,
+          "gpuMs": 156.3034,
+          "frameTime": 2.6051
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 78.6432,
+          "gpuMs": 78.6432,
+          "frameTime": 2.6214
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 156.6966,
+          "gpuMs": 156.6966,
+          "frameTime": 2.6116
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 77.8568,
+          "gpuMs": 77.8568,
+          "frameTime": 2.5952
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 154.9926,
+          "gpuMs": 154.9926,
+          "frameTime": 2.5832
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 77.8568,
+          "gpuMs": 77.8568,
+          "frameTime": 2.5952
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 157.5485,
+          "gpuMs": 157.5485,
+          "frameTime": 2.6258
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 76.0218,
+          "gpuMs": 76.0218,
+          "frameTime": 2.5341
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 157.483,
+          "gpuMs": 157.483,
+          "frameTime": 2.6247
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 78.5121,
+          "gpuMs": 78.5121,
+          "frameTime": 2.6171
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 155.2548,
+          "gpuMs": 155.2548,
+          "frameTime": 2.5876
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 78.7743,
+          "gpuMs": 78.7743,
+          "frameTime": 2.6258
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 160.3666,
+          "gpuMs": 160.3666,
+          "frameTime": 2.6728
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 78.0534,
+          "gpuMs": 78.0534,
+          "frameTime": 2.6018
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 157.2209,
+          "gpuMs": 157.2209,
+          "frameTime": 2.6203
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 78.8398,
+          "gpuMs": 78.8398,
+          "frameTime": 2.628
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 156.4344,
+          "gpuMs": 156.4344,
+          "frameTime": 2.6072
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 76.4805,
+          "gpuMs": 76.4805,
+          "frameTime": 2.5494
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 159.2525,
+          "gpuMs": 159.2525,
+          "frameTime": 2.6542
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 78.7743,
+          "gpuMs": 78.7743,
+          "frameTime": 2.6258
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 160.8253,
+          "gpuMs": 160.8253,
+          "frameTime": 2.6804
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 78.7743,
+          "gpuMs": 78.7743,
+          "frameTime": 2.6258
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 155.7135,
+          "gpuMs": 155.7135,
+          "frameTime": 2.5952
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 76.6771,
+          "gpuMs": 76.6771,
+          "frameTime": 2.5559
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 158.2039,
+          "gpuMs": 158.2039,
+          "frameTime": 2.6367
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 79.6918,
+          "gpuMs": 79.6918,
+          "frameTime": 2.6564
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 158.6627,
+          "gpuMs": 158.6627,
+          "frameTime": 2.6444
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 78.7087,
+          "gpuMs": 78.7087,
+          "frameTime": 2.6236
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 157.7452,
+          "gpuMs": 157.7452,
+          "frameTime": 2.6291
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 80.2161,
+          "gpuMs": 80.2161,
+          "frameTime": 2.6739
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 159.8423,
+          "gpuMs": 159.8423,
+          "frameTime": 2.664
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 75.4319,
+          "gpuMs": 75.4319,
+          "frameTime": 2.5144
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 161.153,
+          "gpuMs": 161.153,
+          "frameTime": 2.6859
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 77.398,
+          "gpuMs": 77.398,
+          "frameTime": 2.5799
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 157.0898,
+          "gpuMs": 157.0898,
+          "frameTime": 2.6182
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 79.2986,
+          "gpuMs": 79.2986,
+          "frameTime": 2.6433
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 158.2039,
+          "gpuMs": 158.2039,
+          "frameTime": 2.6367
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 77.5946,
+          "gpuMs": 77.5946,
+          "frameTime": 2.5865
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 156.9587,
+          "gpuMs": 156.9587,
+          "frameTime": 2.616
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 79.7573,
+          "gpuMs": 79.7573,
+          "frameTime": 2.6586
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 160.0389,
+          "gpuMs": 160.0389,
+          "frameTime": 2.6673
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 77.2669,
+          "gpuMs": 77.2669,
+          "frameTime": 2.5756
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 156.5,
+          "gpuMs": 156.5,
+          "frameTime": 2.6083
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 80.2816,
+          "gpuMs": 80.2816,
+          "frameTime": 2.6761
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 154.665,
+          "gpuMs": 154.665,
+          "frameTime": 2.5777
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 79.2986,
+          "gpuMs": 79.2986,
+          "frameTime": 2.6433
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 155.2548,
+          "gpuMs": 155.2548,
+          "frameTime": 2.5876
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 76.8737,
+          "gpuMs": 76.8737,
+          "frameTime": 2.5625
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 157.6141,
+          "gpuMs": 157.6141,
+          "frameTime": 2.6269
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 79.1675,
+          "gpuMs": 79.1675,
+          "frameTime": 2.6389
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 157.6796,
+          "gpuMs": 157.6796,
+          "frameTime": 2.628
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 79.7573,
+          "gpuMs": 79.7573,
+          "frameTime": 2.6586
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 160.8253,
+          "gpuMs": 160.8253,
+          "frameTime": 2.6804
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 77.7912,
+          "gpuMs": 77.7912,
+          "frameTime": 2.593
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 159.2525,
+          "gpuMs": 159.2525,
+          "frameTime": 2.6542
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 80.085,
+          "gpuMs": 80.085,
+          "frameTime": 2.6695
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 156.6966,
+          "gpuMs": 156.6966,
+          "frameTime": 2.6116
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 79.6918,
+          "gpuMs": 79.6918,
+          "frameTime": 2.6564
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 158.466,
+          "gpuMs": 158.466,
+          "frameTime": 2.6411
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 77.9223,
+          "gpuMs": 77.9223,
+          "frameTime": 2.5974
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 154.9271,
+          "gpuMs": 154.9271,
+          "frameTime": 2.5821
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 77.0703,
+          "gpuMs": 77.0703,
+          "frameTime": 2.569
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 158.7937,
+          "gpuMs": 158.7937,
+          "frameTime": 2.6466
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 78.6432,
+          "gpuMs": 78.6432,
+          "frameTime": 2.6214
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 157.6141,
+          "gpuMs": 157.6141,
+          "frameTime": 2.6269
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 79.5607,
+          "gpuMs": 79.5607,
+          "frameTime": 2.652
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 158.7282,
+          "gpuMs": 158.7282,
+          "frameTime": 2.6455
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 78.3155,
+          "gpuMs": 78.3155,
+          "frameTime": 2.6105
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 155.9757,
+          "gpuMs": 155.9757,
+          "frameTime": 2.5996
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 81.3302,
+          "gpuMs": 81.3302,
+          "frameTime": 2.711
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 155.648,
+          "gpuMs": 155.648,
+          "frameTime": 2.5941
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 78.6432,
+          "gpuMs": 78.6432,
+          "frameTime": 2.6214
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 159.7768,
+          "gpuMs": 159.7768,
+          "frameTime": 2.6629
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 78.4466,
+          "gpuMs": 78.4466,
+          "frameTime": 2.6149
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 155.7791,
+          "gpuMs": 155.7791,
+          "frameTime": 2.5963
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 79.0364,
+          "gpuMs": 79.0364,
+          "frameTime": 2.6345
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 161.022,
+          "gpuMs": 161.022,
+          "frameTime": 2.6837
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 78.7087,
+          "gpuMs": 78.7087,
+          "frameTime": 2.6236
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 158.1384,
+          "gpuMs": 158.1384,
+          "frameTime": 2.6356
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 78.4466,
+          "gpuMs": 78.4466,
+          "frameTime": 2.6149
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 158.4005,
+          "gpuMs": 158.4005,
+          "frameTime": 2.64
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 77.0703,
+          "gpuMs": 77.0703,
+          "frameTime": 2.569
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 159.4491,
+          "gpuMs": 159.4491,
+          "frameTime": 2.6575
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 78.4466,
+          "gpuMs": 78.4466,
+          "frameTime": 2.6149
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 158.9903,
+          "gpuMs": 158.9903,
+          "frameTime": 2.6498
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 76.6771,
+          "gpuMs": 76.6771,
+          "frameTime": 2.5559
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 159.4491,
+          "gpuMs": 159.4491,
+          "frameTime": 2.6575
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 77.2669,
+          "gpuMs": 77.2669,
+          "frameTime": 2.5756
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 158.7282,
+          "gpuMs": 158.7282,
+          "frameTime": 2.6455
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 78.25,
+          "gpuMs": 78.25,
+          "frameTime": 2.6083
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 156.3689,
+          "gpuMs": 156.3689,
+          "frameTime": 2.6061
+        }
+      ]
+    },
+    {
+      "id": "noise_cellNoise",
+      "label": "Cell Noise",
+      "category": "noise",
+      "stats": {
+        "points": 5,
+        "medianFt": 0.3845,
+        "meanFt": 0.3841,
+        "p95Ft": 0.4085,
+        "p99Ft": 0.4181,
+        "sdFt": 0.0156,
+        "cvPercent": 4.05,
+        "avgFps": 2603.6,
+        "thermalDrift": 1.013,
+        "frameCount": 60,
+        "filteredCount": 56,
+        "outlierCount": 4,
+        "msPerPass": 0.39103,
+        "overheadMsPerBatch": -0.4588,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 0.0295,
+        "marginalMsAtRef": 0.1282,
+        "marginalPoints": 2
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 11.2722,
+          "gpuMs": 11.2722,
+          "frameTime": 0.3757
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 18.4156,
+          "gpuMs": 18.4156,
+          "frameTime": 0.3069
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 11.2722,
+          "gpuMs": 11.2722,
+          "frameTime": 0.3757
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 18.9399,
+          "gpuMs": 18.9399,
+          "frameTime": 0.3157
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 10.7479,
+          "gpuMs": 10.7479,
+          "frameTime": 0.3583
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 20.9715,
+          "gpuMs": 20.9715,
+          "frameTime": 0.3495
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 10.2236,
+          "gpuMs": 10.2236,
+          "frameTime": 0.3408
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 22.4788,
+          "gpuMs": 22.4788,
+          "frameTime": 0.3746
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 12.1897,
+          "gpuMs": 12.1897,
+          "frameTime": 0.4063
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 23.3964,
+          "gpuMs": 23.3964,
+          "frameTime": 0.3899
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 10.4858,
+          "gpuMs": 10.4858,
+          "frameTime": 0.3495
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 22.741,
+          "gpuMs": 22.741,
+          "frameTime": 0.379
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 10.7479,
+          "gpuMs": 10.7479,
+          "frameTime": 0.3583
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 22.6099,
+          "gpuMs": 22.6099,
+          "frameTime": 0.3768
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 12.5829,
+          "gpuMs": 12.5829,
+          "frameTime": 0.4194
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 22.4133,
+          "gpuMs": 22.4133,
+          "frameTime": 0.3736
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 10.7479,
+          "gpuMs": 10.7479,
+          "frameTime": 0.3583
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 23.1997,
+          "gpuMs": 23.1997,
+          "frameTime": 0.3867
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 11.9276,
+          "gpuMs": 11.9276,
+          "frameTime": 0.3976
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 21.3647,
+          "gpuMs": 21.3647,
+          "frameTime": 0.3561
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 11.5343,
+          "gpuMs": 11.5343,
+          "frameTime": 0.3845
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 22.6755,
+          "gpuMs": 22.6755,
+          "frameTime": 0.3779
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 11.9931,
+          "gpuMs": 11.9931,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 22.3478,
+          "gpuMs": 22.3478,
+          "frameTime": 0.3725
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 10.4858,
+          "gpuMs": 10.4858,
+          "frameTime": 0.3495
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 21.9546,
+          "gpuMs": 21.9546,
+          "frameTime": 0.3659
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 11.1411,
+          "gpuMs": 11.1411,
+          "frameTime": 0.3714
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 23.0031,
+          "gpuMs": 23.0031,
+          "frameTime": 0.3834
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 10.4858,
+          "gpuMs": 10.4858,
+          "frameTime": 0.3495
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 24.2483,
+          "gpuMs": 24.2483,
+          "frameTime": 0.4041
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 10.9445,
+          "gpuMs": 10.9445,
+          "frameTime": 0.3648
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 20.1851,
+          "gpuMs": 20.1851,
+          "frameTime": 0.3364
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 12.7795,
+          "gpuMs": 12.7795,
+          "frameTime": 0.426
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 24.2483,
+          "gpuMs": 24.2483,
+          "frameTime": 0.4041
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 9.4372,
+          "gpuMs": 9.4372,
+          "frameTime": 0.3146
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 22.4788,
+          "gpuMs": 22.4788,
+          "frameTime": 0.3746
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 11.7965,
+          "gpuMs": 11.7965,
+          "frameTime": 0.3932
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 22.4788,
+          "gpuMs": 22.4788,
+          "frameTime": 0.3746
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 10.7479,
+          "gpuMs": 10.7479,
+          "frameTime": 0.3583
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 23.4619,
+          "gpuMs": 23.4619,
+          "frameTime": 0.391
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 11.01,
+          "gpuMs": 11.01,
+          "frameTime": 0.367
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 24.0517,
+          "gpuMs": 24.0517,
+          "frameTime": 0.4009
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 12.3863,
+          "gpuMs": 12.3863,
+          "frameTime": 0.4129
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 23.2653,
+          "gpuMs": 23.2653,
+          "frameTime": 0.3878
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 10.2892,
+          "gpuMs": 10.2892,
+          "frameTime": 0.343
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 23.1342,
+          "gpuMs": 23.1342,
+          "frameTime": 0.3856
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 11.0756,
+          "gpuMs": 11.0756,
+          "frameTime": 0.3692
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 24.4449,
+          "gpuMs": 24.4449,
+          "frameTime": 0.4074
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 10.879,
+          "gpuMs": 10.879,
+          "frameTime": 0.3626
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 24.5105,
+          "gpuMs": 24.5105,
+          "frameTime": 0.4085
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 9.7649,
+          "gpuMs": 9.7649,
+          "frameTime": 0.3255
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 25.6246,
+          "gpuMs": 25.6246,
+          "frameTime": 0.4271
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 10.5513,
+          "gpuMs": 10.5513,
+          "frameTime": 0.3517
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 24.2483,
+          "gpuMs": 24.2483,
+          "frameTime": 0.4041
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 10.2236,
+          "gpuMs": 10.2236,
+          "frameTime": 0.3408
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 22.6755,
+          "gpuMs": 22.6755,
+          "frameTime": 0.3779
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 12.0586,
+          "gpuMs": 12.0586,
+          "frameTime": 0.402
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 24.3794,
+          "gpuMs": 24.3794,
+          "frameTime": 0.4063
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 10.0925,
+          "gpuMs": 10.0925,
+          "frameTime": 0.3364
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 22.6099,
+          "gpuMs": 22.6099,
+          "frameTime": 0.3768
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 11.862,
+          "gpuMs": 11.862,
+          "frameTime": 0.3954
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 24.1172,
+          "gpuMs": 24.1172,
+          "frameTime": 0.402
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 11.7965,
+          "gpuMs": 11.7965,
+          "frameTime": 0.3932
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 22.4133,
+          "gpuMs": 22.4133,
+          "frameTime": 0.3736
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 10.8134,
+          "gpuMs": 10.8134,
+          "frameTime": 0.3604
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 23.4619,
+          "gpuMs": 23.4619,
+          "frameTime": 0.391
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 11.1411,
+          "gpuMs": 11.1411,
+          "frameTime": 0.3714
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 23.593,
+          "gpuMs": 23.593,
+          "frameTime": 0.3932
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 12.5174,
+          "gpuMs": 12.5174,
+          "frameTime": 0.4172
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 21.3647,
+          "gpuMs": 21.3647,
+          "frameTime": 0.3561
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 10.9445,
+          "gpuMs": 10.9445,
+          "frameTime": 0.3648
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 22.3478,
+          "gpuMs": 22.3478,
+          "frameTime": 0.3725
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 10.5513,
+          "gpuMs": 10.5513,
+          "frameTime": 0.3517
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 23.4619,
+          "gpuMs": 23.4619,
+          "frameTime": 0.391
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 11.9931,
+          "gpuMs": 11.9931,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 24.7071,
+          "gpuMs": 24.7071,
+          "frameTime": 0.4118
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 12.1897,
+          "gpuMs": 12.1897,
+          "frameTime": 0.4063
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 22.4788,
+          "gpuMs": 22.4788,
+          "frameTime": 0.3746
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 11.6654,
+          "gpuMs": 11.6654,
+          "frameTime": 0.3888
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 24.1828,
+          "gpuMs": 24.1828,
+          "frameTime": 0.403
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 12.3863,
+          "gpuMs": 12.3863,
+          "frameTime": 0.4129
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 21.0371,
+          "gpuMs": 21.0371,
+          "frameTime": 0.3506
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 11.2722,
+          "gpuMs": 11.2722,
+          "frameTime": 0.3757
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 22.4788,
+          "gpuMs": 22.4788,
+          "frameTime": 0.3746
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 11.01,
+          "gpuMs": 11.01,
+          "frameTime": 0.367
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 22.4788,
+          "gpuMs": 22.4788,
+          "frameTime": 0.3746
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 10.8134,
+          "gpuMs": 10.8134,
+          "frameTime": 0.3604
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 23.1997,
+          "gpuMs": 23.1997,
+          "frameTime": 0.3867
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 11.862,
+          "gpuMs": 11.862,
+          "frameTime": 0.3954
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 22.2167,
+          "gpuMs": 22.2167,
+          "frameTime": 0.3703
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 11.862,
+          "gpuMs": 11.862,
+          "frameTime": 0.3954
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 23.0031,
+          "gpuMs": 23.0031,
+          "frameTime": 0.3834
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 10.8134,
+          "gpuMs": 10.8134,
+          "frameTime": 0.3604
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 22.9376,
+          "gpuMs": 22.9376,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 11.6654,
+          "gpuMs": 11.6654,
+          "frameTime": 0.3888
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 22.8721,
+          "gpuMs": 22.8721,
+          "frameTime": 0.3812
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 11.01,
+          "gpuMs": 11.01,
+          "frameTime": 0.367
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 22.2822,
+          "gpuMs": 22.2822,
+          "frameTime": 0.3714
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 11.9931,
+          "gpuMs": 11.9931,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 21.0371,
+          "gpuMs": 21.0371,
+          "frameTime": 0.3506
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 11.1411,
+          "gpuMs": 11.1411,
+          "frameTime": 0.3714
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 23.9206,
+          "gpuMs": 23.9206,
+          "frameTime": 0.3987
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 11.3377,
+          "gpuMs": 11.3377,
+          "frameTime": 0.3779
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 23.2653,
+          "gpuMs": 23.2653,
+          "frameTime": 0.3878
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 12.8451,
+          "gpuMs": 12.8451,
+          "frameTime": 0.4282
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 23.6585,
+          "gpuMs": 23.6585,
+          "frameTime": 0.3943
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 11.9931,
+          "gpuMs": 11.9931,
+          "frameTime": 0.3998
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 24.5105,
+          "gpuMs": 24.5105,
+          "frameTime": 0.4085
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 10.0925,
+          "gpuMs": 10.0925,
+          "frameTime": 0.3364
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 24.2483,
+          "gpuMs": 24.2483,
+          "frameTime": 0.4041
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 11.7309,
+          "gpuMs": 11.7309,
+          "frameTime": 0.391
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 23.6585,
+          "gpuMs": 23.6585,
+          "frameTime": 0.3943
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 12.2552,
+          "gpuMs": 12.2552,
+          "frameTime": 0.4085
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 23.4619,
+          "gpuMs": 23.4619,
+          "frameTime": 0.391
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 12.0586,
+          "gpuMs": 12.0586,
+          "frameTime": 0.402
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 23.3964,
+          "gpuMs": 23.3964,
+          "frameTime": 0.3899
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 11.4688,
+          "gpuMs": 11.4688,
+          "frameTime": 0.3823
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 22.0856,
+          "gpuMs": 22.0856,
+          "frameTime": 0.3681
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 12.1242,
+          "gpuMs": 12.1242,
+          "frameTime": 0.4041
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 23.2653,
+          "gpuMs": 23.2653,
+          "frameTime": 0.3878
+        }
+      ]
+    },
+    {
+      "id": "noise_voronoi",
+      "label": "Voronoi F1",
+      "category": "noise",
+      "stats": {
+        "points": 40,
+        "medianFt": 3.3429,
+        "meanFt": 3.3461,
+        "p95Ft": 3.4097,
+        "p99Ft": 3.4422,
+        "sdFt": 0.0442,
+        "cvPercent": 1.32,
+        "avgFps": 298.9,
+        "thermalDrift": 1.012,
+        "frameCount": 60,
+        "filteredCount": 58,
+        "outlierCount": 2,
+        "msPerPass": 3.37183,
+        "overheadMsPerBatch": -1.8022,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 3.0103,
+        "marginalMsAtRef": 13.0833,
+        "marginalPoints": 157
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 94.8961,
+          "gpuMs": 94.8961,
+          "frameTime": 3.1632
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 190.5132,
+          "gpuMs": 190.5132,
+          "frameTime": 3.1752
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 96.7967,
+          "gpuMs": 96.7967,
+          "frameTime": 3.2266
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 191.8239,
+          "gpuMs": 191.8239,
+          "frameTime": 3.1971
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 98.1074,
+          "gpuMs": 98.1074,
+          "frameTime": 3.2702
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 195.8871,
+          "gpuMs": 195.8871,
+          "frameTime": 3.2648
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 96.1413,
+          "gpuMs": 96.1413,
+          "frameTime": 3.2047
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 198.0498,
+          "gpuMs": 198.0498,
+          "frameTime": 3.3008
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 99.156,
+          "gpuMs": 99.156,
+          "frameTime": 3.3052
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 204.3412,
+          "gpuMs": 204.3412,
+          "frameTime": 3.4057
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 97.6486,
+          "gpuMs": 97.6486,
+          "frameTime": 3.255
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 197.1323,
+          "gpuMs": 197.1323,
+          "frameTime": 3.2855
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 97.1899,
+          "gpuMs": 97.1899,
+          "frameTime": 3.2397
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 197.3289,
+          "gpuMs": 197.3289,
+          "frameTime": 3.2888
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 96.4035,
+          "gpuMs": 96.4035,
+          "frameTime": 3.2134
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 199.3605,
+          "gpuMs": 199.3605,
+          "frameTime": 3.3227
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 96.9277,
+          "gpuMs": 96.9277,
+          "frameTime": 3.2309
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 198.6396,
+          "gpuMs": 198.6396,
+          "frameTime": 3.3107
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 96.4035,
+          "gpuMs": 96.4035,
+          "frameTime": 3.2134
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 199.5571,
+          "gpuMs": 199.5571,
+          "frameTime": 3.326
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 95.6826,
+          "gpuMs": 95.6826,
+          "frameTime": 3.1894
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 197.5255,
+          "gpuMs": 197.5255,
+          "frameTime": 3.2921
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 98.1729,
+          "gpuMs": 98.1729,
+          "frameTime": 3.2724
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 197.1978,
+          "gpuMs": 197.1978,
+          "frameTime": 3.2866
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 97.9763,
+          "gpuMs": 97.9763,
+          "frameTime": 3.2659
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 200.8023,
+          "gpuMs": 200.8023,
+          "frameTime": 3.3467
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 98.1074,
+          "gpuMs": 98.1074,
+          "frameTime": 3.2702
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 199.6227,
+          "gpuMs": 199.6227,
+          "frameTime": 3.327
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 99.156,
+          "gpuMs": 99.156,
+          "frameTime": 3.3052
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 195.8216,
+          "gpuMs": 195.8216,
+          "frameTime": 3.2637
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 97.9108,
+          "gpuMs": 97.9108,
+          "frameTime": 3.2637
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 197.2634,
+          "gpuMs": 197.2634,
+          "frameTime": 3.2877
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 97.321,
+          "gpuMs": 97.321,
+          "frameTime": 3.244
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 199.8193,
+          "gpuMs": 199.8193,
+          "frameTime": 3.3303
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 99.287,
+          "gpuMs": 99.287,
+          "frameTime": 3.3096
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 202.7684,
+          "gpuMs": 202.7684,
+          "frameTime": 3.3795
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 98.5006,
+          "gpuMs": 98.5006,
+          "frameTime": 3.2834
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 197.7221,
+          "gpuMs": 197.7221,
+          "frameTime": 3.2954
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 97.9108,
+          "gpuMs": 97.9108,
+          "frameTime": 3.2637
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 205.9141,
+          "gpuMs": 205.9141,
+          "frameTime": 3.4319
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 102.4983,
+          "gpuMs": 102.4983,
+          "frameTime": 3.4166
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 199.9503,
+          "gpuMs": 199.9503,
+          "frameTime": 3.3325
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 99.3526,
+          "gpuMs": 99.3526,
+          "frameTime": 3.3118
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 197.591,
+          "gpuMs": 197.591,
+          "frameTime": 3.2932
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 98.6317,
+          "gpuMs": 98.6317,
+          "frameTime": 3.2877
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 201.4577,
+          "gpuMs": 201.4577,
+          "frameTime": 3.3576
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 99.8769,
+          "gpuMs": 99.8769,
+          "frameTime": 3.3292
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 202.2441,
+          "gpuMs": 202.2441,
+          "frameTime": 3.3707
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 100.7944,
+          "gpuMs": 100.7944,
+          "frameTime": 3.3598
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 198.9018,
+          "gpuMs": 198.9018,
+          "frameTime": 3.315
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 101.5808,
+          "gpuMs": 101.5808,
+          "frameTime": 3.386
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 200.4746,
+          "gpuMs": 200.4746,
+          "frameTime": 3.3412
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 98.7628,
+          "gpuMs": 98.7628,
+          "frameTime": 3.2921
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 202.6373,
+          "gpuMs": 202.6373,
+          "frameTime": 3.3773
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 98.2385,
+          "gpuMs": 98.2385,
+          "frameTime": 3.2746
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 201.1955,
+          "gpuMs": 201.1955,
+          "frameTime": 3.3533
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 100.0735,
+          "gpuMs": 100.0735,
+          "frameTime": 3.3358
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 204.5379,
+          "gpuMs": 204.5379,
+          "frameTime": 3.409
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 99.5492,
+          "gpuMs": 99.5492,
+          "frameTime": 3.3183
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 202.5718,
+          "gpuMs": 202.5718,
+          "frameTime": 3.3762
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 101.0565,
+          "gpuMs": 101.0565,
+          "frameTime": 3.3686
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 202.3096,
+          "gpuMs": 202.3096,
+          "frameTime": 3.3718
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 98.6317,
+          "gpuMs": 98.6317,
+          "frameTime": 3.2877
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 203.817,
+          "gpuMs": 203.817,
+          "frameTime": 3.3969
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 102.7604,
+          "gpuMs": 102.7604,
+          "frameTime": 3.4253
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 200.278,
+          "gpuMs": 200.278,
+          "frameTime": 3.338
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 98.9594,
+          "gpuMs": 98.9594,
+          "frameTime": 3.2986
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 199.0328,
+          "gpuMs": 199.0328,
+          "frameTime": 3.3172
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 100.6633,
+          "gpuMs": 100.6633,
+          "frameTime": 3.3554
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 200.5402,
+          "gpuMs": 200.5402,
+          "frameTime": 3.3423
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 98.3695,
+          "gpuMs": 98.3695,
+          "frameTime": 3.279
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 203.6204,
+          "gpuMs": 203.6204,
+          "frameTime": 3.3937
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 99.5492,
+          "gpuMs": 99.5492,
+          "frameTime": 3.3183
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 203.8825,
+          "gpuMs": 203.8825,
+          "frameTime": 3.398
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 99.6803,
+          "gpuMs": 99.6803,
+          "frameTime": 3.3227
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 195.756,
+          "gpuMs": 195.756,
+          "frameTime": 3.2626
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 100.4012,
+          "gpuMs": 100.4012,
+          "frameTime": 3.3467
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 207.4214,
+          "gpuMs": 207.4214,
+          "frameTime": 3.457
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 100.0735,
+          "gpuMs": 100.0735,
+          "frameTime": 3.3358
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 203.7514,
+          "gpuMs": 203.7514,
+          "frameTime": 3.3959
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 101.5153,
+          "gpuMs": 101.5153,
+          "frameTime": 3.3838
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 202.965,
+          "gpuMs": 202.965,
+          "frameTime": 3.3827
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 103.0881,
+          "gpuMs": 103.0881,
+          "frameTime": 3.4363
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 203.0961,
+          "gpuMs": 203.0961,
+          "frameTime": 3.3849
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 101.7119,
+          "gpuMs": 101.7119,
+          "frameTime": 3.3904
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 200.6712,
+          "gpuMs": 200.6712,
+          "frameTime": 3.3445
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 100.6633,
+          "gpuMs": 100.6633,
+          "frameTime": 3.3554
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 199.1639,
+          "gpuMs": 199.1639,
+          "frameTime": 3.3194
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 99.6147,
+          "gpuMs": 99.6147,
+          "frameTime": 3.3205
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 198.443,
+          "gpuMs": 198.443,
+          "frameTime": 3.3074
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 100.5978,
+          "gpuMs": 100.5978,
+          "frameTime": 3.3533
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 200.4746,
+          "gpuMs": 200.4746,
+          "frameTime": 3.3412
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 103.3503,
+          "gpuMs": 103.3503,
+          "frameTime": 3.445
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 202.8995,
+          "gpuMs": 202.8995,
+          "frameTime": 3.3817
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 100.6633,
+          "gpuMs": 100.6633,
+          "frameTime": 3.3554
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 202.6373,
+          "gpuMs": 202.6373,
+          "frameTime": 3.3773
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 99.6147,
+          "gpuMs": 99.6147,
+          "frameTime": 3.3205
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 201.4577,
+          "gpuMs": 201.4577,
+          "frameTime": 3.3576
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 99.3526,
+          "gpuMs": 99.3526,
+          "frameTime": 3.3118
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 200.6057,
+          "gpuMs": 200.6057,
+          "frameTime": 3.3434
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 103.0226,
+          "gpuMs": 103.0226,
+          "frameTime": 3.4341
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 199.0984,
+          "gpuMs": 199.0984,
+          "frameTime": 3.3183
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 99.3526,
+          "gpuMs": 99.3526,
+          "frameTime": 3.3118
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 200.0814,
+          "gpuMs": 200.0814,
+          "frameTime": 3.3347
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 98.9594,
+          "gpuMs": 98.9594,
+          "frameTime": 3.2986
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 205.3898,
+          "gpuMs": 205.3898,
+          "frameTime": 3.4232
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 100.5978,
+          "gpuMs": 100.5978,
+          "frameTime": 3.3533
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 204.4068,
+          "gpuMs": 204.4068,
+          "frameTime": 3.4068
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 101.4497,
+          "gpuMs": 101.4497,
+          "frameTime": 3.3817
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 198.7707,
+          "gpuMs": 198.7707,
+          "frameTime": 3.3128
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 99.287,
+          "gpuMs": 99.287,
+          "frameTime": 3.3096
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 202.3752,
+          "gpuMs": 202.3752,
+          "frameTime": 3.3729
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 102.0396,
+          "gpuMs": 102.0396,
+          "frameTime": 3.4013
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 202.7684,
+          "gpuMs": 202.7684,
+          "frameTime": 3.3795
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 102.1706,
+          "gpuMs": 102.1706,
+          "frameTime": 3.4057
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 199.2294,
+          "gpuMs": 199.2294,
+          "frameTime": 3.3205
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 101.3187,
+          "gpuMs": 101.3187,
+          "frameTime": 3.3773
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 201.1955,
+          "gpuMs": 201.1955,
+          "frameTime": 3.3533
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 100.7288,
+          "gpuMs": 100.7288,
+          "frameTime": 3.3576
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 201.9164,
+          "gpuMs": 201.9164,
+          "frameTime": 3.3653
+        }
+      ]
+    },
+    {
+      "id": "noise_voronoiVec2",
+      "label": "Voronoi F1/F2",
+      "category": "noise",
+      "stats": {
+        "points": 42,
+        "medianFt": 3.516,
+        "meanFt": 3.5207,
+        "p95Ft": 3.6158,
+        "p99Ft": 3.6681,
+        "sdFt": 0.0462,
+        "cvPercent": 1.31,
+        "avgFps": 284,
+        "thermalDrift": 1.01,
+        "frameCount": 60,
+        "filteredCount": 57,
+        "outlierCount": 3,
+        "msPerPass": 3.52911,
+        "overheadMsPerBatch": -0.7537,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 3.1676,
+        "marginalMsAtRef": 13.7669,
+        "marginalPoints": 165
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 103.4813,
+          "gpuMs": 103.4813,
+          "frameTime": 3.4494
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 208.47,
+          "gpuMs": 208.47,
+          "frameTime": 3.4745
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 103.9401,
+          "gpuMs": 103.9401,
+          "frameTime": 3.4647
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 211.0259,
+          "gpuMs": 211.0259,
+          "frameTime": 3.5171
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 101.4497,
+          "gpuMs": 101.4497,
+          "frameTime": 3.3817
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 212.7954,
+          "gpuMs": 212.7954,
+          "frameTime": 3.5466
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 102.3672,
+          "gpuMs": 102.3672,
+          "frameTime": 3.4122
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 215.1547,
+          "gpuMs": 215.1547,
+          "frameTime": 3.5859
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 107.0858,
+          "gpuMs": 107.0858,
+          "frameTime": 3.5695
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 209.5841,
+          "gpuMs": 209.5841,
+          "frameTime": 3.4931
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 98.1729,
+          "gpuMs": 98.1729,
+          "frameTime": 3.2724
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 209.7152,
+          "gpuMs": 209.7152,
+          "frameTime": 3.4953
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 103.3503,
+          "gpuMs": 103.3503,
+          "frameTime": 3.445
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 207.2248,
+          "gpuMs": 207.2248,
+          "frameTime": 3.4537
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 103.9401,
+          "gpuMs": 103.9401,
+          "frameTime": 3.4647
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 210.5016,
+          "gpuMs": 210.5016,
+          "frameTime": 3.5084
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 105.7751,
+          "gpuMs": 105.7751,
+          "frameTime": 3.5258
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 210.7638,
+          "gpuMs": 210.7638,
+          "frameTime": 3.5127
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 108.1344,
+          "gpuMs": 108.1344,
+          "frameTime": 3.6045
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 212.7954,
+          "gpuMs": 212.7954,
+          "frameTime": 3.5466
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 106.2339,
+          "gpuMs": 106.2339,
+          "frameTime": 3.5411
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 207.0938,
+          "gpuMs": 207.0938,
+          "frameTime": 3.4516
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 107.8723,
+          "gpuMs": 107.8723,
+          "frameTime": 3.5957
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 211.2881,
+          "gpuMs": 211.2881,
+          "frameTime": 3.5215
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 107.4135,
+          "gpuMs": 107.4135,
+          "frameTime": 3.5805
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 208.9943,
+          "gpuMs": 208.9943,
+          "frameTime": 3.4832
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 104.8576,
+          "gpuMs": 104.8576,
+          "frameTime": 3.4953
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 213.3197,
+          "gpuMs": 213.3197,
+          "frameTime": 3.5553
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 107.2169,
+          "gpuMs": 107.2169,
+          "frameTime": 3.5739
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 209.7152,
+          "gpuMs": 209.7152,
+          "frameTime": 3.4953
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 104.0712,
+          "gpuMs": 104.0712,
+          "frameTime": 3.469
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 208.7322,
+          "gpuMs": 208.7322,
+          "frameTime": 3.4789
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 103.4158,
+          "gpuMs": 103.4158,
+          "frameTime": 3.4472
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 210.9604,
+          "gpuMs": 210.9604,
+          "frameTime": 3.516
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 105.3164,
+          "gpuMs": 105.3164,
+          "frameTime": 3.5105
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 208.6666,
+          "gpuMs": 208.6666,
+          "frameTime": 3.4778
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 104.5955,
+          "gpuMs": 104.5955,
+          "frameTime": 3.4865
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 209.0598,
+          "gpuMs": 209.0598,
+          "frameTime": 3.4843
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 112.2632,
+          "gpuMs": 112.2632,
+          "frameTime": 3.7421
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 206.2418,
+          "gpuMs": 206.2418,
+          "frameTime": 3.4374
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 102.9571,
+          "gpuMs": 102.9571,
+          "frameTime": 3.4319
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 209.4531,
+          "gpuMs": 209.4531,
+          "frameTime": 3.4909
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 103.9401,
+          "gpuMs": 103.9401,
+          "frameTime": 3.4647
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 209.5186,
+          "gpuMs": 209.5186,
+          "frameTime": 3.492
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 104.7921,
+          "gpuMs": 104.7921,
+          "frameTime": 3.4931
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 207.3559,
+          "gpuMs": 207.3559,
+          "frameTime": 3.4559
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 105.3819,
+          "gpuMs": 105.3819,
+          "frameTime": 3.5127
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 209.1254,
+          "gpuMs": 209.1254,
+          "frameTime": 3.4854
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 105.1853,
+          "gpuMs": 105.1853,
+          "frameTime": 3.5062
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 210.174,
+          "gpuMs": 210.174,
+          "frameTime": 3.5029
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 108.3965,
+          "gpuMs": 108.3965,
+          "frameTime": 3.6132
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 211.7468,
+          "gpuMs": 211.7468,
+          "frameTime": 3.5291
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 105.7096,
+          "gpuMs": 105.7096,
+          "frameTime": 3.5237
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 213.1231,
+          "gpuMs": 213.1231,
+          "frameTime": 3.5521
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 105.0542,
+          "gpuMs": 105.0542,
+          "frameTime": 3.5018
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 209.3875,
+          "gpuMs": 209.3875,
+          "frameTime": 3.4898
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 100.8599,
+          "gpuMs": 100.8599,
+          "frameTime": 3.362
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 215.8756,
+          "gpuMs": 215.8756,
+          "frameTime": 3.5979
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 108.7898,
+          "gpuMs": 108.7898,
+          "frameTime": 3.6263
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 211.4847,
+          "gpuMs": 211.4847,
+          "frameTime": 3.5247
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 105.9062,
+          "gpuMs": 105.9062,
+          "frameTime": 3.5302
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 210.6327,
+          "gpuMs": 210.6327,
+          "frameTime": 3.5105
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 102.3017,
+          "gpuMs": 102.3017,
+          "frameTime": 3.4101
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 211.6813,
+          "gpuMs": 211.6813,
+          "frameTime": 3.528
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 107.5446,
+          "gpuMs": 107.5446,
+          "frameTime": 3.5848
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 216.2688,
+          "gpuMs": 216.2688,
+          "frameTime": 3.6045
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 104.2022,
+          "gpuMs": 104.2022,
+          "frameTime": 3.4734
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 219.4145,
+          "gpuMs": 219.4145,
+          "frameTime": 3.6569
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 106.496,
+          "gpuMs": 106.496,
+          "frameTime": 3.5499
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 212.5332,
+          "gpuMs": 212.5332,
+          "frameTime": 3.5422
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 105.7096,
+          "gpuMs": 105.7096,
+          "frameTime": 3.5237
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 207.8147,
+          "gpuMs": 207.8147,
+          "frameTime": 3.4636
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 105.8406,
+          "gpuMs": 105.8406,
+          "frameTime": 3.528
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 209.7807,
+          "gpuMs": 209.7807,
+          "frameTime": 3.4963
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 103.8746,
+          "gpuMs": 103.8746,
+          "frameTime": 3.4625
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 214.1061,
+          "gpuMs": 214.1061,
+          "frameTime": 3.5684
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 104.8576,
+          "gpuMs": 104.8576,
+          "frameTime": 3.4953
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 209.4531,
+          "gpuMs": 209.4531,
+          "frameTime": 3.4909
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 104.5955,
+          "gpuMs": 104.5955,
+          "frameTime": 3.4865
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 214.3683,
+          "gpuMs": 214.3683,
+          "frameTime": 3.5728
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 103.2847,
+          "gpuMs": 103.2847,
+          "frameTime": 3.4428
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 209.9118,
+          "gpuMs": 209.9118,
+          "frameTime": 3.4985
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 106.6926,
+          "gpuMs": 106.6926,
+          "frameTime": 3.5564
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 210.174,
+          "gpuMs": 210.174,
+          "frameTime": 3.5029
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 108.0689,
+          "gpuMs": 108.0689,
+          "frameTime": 3.6023
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 217.3829,
+          "gpuMs": 217.3829,
+          "frameTime": 3.623
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 106.1028,
+          "gpuMs": 106.1028,
+          "frameTime": 3.5368
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 215.2858,
+          "gpuMs": 215.2858,
+          "frameTime": 3.5881
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 104.5955,
+          "gpuMs": 104.5955,
+          "frameTime": 3.4865
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 212.14,
+          "gpuMs": 212.14,
+          "frameTime": 3.5357
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 107.6101,
+          "gpuMs": 107.6101,
+          "frameTime": 3.587
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 211.5502,
+          "gpuMs": 211.5502,
+          "frameTime": 3.5258
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 104.9887,
+          "gpuMs": 104.9887,
+          "frameTime": 3.4996
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 221.0529,
+          "gpuMs": 221.0529,
+          "frameTime": 3.6842
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 107.6756,
+          "gpuMs": 107.6756,
+          "frameTime": 3.5892
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 201.13,
+          "gpuMs": 201.13,
+          "frameTime": 3.3522
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 99.3526,
+          "gpuMs": 99.3526,
+          "frameTime": 3.3118
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 212.2056,
+          "gpuMs": 212.2056,
+          "frameTime": 3.5368
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 104.9887,
+          "gpuMs": 104.9887,
+          "frameTime": 3.4996
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 211.9434,
+          "gpuMs": 211.9434,
+          "frameTime": 3.5324
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 103.0226,
+          "gpuMs": 103.0226,
+          "frameTime": 3.4341
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 211.0259,
+          "gpuMs": 211.0259,
+          "frameTime": 3.5171
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 100.9254,
+          "gpuMs": 100.9254,
+          "frameTime": 3.3642
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 212.009,
+          "gpuMs": 212.009,
+          "frameTime": 3.5335
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 108.5276,
+          "gpuMs": 108.5276,
+          "frameTime": 3.6176
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 209.8463,
+          "gpuMs": 209.8463,
+          "frameTime": 3.4974
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 109.7073,
+          "gpuMs": 109.7073,
+          "frameTime": 3.6569
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 215.1547,
+          "gpuMs": 215.1547,
+          "frameTime": 3.5859
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 104.0056,
+          "gpuMs": 104.0056,
+          "frameTime": 3.4669
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 214.3027,
+          "gpuMs": 214.3027,
+          "frameTime": 3.5717
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 105.9717,
+          "gpuMs": 105.9717,
+          "frameTime": 3.5324
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 216.4654,
+          "gpuMs": 216.4654,
+          "frameTime": 3.6078
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 107.2824,
+          "gpuMs": 107.2824,
+          "frameTime": 3.5761
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 216.9242,
+          "gpuMs": 216.9242,
+          "frameTime": 3.6154
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 108.7898,
+          "gpuMs": 108.7898,
+          "frameTime": 3.6263
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 204.3412,
+          "gpuMs": 204.3412,
+          "frameTime": 3.4057
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 107.2169,
+          "gpuMs": 107.2169,
+          "frameTime": 3.5739
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 210.6982,
+          "gpuMs": 210.6982,
+          "frameTime": 3.5116
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 104.3333,
+          "gpuMs": 104.3333,
+          "frameTime": 3.4778
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 213.3197,
+          "gpuMs": 213.3197,
+          "frameTime": 3.5553
+        }
+      ]
+    },
+    {
+      "id": "noise_voronoiVec3",
+      "label": "Voronoi F1/F2/F3",
+      "category": "noise",
+      "stats": {
+        "points": 43,
+        "medianFt": 3.5843,
+        "meanFt": 3.5874,
+        "p95Ft": 3.6751,
+        "p99Ft": 3.6941,
+        "sdFt": 0.0517,
+        "cvPercent": 1.44,
+        "avgFps": 278.8,
+        "thermalDrift": 1.004,
+        "frameCount": 60,
+        "filteredCount": 60,
+        "outlierCount": 0,
+        "msPerPass": 3.60994,
+        "overheadMsPerBatch": -1.5401,
+        "passesLo": 30,
+        "passesHi": 60,
+        "baselineMs": 0.3615,
+        "marginalMs": 3.2484,
+        "marginalMsAtRef": 14.1182,
+        "marginalPoints": 169
+      },
+      "frames": [
+        {
+          "t": 0,
+          "passes": 30,
+          "totalMs": 106.7581,
+          "gpuMs": 106.7581,
+          "frameTime": 3.5586
+        },
+        {
+          "t": 0,
+          "passes": 60,
+          "totalMs": 216.7931,
+          "gpuMs": 216.7931,
+          "frameTime": 3.6132
+        },
+        {
+          "t": 1,
+          "passes": 30,
+          "totalMs": 108.5276,
+          "gpuMs": 108.5276,
+          "frameTime": 3.6176
+        },
+        {
+          "t": 1,
+          "passes": 60,
+          "totalMs": 221.3806,
+          "gpuMs": 221.3806,
+          "frameTime": 3.6897
+        },
+        {
+          "t": 2,
+          "passes": 30,
+          "totalMs": 109.183,
+          "gpuMs": 109.183,
+          "frameTime": 3.6394
+        },
+        {
+          "t": 2,
+          "passes": 60,
+          "totalMs": 215.1547,
+          "gpuMs": 215.1547,
+          "frameTime": 3.5859
+        },
+        {
+          "t": 3,
+          "passes": 30,
+          "totalMs": 107.5446,
+          "gpuMs": 107.5446,
+          "frameTime": 3.5848
+        },
+        {
+          "t": 3,
+          "passes": 60,
+          "totalMs": 216.8586,
+          "gpuMs": 216.8586,
+          "frameTime": 3.6143
+        },
+        {
+          "t": 4,
+          "passes": 30,
+          "totalMs": 112.853,
+          "gpuMs": 112.853,
+          "frameTime": 3.7618
+        },
+        {
+          "t": 4,
+          "passes": 60,
+          "totalMs": 211.0915,
+          "gpuMs": 211.0915,
+          "frameTime": 3.5182
+        },
+        {
+          "t": 5,
+          "passes": 30,
+          "totalMs": 108.5932,
+          "gpuMs": 108.5932,
+          "frameTime": 3.6198
+        },
+        {
+          "t": 5,
+          "passes": 60,
+          "totalMs": 216.3343,
+          "gpuMs": 216.3343,
+          "frameTime": 3.6056
+        },
+        {
+          "t": 6,
+          "passes": 30,
+          "totalMs": 108.7242,
+          "gpuMs": 108.7242,
+          "frameTime": 3.6241
+        },
+        {
+          "t": 6,
+          "passes": 60,
+          "totalMs": 210.1084,
+          "gpuMs": 210.1084,
+          "frameTime": 3.5018
+        },
+        {
+          "t": 7,
+          "passes": 30,
+          "totalMs": 106.7581,
+          "gpuMs": 106.7581,
+          "frameTime": 3.5586
+        },
+        {
+          "t": 7,
+          "passes": 60,
+          "totalMs": 216.5965,
+          "gpuMs": 216.5965,
+          "frameTime": 3.6099
+        },
+        {
+          "t": 8,
+          "passes": 30,
+          "totalMs": 107.8067,
+          "gpuMs": 107.8067,
+          "frameTime": 3.5936
+        },
+        {
+          "t": 8,
+          "passes": 60,
+          "totalMs": 212.5332,
+          "gpuMs": 212.5332,
+          "frameTime": 3.5422
+        },
+        {
+          "t": 9,
+          "passes": 30,
+          "totalMs": 105.3819,
+          "gpuMs": 105.3819,
+          "frameTime": 3.5127
+        },
+        {
+          "t": 9,
+          "passes": 60,
+          "totalMs": 212.5988,
+          "gpuMs": 212.5988,
+          "frameTime": 3.5433
+        },
+        {
+          "t": 10,
+          "passes": 30,
+          "totalMs": 105.9717,
+          "gpuMs": 105.9717,
+          "frameTime": 3.5324
+        },
+        {
+          "t": 10,
+          "passes": 60,
+          "totalMs": 213.1231,
+          "gpuMs": 213.1231,
+          "frameTime": 3.5521
+        },
+        {
+          "t": 11,
+          "passes": 30,
+          "totalMs": 106.6926,
+          "gpuMs": 106.6926,
+          "frameTime": 3.5564
+        },
+        {
+          "t": 11,
+          "passes": 60,
+          "totalMs": 214.1716,
+          "gpuMs": 214.1716,
+          "frameTime": 3.5695
+        },
+        {
+          "t": 12,
+          "passes": 30,
+          "totalMs": 109.183,
+          "gpuMs": 109.183,
+          "frameTime": 3.6394
+        },
+        {
+          "t": 12,
+          "passes": 60,
+          "totalMs": 216.9242,
+          "gpuMs": 216.9242,
+          "frameTime": 3.6154
+        },
+        {
+          "t": 13,
+          "passes": 30,
+          "totalMs": 106.496,
+          "gpuMs": 106.496,
+          "frameTime": 3.5499
+        },
+        {
+          "t": 13,
+          "passes": 60,
+          "totalMs": 220.4631,
+          "gpuMs": 220.4631,
+          "frameTime": 3.6744
+        },
+        {
+          "t": 14,
+          "passes": 30,
+          "totalMs": 107.2824,
+          "gpuMs": 107.2824,
+          "frameTime": 3.5761
+        },
+        {
+          "t": 14,
+          "passes": 60,
+          "totalMs": 212.7299,
+          "gpuMs": 212.7299,
+          "frameTime": 3.5455
+        },
+        {
+          "t": 15,
+          "passes": 30,
+          "totalMs": 104.7265,
+          "gpuMs": 104.7265,
+          "frameTime": 3.4909
+        },
+        {
+          "t": 15,
+          "passes": 60,
+          "totalMs": 216.4654,
+          "gpuMs": 216.4654,
+          "frameTime": 3.6078
+        },
+        {
+          "t": 16,
+          "passes": 30,
+          "totalMs": 106.7581,
+          "gpuMs": 106.7581,
+          "frameTime": 3.5586
+        },
+        {
+          "t": 16,
+          "passes": 60,
+          "totalMs": 214.0406,
+          "gpuMs": 214.0406,
+          "frameTime": 3.5673
+        },
+        {
+          "t": 17,
+          "passes": 30,
+          "totalMs": 103.7435,
+          "gpuMs": 103.7435,
+          "frameTime": 3.4581
+        },
+        {
+          "t": 17,
+          "passes": 60,
+          "totalMs": 214.4338,
+          "gpuMs": 214.4338,
+          "frameTime": 3.5739
+        },
+        {
+          "t": 18,
+          "passes": 30,
+          "totalMs": 102.7604,
+          "gpuMs": 102.7604,
+          "frameTime": 3.4253
+        },
+        {
+          "t": 18,
+          "passes": 60,
+          "totalMs": 210.305,
+          "gpuMs": 210.305,
+          "frameTime": 3.5051
+        },
+        {
+          "t": 19,
+          "passes": 30,
+          "totalMs": 109.7073,
+          "gpuMs": 109.7073,
+          "frameTime": 3.6569
+        },
+        {
+          "t": 19,
+          "passes": 60,
+          "totalMs": 214.8925,
+          "gpuMs": 214.8925,
+          "frameTime": 3.5815
+        },
+        {
+          "t": 20,
+          "passes": 30,
+          "totalMs": 107.4135,
+          "gpuMs": 107.4135,
+          "frameTime": 3.5805
+        },
+        {
+          "t": 20,
+          "passes": 60,
+          "totalMs": 218.4315,
+          "gpuMs": 218.4315,
+          "frameTime": 3.6405
+        },
+        {
+          "t": 21,
+          "passes": 30,
+          "totalMs": 109.4451,
+          "gpuMs": 109.4451,
+          "frameTime": 3.6482
+        },
+        {
+          "t": 21,
+          "passes": 60,
+          "totalMs": 213.844,
+          "gpuMs": 213.844,
+          "frameTime": 3.5641
+        },
+        {
+          "t": 22,
+          "passes": 30,
+          "totalMs": 107.5446,
+          "gpuMs": 107.5446,
+          "frameTime": 3.5848
+        },
+        {
+          "t": 22,
+          "passes": 60,
+          "totalMs": 216.7931,
+          "gpuMs": 216.7931,
+          "frameTime": 3.6132
+        },
+        {
+          "t": 23,
+          "passes": 30,
+          "totalMs": 105.4474,
+          "gpuMs": 105.4474,
+          "frameTime": 3.5149
+        },
+        {
+          "t": 23,
+          "passes": 60,
+          "totalMs": 219.9388,
+          "gpuMs": 219.9388,
+          "frameTime": 3.6656
+        },
+        {
+          "t": 24,
+          "passes": 30,
+          "totalMs": 108.331,
+          "gpuMs": 108.331,
+          "frameTime": 3.611
+        },
+        {
+          "t": 24,
+          "passes": 60,
+          "totalMs": 210.5672,
+          "gpuMs": 210.5672,
+          "frameTime": 3.5095
+        },
+        {
+          "t": 25,
+          "passes": 30,
+          "totalMs": 103.4158,
+          "gpuMs": 103.4158,
+          "frameTime": 3.4472
+        },
+        {
+          "t": 25,
+          "passes": 60,
+          "totalMs": 216.3999,
+          "gpuMs": 216.3999,
+          "frameTime": 3.6067
+        },
+        {
+          "t": 26,
+          "passes": 30,
+          "totalMs": 106.3649,
+          "gpuMs": 106.3649,
+          "frameTime": 3.5455
+        },
+        {
+          "t": 26,
+          "passes": 60,
+          "totalMs": 211.0259,
+          "gpuMs": 211.0259,
+          "frameTime": 3.5171
+        },
+        {
+          "t": 27,
+          "passes": 30,
+          "totalMs": 107.6101,
+          "gpuMs": 107.6101,
+          "frameTime": 3.587
+        },
+        {
+          "t": 27,
+          "passes": 60,
+          "totalMs": 211.3536,
+          "gpuMs": 211.3536,
+          "frameTime": 3.5226
+        },
+        {
+          "t": 28,
+          "passes": 30,
+          "totalMs": 105.3164,
+          "gpuMs": 105.3164,
+          "frameTime": 3.5105
+        },
+        {
+          "t": 28,
+          "passes": 60,
+          "totalMs": 216.8586,
+          "gpuMs": 216.8586,
+          "frameTime": 3.6143
+        },
+        {
+          "t": 29,
+          "passes": 30,
+          "totalMs": 104.0712,
+          "gpuMs": 104.0712,
+          "frameTime": 3.469
+        },
+        {
+          "t": 29,
+          "passes": 60,
+          "totalMs": 211.3536,
+          "gpuMs": 211.3536,
+          "frameTime": 3.5226
+        },
+        {
+          "t": 30,
+          "passes": 30,
+          "totalMs": 107.0203,
+          "gpuMs": 107.0203,
+          "frameTime": 3.5673
+        },
+        {
+          "t": 30,
+          "passes": 60,
+          "totalMs": 212.2711,
+          "gpuMs": 212.2711,
+          "frameTime": 3.5379
+        },
+        {
+          "t": 31,
+          "passes": 30,
+          "totalMs": 104.3333,
+          "gpuMs": 104.3333,
+          "frameTime": 3.4778
+        },
+        {
+          "t": 31,
+          "passes": 60,
+          "totalMs": 218.2349,
+          "gpuMs": 218.2349,
+          "frameTime": 3.6372
+        },
+        {
+          "t": 32,
+          "passes": 30,
+          "totalMs": 106.1683,
+          "gpuMs": 106.1683,
+          "frameTime": 3.5389
+        },
+        {
+          "t": 32,
+          "passes": 60,
+          "totalMs": 212.14,
+          "gpuMs": 212.14,
+          "frameTime": 3.5357
+        },
+        {
+          "t": 33,
+          "passes": 30,
+          "totalMs": 103.2192,
+          "gpuMs": 103.2192,
+          "frameTime": 3.4406
+        },
+        {
+          "t": 33,
+          "passes": 60,
+          "totalMs": 212.5988,
+          "gpuMs": 212.5988,
+          "frameTime": 3.5433
+        },
+        {
+          "t": 34,
+          "passes": 30,
+          "totalMs": 108.0689,
+          "gpuMs": 108.0689,
+          "frameTime": 3.6023
+        },
+        {
+          "t": 34,
+          "passes": 60,
+          "totalMs": 212.2056,
+          "gpuMs": 212.2056,
+          "frameTime": 3.5368
+        },
+        {
+          "t": 35,
+          "passes": 30,
+          "totalMs": 105.1853,
+          "gpuMs": 105.1853,
+          "frameTime": 3.5062
+        },
+        {
+          "t": 35,
+          "passes": 60,
+          "totalMs": 218.1693,
+          "gpuMs": 218.1693,
+          "frameTime": 3.6362
+        },
+        {
+          "t": 36,
+          "passes": 30,
+          "totalMs": 104.0056,
+          "gpuMs": 104.0056,
+          "frameTime": 3.4669
+        },
+        {
+          "t": 36,
+          "passes": 60,
+          "totalMs": 214.9581,
+          "gpuMs": 214.9581,
+          "frameTime": 3.5826
+        },
+        {
+          "t": 37,
+          "passes": 30,
+          "totalMs": 103.678,
+          "gpuMs": 103.678,
+          "frameTime": 3.4559
+        },
+        {
+          "t": 37,
+          "passes": 60,
+          "totalMs": 210.174,
+          "gpuMs": 210.174,
+          "frameTime": 3.5029
+        },
+        {
+          "t": 38,
+          "passes": 30,
+          "totalMs": 108.0033,
+          "gpuMs": 108.0033,
+          "frameTime": 3.6001
+        },
+        {
+          "t": 38,
+          "passes": 60,
+          "totalMs": 215.1547,
+          "gpuMs": 215.1547,
+          "frameTime": 3.5859
+        },
+        {
+          "t": 39,
+          "passes": 30,
+          "totalMs": 106.6271,
+          "gpuMs": 106.6271,
+          "frameTime": 3.5542
+        },
+        {
+          "t": 39,
+          "passes": 60,
+          "totalMs": 216.1377,
+          "gpuMs": 216.1377,
+          "frameTime": 3.6023
+        },
+        {
+          "t": 40,
+          "passes": 30,
+          "totalMs": 101.2531,
+          "gpuMs": 101.2531,
+          "frameTime": 3.3751
+        },
+        {
+          "t": 40,
+          "passes": 60,
+          "totalMs": 212.7299,
+          "gpuMs": 212.7299,
+          "frameTime": 3.5455
+        },
+        {
+          "t": 41,
+          "passes": 30,
+          "totalMs": 104.4644,
+          "gpuMs": 104.4644,
+          "frameTime": 3.4821
+        },
+        {
+          "t": 41,
+          "passes": 60,
+          "totalMs": 218.1693,
+          "gpuMs": 218.1693,
+          "frameTime": 3.6362
+        },
+        {
+          "t": 42,
+          "passes": 30,
+          "totalMs": 109.8383,
+          "gpuMs": 109.8383,
+          "frameTime": 3.6613
+        },
+        {
+          "t": 42,
+          "passes": 60,
+          "totalMs": 213.1231,
+          "gpuMs": 213.1231,
+          "frameTime": 3.5521
+        },
+        {
+          "t": 43,
+          "passes": 30,
+          "totalMs": 108.5932,
+          "gpuMs": 108.5932,
+          "frameTime": 3.6198
+        },
+        {
+          "t": 43,
+          "passes": 60,
+          "totalMs": 214.3027,
+          "gpuMs": 214.3027,
+          "frameTime": 3.5717
+        },
+        {
+          "t": 44,
+          "passes": 30,
+          "totalMs": 105.5785,
+          "gpuMs": 105.5785,
+          "frameTime": 3.5193
+        },
+        {
+          "t": 44,
+          "passes": 60,
+          "totalMs": 217.5795,
+          "gpuMs": 217.5795,
+          "frameTime": 3.6263
+        },
+        {
+          "t": 45,
+          "passes": 30,
+          "totalMs": 106.9548,
+          "gpuMs": 106.9548,
+          "frameTime": 3.5652
+        },
+        {
+          "t": 45,
+          "passes": 60,
+          "totalMs": 213.4508,
+          "gpuMs": 213.4508,
+          "frameTime": 3.5575
+        },
+        {
+          "t": 46,
+          "passes": 30,
+          "totalMs": 108.3965,
+          "gpuMs": 108.3965,
+          "frameTime": 3.6132
+        },
+        {
+          "t": 46,
+          "passes": 60,
+          "totalMs": 221.5117,
+          "gpuMs": 221.5117,
+          "frameTime": 3.6919
+        },
+        {
+          "t": 47,
+          "passes": 30,
+          "totalMs": 109.3796,
+          "gpuMs": 109.3796,
+          "frameTime": 3.646
+        },
+        {
+          "t": 47,
+          "passes": 60,
+          "totalMs": 217.3829,
+          "gpuMs": 217.3829,
+          "frameTime": 3.623
+        },
+        {
+          "t": 48,
+          "passes": 30,
+          "totalMs": 107.8723,
+          "gpuMs": 107.8723,
+          "frameTime": 3.5957
+        },
+        {
+          "t": 48,
+          "passes": 60,
+          "totalMs": 216.0722,
+          "gpuMs": 216.0722,
+          "frameTime": 3.6012
+        },
+        {
+          "t": 49,
+          "passes": 30,
+          "totalMs": 106.6926,
+          "gpuMs": 106.6926,
+          "frameTime": 3.5564
+        },
+        {
+          "t": 49,
+          "passes": 60,
+          "totalMs": 212.009,
+          "gpuMs": 212.009,
+          "frameTime": 3.5335
+        },
+        {
+          "t": 50,
+          "passes": 30,
+          "totalMs": 109.7073,
+          "gpuMs": 109.7073,
+          "frameTime": 3.6569
+        },
+        {
+          "t": 50,
+          "passes": 60,
+          "totalMs": 221.8394,
+          "gpuMs": 221.8394,
+          "frameTime": 3.6973
+        },
+        {
+          "t": 51,
+          "passes": 30,
+          "totalMs": 105.5785,
+          "gpuMs": 105.5785,
+          "frameTime": 3.5193
+        },
+        {
+          "t": 51,
+          "passes": 60,
+          "totalMs": 214.3027,
+          "gpuMs": 214.3027,
+          "frameTime": 3.5717
+        },
+        {
+          "t": 52,
+          "passes": 30,
+          "totalMs": 105.0542,
+          "gpuMs": 105.0542,
+          "frameTime": 3.5018
+        },
+        {
+          "t": 52,
+          "passes": 60,
+          "totalMs": 219.0213,
+          "gpuMs": 219.0213,
+          "frameTime": 3.6504
+        },
+        {
+          "t": 53,
+          "passes": 30,
+          "totalMs": 108.331,
+          "gpuMs": 108.331,
+          "frameTime": 3.611
+        },
+        {
+          "t": 53,
+          "passes": 60,
+          "totalMs": 218.0383,
+          "gpuMs": 218.0383,
+          "frameTime": 3.634
+        },
+        {
+          "t": 54,
+          "passes": 30,
+          "totalMs": 108.4621,
+          "gpuMs": 108.4621,
+          "frameTime": 3.6154
+        },
+        {
+          "t": 54,
+          "passes": 60,
+          "totalMs": 218.8247,
+          "gpuMs": 218.8247,
+          "frameTime": 3.6471
+        },
+        {
+          "t": 55,
+          "passes": 30,
+          "totalMs": 107.479,
+          "gpuMs": 107.479,
+          "frameTime": 3.5826
+        },
+        {
+          "t": 55,
+          "passes": 60,
+          "totalMs": 211.4847,
+          "gpuMs": 211.4847,
+          "frameTime": 3.5247
+        },
+        {
+          "t": 56,
+          "passes": 30,
+          "totalMs": 106.5615,
+          "gpuMs": 106.5615,
+          "frameTime": 3.5521
+        },
+        {
+          "t": 56,
+          "passes": 60,
+          "totalMs": 214.1716,
+          "gpuMs": 214.1716,
+          "frameTime": 3.5695
+        },
+        {
+          "t": 57,
+          "passes": 30,
+          "totalMs": 105.9062,
+          "gpuMs": 105.9062,
+          "frameTime": 3.5302
+        },
+        {
+          "t": 57,
+          "passes": 60,
+          "totalMs": 216.3999,
+          "gpuMs": 216.3999,
+          "frameTime": 3.6067
+        },
+        {
+          "t": 58,
+          "passes": 30,
+          "totalMs": 106.1028,
+          "gpuMs": 106.1028,
+          "frameTime": 3.5368
+        },
+        {
+          "t": 58,
+          "passes": 60,
+          "totalMs": 220.3976,
+          "gpuMs": 220.3976,
+          "frameTime": 3.6733
+        },
+        {
+          "t": 59,
+          "passes": 30,
+          "totalMs": 108.9208,
+          "gpuMs": 108.9208,
+          "frameTime": 3.6307
+        },
+        {
+          "t": 59,
+          "passes": 60,
+          "totalMs": 218.2349,
+          "gpuMs": 218.2349,
+          "frameTime": 3.6372
+        }
+      ]
+    }
+  ]
+}

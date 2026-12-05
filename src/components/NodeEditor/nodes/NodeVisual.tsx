@@ -56,10 +56,14 @@ const NO_EXPOSED: string[] = [];
  * implementation (React Flow handles, store wiring); this component mirrors
  * its markup per NODE_DESIGN_REQUIREMENTS — change them together.
  *
- * Inert by default (cards wrap it in pointer-events:none). With
- * `interactive`, the designer's widgets accept input and the glyph/art/socket
- * elements opt back into pointer events so the designer's drag gestures can
- * reach them (the designer binds those by delegation on its stage).
+ * Inert by default (cards wrap it in pointer-events:none). That wrapper stops
+ * the pointer, never the keyboard, so every widget is made inert itself too:
+ * the colour swatch is a span, every number switch `inert` (no edit box, no
+ * step, no Tab stop) and the Slider's range out of the Tab order — or each
+ * palette tile and intro card would put them in the Tab order. With `interactive`, the designer's widgets
+ * accept input and the glyph/art/socket elements opt back into pointer events
+ * so the designer's drag gestures can reach them (the designer binds those by
+ * delegation on its stage).
  */
 
 /** One input socket's preview state (Node Designer's "Preview states"). */
@@ -358,6 +362,7 @@ export function NodeVisual({
                   value={num(inp.id)}
                   onNumber={(v) => change(inp.id, v)}
                   hideValue={inp.hideValue === true}
+                  inert={!interactive}
                 />
               );
             })}
@@ -522,11 +527,13 @@ export function NodeVisual({
                         min={num('min')} max={Number(values?.max ?? dv.max ?? 1)} step={0.01}
                         value={num('value')}
                         onChange={interactive ? (e) => change('value', Number(e.target.value)) : noop}
-                        readOnly={!interactive} />
+                        readOnly={!interactive}
+                        tabIndex={interactive ? undefined : -1} />
                     )}
                     {row.settingKey && row.settingType === 'number' && !isConnected && !(def.type === 'slider' && row.settingKey === 'value') && (
                       <DragNumberInput
                         compact
+                        inert={!interactive}
                         step={rowHoldsInt(def, row) ? 1 : undefined}
                         value={num(row.settingKey)}
                         onChange={(v) => change(row.settingKey!, rowHoldsInt(def, row) ? intLiteral(v) : v)}
@@ -538,13 +545,14 @@ export function NodeVisual({
                     {(row.settingType === 'vec3' || row.settingType === 'vec2') && row.vecBaseKey && (
                       <span className="shader-node__vec-group">
                         {(row.settingType === 'vec3' ? ['x', 'y', 'z'] : ['x', 'y']).map((a) => (
-                          <DragNumberInput key={a} compact value={num(`${row.vecBaseKey}_${a}`)} onChange={(v) => change(`${row.vecBaseKey}_${a}`, v)} />
+                          <DragNumberInput key={a} compact inert={!interactive} value={num(`${row.vecBaseKey}_${a}`)} onChange={(v) => change(`${row.vecBaseKey}_${a}`, v)} />
                         ))}
                       </span>
                     )}
                     {showInlineValue && (
                       <DragNumberInput
                         compact
+                        inert={!interactive}
                         step={row.input!.dataType === 'int' ? 1 : undefined}
                         value={num(row.input!.id)}
                         onChange={(v) => change(row.input!.id, row.input!.dataType === 'int' ? intLiteral(v) : v)}
@@ -575,6 +583,7 @@ export function NodeVisual({
                   value={num(inp.id)}
                   onNumber={(v) => change(inp.id, v)}
                   hideValue={inp.hideValue === true}
+                  inert={!interactive}
                 />
                 <StaticHandle side="left" dataType={inp.dataType} port={inp.id} label={inp.label} style={{ top: calcTop(off) }} />
               </div>

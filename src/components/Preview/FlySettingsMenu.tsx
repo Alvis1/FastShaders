@@ -1,7 +1,5 @@
-import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { NumberField } from '@/components/inputs/NumberField';
-import { formatFieldNumber, parseFieldNumber } from '@/utils/numberField';
+import { DragNumberInput } from '@/components/NodeEditor/inputs/DragNumberInput';
 import {
   FLY_FOV_MAX,
   FLY_FOV_MIN,
@@ -21,10 +19,11 @@ const LOG_MAX = Math.log10(FLY_SPEED_MAX);
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * One setting: a slider and the app's number field (a dot whatever the locale).
- * The field keeps a draft while typed, commits every parse, and drops the draft
- * on Enter / blur so it shows the stored (clamped) value again — BoundInput's
- * rule. A preview preference, never graph state: no history.
+ * One setting: a slider and the ROLLING SWITCH every number field is
+ * (DragNumberInput, its small chrome size; owner, 2026-12-04). A drag, a side
+ * press or a typed number (a dot whatever the locale, written once on Enter or
+ * blur) — every one held to the setting's range, as `flySettings` clamps it
+ * again. A preview preference, never graph state: no history.
  */
 function FlyRow({
   label,
@@ -46,7 +45,6 @@ function FlyRow({
   slider: { min: number; max: number; step: number; to: (v: number) => number; from: (s: number) => number };
   onChange: (v: number) => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
   return (
     <label className="fly-menu__row">
       <span className="fly-menu__label">{label}</span>
@@ -60,21 +58,15 @@ function FlyRow({
         onChange={(e) => onChange(slider.from(parseFloat(e.target.value)))}
         aria-label={label}
       />
-      <NumberField
+      <DragNumberInput
+        small
+        history="none"
         className="fly-menu__field"
         value={value}
         step={step}
         min={min}
         max={max}
-        text={draft ?? formatFieldNumber(value)}
-        onText={(text) => {
-          setDraft(text);
-          const n = parseFieldNumber(text);
-          if (n !== null) onChange(n);
-        }}
-        onEnter={() => setDraft(null)}
-        onEscape={(e) => e.currentTarget.blur()}
-        onBlur={() => setDraft(null)}
+        onChange={onChange}
         aria-label={label}
       />
       <span className="fly-menu__unit">{unit}</span>

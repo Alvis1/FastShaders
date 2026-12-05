@@ -33,7 +33,7 @@ import {
 import {
   makeLogger, buildPicker, getSelectedIds, wireSettings, readSetting,
   createStartGate, showDonePopup, installErrorOverlay,
-  detectHeadset, diagnoseXR,
+  detectHeadset, diagnoseXR, readHeadsetChoice,
 } from '../lib/bench-ui.js';
 
 installErrorOverlay();
@@ -437,22 +437,24 @@ refs.btnStart  .addEventListener('click', () => { gateApi?.show(); });
 // Headset detection runs sync (UA sniff only); the gate is created here so
 // the user sees something even if A-Frame init is slow. The gate stays
 // hidden until A-Frame is ready (its button is disabled until then).
+// The user's named headset (the shared picker below, remembered per browser)
+// wins over the UA guess, which names no Galaxy XR or Steam Frame.
 const detected = detectHeadset() || 'Desktop browser';
-headsetName = detected;
-refs.hudHeadset.textContent = detected;
+headsetName = readHeadsetChoice() ?? detected;
+refs.hudHeadset.textContent = headsetName;
 
 gateApi = createStartGate({
   title: 'Sphere InOut — immersive WebXR bench',
   subtitle: 'Inverted sphere approaches the camera and recedes (10 s ping-pong). Records rAF frame deltas inside an XR session — the only way to capture true stereoscopic per-eye cost on a standalone HMD.',
   buttonLabel: '▶ Start (Enter VR)',
   extraHtml: `
-    <div>Detected headset: <strong id="gate-detected">${detected}</strong></div>
-    <label>Override (if detection is wrong): <input type="text" id="gate-headset-override" placeholder="e.g. Meta Quest 3" autocomplete="off"></label>
+    <div>Detected from the browser: <strong id="gate-detected">${detected}</strong> — pick the real headset below if that is wrong.</div>
     <div id="gate-xr-status" style="margin-top:8px; font-size:11px; color:#9aa">Checking WebXR…</div>
   `,
+  headsetPicker: true,
   beforeStart: () => {
-    const override = document.getElementById('gate-headset-override')?.value?.trim();
-    if (override) headsetName = override;
+    headsetName = readHeadsetChoice() ?? detected;
+    refs.hudHeadset.textContent = headsetName;
   },
   onStart: runBenchmark,
 });

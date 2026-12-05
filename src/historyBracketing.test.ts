@@ -36,10 +36,17 @@ describe('burst-input widgets bracket their history', () => {
   // told `history="bracket"`. That contract is pinned — for this site and every
   // other picker in the app — by colorPickerHistory.test.ts.
 
-  it('menuShared: NumberRow commits inside a bracket', () => {
+  it('menuShared: NumberRow is the rolling switch, which brackets its own scrub', () => {
+    // Since 2026-12-04 NumberRow renders DragNumberInput (owner: "Add the roller in all location where there is a
+    // number"). Its burst is a DRAG, and the switch opens ONE bracket for it (pinned by dragNumberBracket.test.ts); a
+    // typed number is written once, on Enter or blur, so the keystroke burst this row used to bracket is gone.
     const s = readFileSync(path.join(SRC, 'components/NodeEditor/menus/menuShared.tsx'), 'utf8');
-    expect(s).toMatch(/Number\.isFinite\(n\)\)\s*\{\s*bracket\(\);\s*onCommit\(n\);/);
-    expect(s).toMatch(/onBlur=\{\(\)\s*=>\s*\{[^}]*closeBracket\(\)/);
+    const row = s.slice(s.indexOf('export function NumberRow'), s.indexOf('interface RadialRowsProps'));
+    expect(row).toContain('<DragNumberInput');
+    expect(row).not.toContain('<NumberField');
+    expect(row).toContain('onChange={onCommit}');
+    // A node setting is graph state: the switch keeps its bracket here.
+    expect(row).not.toContain('history="none"');
   });
 
   it('ShaderSettingsMenu: the Alpha Clip threshold slider', () => {

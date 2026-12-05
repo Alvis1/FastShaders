@@ -9,6 +9,7 @@ import type { AskExportPreflight } from '@/engine/exportShader';
 import type { GlbExportUi } from '@/engine/exportShader';
 import { exportLiftedByDesktop } from '@/utils/desktopAppNoteRules';
 import { DesktopAppNote } from './DesktopAppNote';
+import { useInertOutside } from './useInertOutside';
 import { useGlbExportUi } from './GlbExportModal';
 import './CsvImportModal.css';
 
@@ -55,6 +56,7 @@ export function ExportPreflightModal({ request, onResolve }: Props) {
   const language = useAppStore((s) => s.language);
   const panelRef = useRef<HTMLDivElement>(null);
   const open = request !== null;
+  const inertOutside = useInertOutside();
 
   useEffect(() => {
     if (!open) return;
@@ -74,7 +76,7 @@ export function ExportPreflightModal({ request, onResolve }: Props) {
   const withoutModel = request.withoutModel;
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={() => onResolve('cancel')}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={() => onResolve('cancel')}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel"

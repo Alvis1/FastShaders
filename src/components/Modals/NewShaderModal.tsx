@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore } from '@/store/useAppStore';
 import { t } from '@/i18n';
+import { backupsOffered } from '@/backup/shaderBackups';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 
 interface Props {
@@ -32,9 +34,11 @@ interface Props {
  * to know before pressing anything — that NEW replaces what is on the canvas.
  * Clearing IS undoable (one history entry restores nodes, edges and board
  * ink), but undo lives in memory only and the localStorage auto-save is
- * overwritten the moment the graph changes, so a reload after NEW is
- * unrecoverable; that is what Export Current is for, and it is what its
- * tooltip says. NEW also removes the imported preview MODEL, and that part is
+ * overwritten the moment the graph changes. A shader that was changed is
+ * backed up first (src/backup/shaderBackups.ts) and comes back from Recent
+ * after a reload; in a study session and the embed nothing is backed up, so
+ * there a reload after NEW is unrecoverable. Export Current is the copy that
+ * leaves the browser, and its tooltip says so. NEW also removes the imported preview MODEL, and that part is
  * NOT undoable (the mesh is session-only, never in history) — so the middle
  * line ITSELF says so when a model is loaded, rather than hiding an
  * irreversible loss in a tooltip.
@@ -49,6 +53,7 @@ export function NewShaderModal({ open, onCancel, onExport, onStartNew }: Props) 
   const language = useAppStore((s) => s.language);
   const hasModel = useAppStore((s) => s.previewMesh !== null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
   const [phase, setPhase] = useState<'ask' | 'exporting' | 'exported'>('ask');
   const busy = phase === 'exporting';
 
@@ -103,7 +108,7 @@ export function NewShaderModal({ open, onCancel, onExport, onStartNew }: Props) 
   };
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={() => { if (!busy) onCancel(); }}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={() => { if (!busy) onCancel(); }}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel"
@@ -129,9 +134,16 @@ export function NewShaderModal({ open, onCancel, onExport, onStartNew }: Props) 
           <button
             className="csv-import-modal__button csv-import-modal__button--yes csv-import-modal__choice"
             title={t(
-              hasModel
-                ? 'Undo (Ctrl+Z / ⌘Z) brings the shader back while this tab stays open, but the browser auto-save is overwritten right away — and the imported 3D model does not come back at all.'
-                : 'Undo (Ctrl+Z / ⌘Z) brings the shader back while this tab stays open, but the browser auto-save is overwritten right away, so a reload after this cannot recover it.',
+              // Where backups are kept (src/backup/shaderBackups.ts) a changed
+              // shader comes back from Recent; a study session and the embed
+              // keep none, so there the old sentence is still the truth.
+              backupsOffered()
+                ? hasModel
+                  ? 'Undo (Ctrl+Z / ⌘Z) brings the shader back while this tab is open, but not the imported 3D model. A shader you changed can be brought back later from Recent, usually with its model.'
+                  : 'Undo (Ctrl+Z / ⌘Z) brings the shader back while this tab is open. A shader you changed can also be brought back later from Recent.'
+                : hasModel
+                  ? 'Undo (Ctrl+Z / ⌘Z) brings the shader back while this tab stays open, but the browser auto-save is overwritten right away — and the imported 3D model does not come back at all.'
+                  : 'Undo (Ctrl+Z / ⌘Z) brings the shader back while this tab stays open, but the browser auto-save is overwritten right away, so a reload after this cannot recover it.',
               language,
             )}
             disabled={busy}

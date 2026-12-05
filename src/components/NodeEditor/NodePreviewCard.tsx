@@ -357,7 +357,7 @@ export function MathCardContent(props: ContentProps & { xWired?: boolean; dynami
           shorter than the node by the row's height. */}
       <div className="math-preview-node__port-row">
         <div className="math-preview-node__left">
-          {!xWired && <DragNumberInput compact value={0} onChange={() => {}} />}
+          {!xWired && <DragNumberInput compact inert value={0} onChange={() => {}} />}
         </div>
       </div>
     </CardShell>
@@ -444,11 +444,13 @@ export function ClockCardContent(props: ContentProps & { handRef?: RefObject<SVG
       </div>
       {/* The canvas node's speed row — always present there, so the tile shows
           it too or the two stop being the same node. Same stacked `×` over a
-          centred box; inert via the card's pointer-events: none. */}
+          centred box; `inert`, as the card's pointer-events: none stops the
+          pointer but not the keyboard. */}
       <div className="clock-node__speed-row">
         <span className="clock-node__speed-x">×</span>
         <DragNumberInput
           compact
+          inert
           value={Number(props.def.defaultValues?.speed ?? 1)}
           onChange={() => {}}
         />
@@ -476,10 +478,12 @@ function SoundCardContent(props: ContentProps) {
             className="shader-node__param-row"
             style={{ top: MIC_PARAM_TOPS[i] ?? 0, height: MIC_CHIP_H, left: MIC_PAD_X, right: MIC_PAD_X }}
           >
-            {/* Inert by the card's pointer-events: none — kept a real widget so
-                the tile matches the live node pixel for pixel. */}
+            {/* A real widget, so the tile matches the live node pixel for
+                pixel, made `inert`: the card's pointer-events: none stops the
+                pointer but not the keyboard. */}
             <DragNumberInput
               compact
+              inert
               value={Number(def.defaultValues?.[inp.id] ?? 0)}
               onChange={() => {}}
             />
@@ -575,7 +579,7 @@ export function OutputCardContent({
     if (portId in OUTPUT_FLOAT_VALUE_PORTS) {
       return (
         <span className="output-node__val node-preview-card__inert">
-          <DragNumberInput compact value={OUTPUT_FLOAT_VALUE_PORTS[portId]} onChange={() => {}} />
+          <DragNumberInput compact inert value={OUTPUT_FLOAT_VALUE_PORTS[portId]} onChange={() => {}} />
         </span>
       );
     }
@@ -664,7 +668,7 @@ function SinkCardContent({
     if (setting && portId in defaults) {
       return (
         <span className="output-node__val node-preview-card__inert">
-          <DragNumberInput compact value={Number(defaults[portId])} decimals={setting.decimals} onChange={() => {}} />
+          <DragNumberInput compact inert value={Number(defaults[portId])} decimals={setting.decimals} onChange={() => {}} />
         </span>
       );
     }

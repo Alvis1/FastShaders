@@ -453,6 +453,7 @@
      viewport — the same rule the colour popover follows. */
   max-height: 50vh;
   overflow-y: auto;
+  /* Sized to its rows: Firefox gets its scrollbar's room reserved (reset.css). */
   padding: 4px;
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
@@ -546,22 +547,10 @@
   margin: 0;
 }
 
+/* The small rolling switch (FlyRow), which brings its own outline, plate and
+   font: the cell only fills its track. */
 .fly-menu__field {
   width: 100%;
-  font-size: 11px;
-  font-family: var(--font-mono);
-  padding: 1px 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  text-align: center;
-  outline: none;
-}
-
-.fly-menu__field:hover,
-.fly-menu__field:focus {
-  border-color: var(--border-focus);
 }
 
 .fly-menu__unit {
@@ -890,6 +879,7 @@
      bleeding into whatever scrolls behind the pane. */
   max-height: calc(100% - 65px);
   overflow-y: auto;
+  /* Sized to its rows: Firefox gets its scrollbar's room reserved (reset.css). */
   overscroll-behavior: contain;
   /* Opaque, like the bottom bar's pills (see there): no backdrop blur. */
   background: var(--bg-panel);
@@ -1021,17 +1011,19 @@
    The 4th track is what keeps the revert button IN the row: this is a grid,
    not a flex line, so an unplaced 4th child wraps to an implicit second row at
    column 1 (measured: 165px left of Max, 19px below it, and every row 18px
-   taller). A child's own `flex` properties are inert here. */
+   taller). A child's own `flex` properties are inert here. The bound tracks
+   are one SMALL number switch wide (DragNumberInput.css: two 6px sides and a
+   slot that holds "0.0" at 10px), 40px since the bounds became switches. */
 .shader-preview__uniform-controls {
   display: grid;
-  grid-template-columns: 32px 1fr 32px auto;
+  grid-template-columns: 40px 1fr 40px auto;
   align-items: center;
   gap: 2px;
 }
 
 /* Colour-uniform picker: fills the controls row where a float shows
-   bound + slider + bound. The controls row is a 32px/1fr/32px/auto grid, so a
-   single child must span the first three tracks or it sits in the first 32px.
+   bound + slider + bound. The controls row is a 40px/1fr/40px/auto grid, so a
+   single child must span the first three tracks or it sits in the first 40px.
    Kept short so rows stay the same height.
 
    This is `PaletteColorPicker`'s trigger `<button>`; its popover is a PORTAL,
@@ -1052,22 +1044,11 @@
   cursor: pointer;
 }
 
+/* A bound is the small rolling switch (ShaderPreview's BoundInput — the
+   intro's uniform slide draws the same), which brings its own outline, plate
+   and font: the cell only fills its track. */
 .shader-preview__uniform-bound {
   width: 100%;
-  font-size: 10px;
-  font-family: var(--font-mono);
-  padding: 1px 3px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 0;
-  background: var(--bg-input);
-  color: var(--text-primary);
-  text-align: center;
-  outline: none;
-}
-
-.shader-preview__uniform-bound:hover,
-.shader-preview__uniform-bound:focus {
-  border-color: var(--border-focus);
 }
 
 .shader-preview__uniform-slider {

@@ -148,13 +148,17 @@
      thing directly beneath it.
      Neither is redefined in the dark block: graph nodes render identically in
      both themes. */
-  --shadow-node: 2px 2px 0 rgba(0, 0, 0, 0.45);
-  --shadow-node-selected: 8px 8px 0 rgba(0, 0, 0, 0.45);
+  /* The node shadows' INK, on its own because one node shadow is not a box
+     shadow: the rolling switch a number box is drawn as casts a CURVED one
+     (DragNumberInput.css), in this same ink. */
+  --shadow-node-ink: rgba(0, 0, 0, 0.45);
+  --shadow-node: 2px 2px 0 var(--shadow-node-ink);
+  --shadow-node-selected: 8px 8px 0 var(--shadow-node-ink);
   /* A CONTROL on a node lifting under the pointer (the Sound node's arm light):
      HALF a lifted node's shadow (owner, 2026-09-10: "make the shadow fall closer
      2x"). The light sits on a card that is already raised off the canvas, so the
      full 8px read as it floating far above that card. */
-  --shadow-node-control-hover: 4px 4px 0 rgba(0, 0, 0, 0.45);
+  --shadow-node-control-hover: 4px 4px 0 var(--shadow-node-ink);
 
   /* How much a LIFTED canvas node grows — the "coming forward" cue that
      replaced the 3px translate (see NodeBase.css for why the movement went).

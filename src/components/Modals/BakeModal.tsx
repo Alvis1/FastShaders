@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { useAppStore } from '@/store/useAppStore';
 import { t } from '@/i18n';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import { previewBakeContext } from '@/components/Preview/previewBake';
 import {
   MAX_BAKE_SOCKETS,
@@ -79,6 +80,7 @@ export function BakeModal({ selectedIds, onClose }: Props) {
   const language = useAppStore((s) => s.language);
   const bakeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
 
   // Planned ONCE, on open: the dialog is modal, and the run re-checks the
   // graph against what it baked before it commits.
@@ -141,6 +143,7 @@ export function BakeModal({ selectedIds, onClose }: Props) {
 
   return createPortal(
     <div
+      ref={inertOutside}
       className="csv-import-modal__backdrop"
       onClick={close}
       onDragOver={(e) => e.preventDefault()}

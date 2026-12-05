@@ -21,6 +21,7 @@ import { isEmbedMode } from '@/embed/embedMode';
 import { t } from '@/i18n';
 import { lazyOr } from '@/utils/lazyOr';
 import { useModalKeys } from '@/components/Modals/useModalKeys';
+import { useInertOutside } from '@/components/Modals/useInertOutside';
 import { generatorBuild, generatorOffered } from '@/utils/generatorFlag';
 // The shared dialog chrome, for the fallback below (the dialog imports it too).
 import '@/components/Modals/CsvImportModal.css';
@@ -44,12 +45,13 @@ interface DialogProps {
  *  before the canvas's window shortcuts (Delete would act behind it). */
 function GeneratorUnavailable({ onClose }: DialogProps) {
   const language = useAppStore((s) => s.language);
+  const inertOutside = useInertOutside();
   useModalKeys(true, (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
     if (e.key !== 'Tab') e.stopPropagation();
   }, true);
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={onClose}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={onClose}>
       <div className="csv-import-modal__panel" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="csv-import-modal__message">
           {t('The generator could not be loaded. Reload the page and try again.', language)}

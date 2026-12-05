@@ -42,8 +42,11 @@
   Work folder + cycle (exhibition playlist):
     • The kiosk-sized "Work folder…" button under the header scans a picked
       folder (File System Access API where present, else a webkitdirectory
-      input) for shader exports (.js/.mjs/.tsl and .zip bundles) and lists
-      them in a dropdown; Cycle shows each in turn — Shuffle randomizes the
+      input) for shader exports (.js/.mjs/.tsl and .zip bundles), models and
+      Gaussian splats, and lists them in a dropdown; ◀ ▶ beside the on-screen
+      title step through them (and stay in presentation mode). A folder that
+      holds a .glb asks ONCE whether a shader inside one may run. Cycle shows
+      each in turn — Shuffle randomizes the
       order, the seconds field sets each shader's stay (both persisted).
       Folder access cannot survive a reload (re-granting needs a fresh user
       gesture), so the folder must be re-picked after one; the last SHOWN
@@ -273,6 +276,22 @@
   #title-bar.show { display: flex; }
   #title-col { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: min(58vw, 720px); }
   :root.is-present #title-col { max-width: min(88vw, 1100px); }
+  /* The heading's row: the name between the work folder's ◀ ▶, which show
+     only while the folder lists two or more entries and — unlike the panel —
+     stay in presentation mode (owner, 2026-12-01: "keep the arrows when in
+     fullscreen"). They wear the title's colour and shadow, so they read as
+     part of the heading rather than as chrome. */
+  #title-row { display: flex; align-items: center; justify-content: center; gap: 6px; }
+  .title-arrow {
+    pointer-events: auto; flex: none; display: none; align-items: center; justify-content: center;
+    width: clamp(32px, 3.6vw, 52px); height: clamp(32px, 3.6vw, 52px); padding: 0;
+    font: inherit; font-size: clamp(16px, 2.2vw, 30px); line-height: 1; color: inherit;
+    background: none; border: none; border-radius: 0; cursor: pointer; opacity: 0.7;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); transition: opacity .12s, background .12s;
+  }
+  .title-arrow:hover, .title-arrow:focus-visible { opacity: 1; background: rgba(128, 128, 128, 0.22); outline: none; }
+  #title-bar.has-arrows .title-arrow { display: flex; }
+  #title-bar.no-title #title-text { display: none; }
   #title-text {
     pointer-events: auto; cursor: text; text-align: center; overflow-wrap: anywhere;
     font-size: clamp(18px, 3.2vw, 44px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.15;
@@ -487,7 +506,11 @@
 
 <div id="title-bar">
   <div id="title-col">
-    <div id="title-text" role="button" tabindex="0" title="Click to edit the name and its color"></div>
+    <div id="title-row">
+      <button id="title-prev" class="title-arrow" type="button" title="Previous file in the folder" aria-label="Previous file in the folder">&#9664;</button>
+      <div id="title-text" role="button" tabindex="0" title="Click to edit the name and its color"></div>
+      <button id="title-next" class="title-arrow" type="button" title="Next file in the folder" aria-label="Next file in the folder">&#9654;</button>
+    </div>
     <div id="title-editor">
       <input id="title-input" type="text" maxlength="120" spellcheck="false" placeholder="Shader name" aria-label="Title text" />
       <input id="title-color" class="color-input" type="color" title="Title color" aria-label="Title color" />
@@ -519,10 +542,10 @@
     <button class="panel__collapse" id="panel-collapse" title="Collapse">▾</button>
   </div>
   <div class="panel__body">
-    <button class="btn btn--work" id="work-btn" type="button" title="Pick a folder of exported shaders — every .js and .zip inside appears in the list below, ready to show or cycle through">Work folder…</button>
+    <button class="btn btn--work" id="work-btn" type="button" title="Pick a folder — every shader (.js), .zip, model (.glb/.gltf/.obj) and Gaussian splat (.splat/.spz/.ply/.ksplat) inside appears in the list below and behind the arrows beside the title, ready to show or cycle through">Work folder…</button>
     <input type="file" id="work-input" webkitdirectory multiple hidden />
     <div class="section" id="work-section" hidden>
-      <select id="work-select" title="Shaders found in the folder — pick one to show it"></select>
+      <select id="work-select" title="Files found in the folder — pick one to show it"></select>
       <div class="controls-row" style="margin-top:6px;">
         <button class="btn" id="cycle-toggle" title="Show each shader from the folder in turn">Cycle</button>
         <label class="check" title="Cycle in random order"><input type="checkbox" id="cycle-shuffle" /> Shuffle</label>
@@ -630,6 +653,7 @@
   var geoSelect = document.getElementById("geo-select");
   var overlay = document.getElementById("overlay");
   var titleBar = document.getElementById("title-bar");
+  var titleRow = document.getElementById("title-row");
   var titleTextEl = document.getElementById("title-text");
   var titleEditor = document.getElementById("title-editor");
   var titleInput = document.getElementById("title-input");
@@ -986,6 +1010,11 @@
       // viewport and swallows drag events over that whole area) — mirror the
       // drop overlay. Repeated on:true beats also re-arm the safety timeout.
       iframeDrag = !!m.on; refreshOverlay();
+    } else if (m.type === "fs:arrow") {
+      // ← / → pressed with the focus inside the stage. The frame runs shader
+      // code, so this is forgeable: it can only step the folder the visitor
+      // picked, and keyStepWork's throttle bounds how fast.
+      if (m.dir === 1 || m.dir === -1) keyStepWork(m.dir);
     } else if (m.type === "fs:activity") {
       // Throttled pointer heartbeat from the stage, which covers the whole
       // viewport — without it, moving the mouse over the 3D view in
@@ -2546,7 +2575,15 @@
   }
   function renderTitle() {
     var empty = !state.titleText;
-    titleBar.classList.toggle("show", state.titleShow);
+    // The work folder's arrows keep the bar up even with the title switched
+    // off — then they flank nothing, and only the name is hidden.
+    // (workList is declared further down this script: an early render sees
+    // it still undefined.)
+    var arrows = !!workList && workList.length > 1;
+    titleBar.classList.toggle("show", state.titleShow || arrows);
+    titleBar.classList.toggle("has-arrows", arrows);
+    titleBar.classList.toggle("no-title", !state.titleShow);
+    titleRow.style.color = state.titleColor;   // the ◀ ▶ take the title's colour
     titleTextEl.textContent = empty ? "Click to name this shader" : state.titleText;
     titleTextEl.classList.toggle("is-placeholder", empty);
     titleTextEl.style.color = state.titleColor;
@@ -3502,7 +3539,9 @@
   // A pedestal usually shows a COLLECTION. The button scans a user-picked
   // folder for shader exports (.js/.mjs/.tsl and .zip bundles — NOT .txt,
   // which the drop path accepts but a folder scan would misread as notes)
-  // and lists them in a dropdown; Cycle shows each in turn on a timer,
+  // — and every model and Gaussian splat Podest opens (glb, gltf, obj,
+  // splat, spz, ply, ksplat; owner, 2026-12-01) — and lists them in a
+  // dropdown, with ◀ ▶ beside the on-screen title; Cycle shows each in turn on a timer,
   // optionally shuffled. Entries load through the exact same handleFiles
   // path as a drop, so zips, models inside zips, mic disarm and session
   // persistence all behave identically.
@@ -3514,6 +3553,12 @@
   // SHOWN shader still auto-restores via the session record. The scan is
   // bounded (depth ≤ 3, ≤ 512 files) and skips junk (dotfiles, __MACOSX).
   var workList = [];   // [{ name, file: File|null, handle: FileSystemFileHandle|null }]
+  // A FastShaders .glb carries its shader, and a shader found inside a model
+  // runs only after a person says yes (handleFiles' rule). A Cycle tick has
+  // nobody to ask — and a window.confirm there would block the exhibit — so
+  // the folder asks ONCE, at the pick, when it holds any .glb, and the answer
+  // lives exactly as long as the list (a new pick asks again).
+  var workRunsGlbShaders = false;
   var workBtn = document.getElementById("work-btn");
   var workInput = document.getElementById("work-input");
   var workSection = document.getElementById("work-section");
@@ -3546,7 +3591,8 @@
   // file ahead of time and the byte read warms the OS cache, so the tick's
   // own read is a cache hit. Indices die with the list (setWorkList clears).
   var workPrefetch = null;   // { idx, fileP: Promise<File> }
-  function isWorkName(n) { return (isShaderName(n) && extOf(n) !== "txt") || extOf(n) === "zip"; }
+  function isWorkName(n) { return (isShaderName(n) && extOf(n) !== "txt") || extOf(n) === "zip" || isModelName(n); }
+  function workReadsBytes(n) { return extOf(n) === "zip" || isModelName(n); }
 
   function rebuildWorkSelect() {
     workSelect.innerHTML = "";
@@ -3559,6 +3605,7 @@
     workSection.hidden = workList.length === 0;
     cycleToggle.disabled = workList.length < 2;
     if (workList.length < 2) setCycle(false);
+    renderTitle();   // the heading's ◀ ▶ follow the list
   }
 
   function setWorkList(entries) {
@@ -3567,9 +3614,12 @@
     cycle.idx = -1;
     cycle.nextIdx = -1;
     workPrefetch = null;   // old indices are meaningless against a new list
+    // Asked here, while the person who picked the folder is at the panel.
+    workRunsGlbShaders = entries.some(function (w) { return extOf(w.name) === "glb"; }) &&
+      window.confirm("This folder holds .glb files. A .glb exported from FastShaders can carry its shader \u2014 run those shaders on their models? They run inside Podest's sandbox like a .js \u2014 only continue if you trust where these files came from. Cancel shows the models alone.");
     rebuildWorkSelect();
     if (workList.length) loadWorkEntry(0);   // immediate feedback: show the first find
-    else showError("No shaders (.js / .zip) found in that folder.");
+    else showError("Nothing Podest can show (.js, .zip, .glb, .gltf, .obj or a Gaussian splat) found in that folder.");
   }
 
   // fromCycle = an automatic Cycle tick: loads the same way, but never raises
@@ -3587,9 +3637,40 @@
     (pre || (w.file ? Promise.resolve(w.file) : w.handle.getFile())).then(function (f) {
       if (seq !== loadSeq) return;
       if (extOf(f.name) === "zip") { handleZip(f, seq, fromCycle); return; }
+      if (isModelName(f.name)) { loadWorkModel(f, seq, fromCycle); return; }
       f.text().then(function (t) { if (seq === loadSeq) { loadShaderText(t, f.name); if (!fromCycle) noteRestoreLimits(false, true); } })
         .catch(function (e) { showError("Could not read file: " + e.message); });
     }).catch(function (e) { showError("Could not read " + w.name + ": " + (e && e.message ? e.message : e)); });
+  }
+
+  // A model entry: the model goes on, and a .glb's own shader with it when the
+  // folder's one question was answered yes. Without a shader the one on screen
+  // stays (as with a dropped model), but the heading names this entry — it is
+  // what ◀ ▶ and Cycle just moved to.
+  function loadWorkModel(f, seq, fromCycle) {
+    f.arrayBuffer().then(function (buf) {
+      if (seq !== loadSeq) return;
+      var fsr = extOf(f.name) === "glb" ? fsReadGlb(new Uint8Array(buf)) : { state: "none" };
+      clearError();
+      if (!loadModelBuffer(buf, f.name)) return;   // it said why itself
+      var glbShader = workRunsGlbShaders && fsr.state === "ok" && fsr.moduleText !== null;
+      if (glbShader) loadShaderText(fsr.moduleText, f.name, fsr.projectText);
+      else setTitleFromFile(f.name);
+      if (fsr.state === "refused" && !fromCycle) {
+        showError("\u201c" + fsSafeName(f.name) + "\u201d: its stored shader could not be read (" + FS_REASON_TEXT[fsr.reason] + "), so only the model is shown.");
+      } else if (!fromCycle) noteRestoreLimits(true, glbShader);
+    }).catch(function (e) { showError("Could not read " + fsSafeName(f.name) + ": " + (e && e.message ? e.message : e)); });
+  }
+
+  // ◀ ▶ beside the title: the folder in ITS order (Shuffle only picks Cycle's
+  // next stay), wrapping, and a press is a manual pick — the timer restarts so
+  // the chosen entry gets its full stay.
+  function stepWork(dir) {
+    var n = workList.length;
+    if (n < 2) return;
+    var i = cycle.idx < 0 ? (dir > 0 ? 0 : n - 1) : (cycle.idx + dir + n) % n;
+    loadWorkEntry(i);
+    if (cycle.on) setCycle(true);
   }
 
   function pickNext() {
@@ -3605,7 +3686,7 @@
     // Pull the bytes now so the tick's re-read is an OS cache hit; the value
     // itself is discarded and a failure just falls back to the tick's own
     // read (which surfaces the error through the normal path).
-    fileP.then(function (f) { return extOf(f.name) === "zip" ? f.arrayBuffer() : f.text(); }).catch(function () {});
+    fileP.then(function (f) { return workReadsBytes(f.name) ? f.arrayBuffer() : f.text(); }).catch(function () {});
   }
   // Choosing the next entry at ARM time is what makes prefetch possible —
   // a shuffle picked at tick time would leave nothing to read ahead.
@@ -3694,6 +3775,32 @@
     if (cycle.on) setCycle(true);   // restart the timer — a manual pick gets its full stay
   });
   cycleToggle.addEventListener("click", function () { setCycle(!cycle.on); });
+  document.getElementById("title-prev").addEventListener("click", function () { stepWork(-1); });
+  document.getElementById("title-next").addEventListener("click", function () { stepWork(1); });
+  // ← → do what ◀ ▶ do (owner, 2026-12-01), in presentation mode too. Never
+  // while a key belongs to something else: a text, number or colour field,
+  // a select or slider (their own arrows), the animation timeline, an open
+  // menu; never with a modifier, and a held key does not machine-gun loads.
+  // A throttle, since the stage's forwarded copy (fs:arrow) is forgeable.
+  var lastKeyStep = 0;
+  function keyStepWork(dir) {
+    var t = Date.now();
+    if (workList.length < 2 || t - lastKeyStep < 250) return;
+    lastKeyStep = t;
+    stepWork(dir);
+  }
+  window.addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    // Nothing to step through (no folder, or a folder of one): the arrows keep
+    // their own job, such as scrolling the side panel.
+    if (workList.length < 2) return;
+    var el = e.target;
+    if (el && (el.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || el === animTimelineEl)) return;
+    if (animClipsEl.classList.contains("show") || partsMenuEl.classList.contains("show")) return;
+    e.preventDefault();
+    keyStepWork(e.key === "ArrowLeft" ? -1 : 1);
+  });
   cycleShuffle.checked = cycle.shuffle;
   cycleShuffle.addEventListener("change", function () {
     cycle.shuffle = cycleShuffle.checked;
@@ -4036,7 +4143,7 @@
     L.push('  if(!window.AFRAME||AFRAME.components["gltf-anim"])return;');
     L.push('  function __depthOf(root,obj){var d=0;while(obj&&obj!==root){obj=obj.parent;d++;}return obj===root?d:Infinity;}');
     L.push('  function __inPlaceClip(clip,root){var i,k,best=Infinity,depths=[];for(i=0;i<clip.tracks.length;i++){var node=null;try{node=THREE.PropertyBinding.findNode(root,clip.tracks[i].name.split(".")[0]);}catch(e){}var d=node?__depthOf(root,node):Infinity;depths.push(d);if(d<best)best=d;}if(best===Infinity)return null;var out=clip.clone(),changed=false;for(i=0;i<out.tracks.length;i++){if(depths[i]!==best)continue;var t=out.tracks[i];var dot=t.name.lastIndexOf(".");if(dot<0||t.name.slice(dot+1)!=="position")continue;var v=t.values,stride=t.getValueSize();if(!v||!stride||v.length<stride)continue;for(k=stride;k<v.length;k++)v[k]=v[k%stride];changed=true;}return changed?out:null;}');
-    L.push('  AFRAME.registerComponent("gltf-anim",{schema:{playing:{type:"boolean",default:true},inPlace:{type:"boolean",default:false},clip:{type:"int",default:0}},init:function(){this.mixer=null;this.action=null;this.clips=[];this.clip=null;this.clipIndex=0;this.clipInPlace=null;this.duration=0;this.lastPost=-1;this.onMessage=this.onMessage.bind(this);window.addEventListener("message",this.onMessage);this.el.addEventListener("model-loaded",this.onModel.bind(this));},remove:function(){window.removeEventListener("message",this.onMessage);if(this.mixer){try{this.mixer.stopAllAction();}catch(e){}}this.mixer=null;this.action=null;},onModel:function(){if(this.mixer){try{this.mixer.stopAllAction();}catch(e){}}this.mixer=null;this.action=null;this.clips=[];this.clip=null;this.clipInPlace=null;this.duration=0;var root=this.el.getObject3D("mesh");var clips=(root&&root.animations)||[];if(!root||!clips.length){this.report(false);return;}this.clips=clips;this.mixer=new THREE.AnimationMixer(root);this.selectClip(this.data.clip,0);},selectClip:function(i,time){var root=this.el.getObject3D("mesh");if(!this.mixer||!root||!this.clips.length)return;var idx=i|0;if(!(idx>=0)||idx>=this.clips.length)idx=0;this.clipIndex=idx;this.clip=this.clips[idx];this.clipInPlace=__inPlaceClip(this.clip,root);this.duration=this.clip.duration||0;this.bind(time||0);var names=[];for(var n=0;n<this.clips.length;n++)names.push(String(this.clips[n].name||""));this.report(true,names);},bind:function(time){if(!this.mixer||!this.clip)return;var want=this.data.inPlace&&this.clipInPlace?this.clipInPlace:this.clip;if(this.action&&this.action.getClip()===want){this.action.time=time;}else{if(this.action)this.action.stop();this.action=this.mixer.clipAction(want);this.action.setLoop(THREE.LoopRepeat,Infinity);this.action.clampWhenFinished=false;this.action.time=time;this.action.play();}this.action.paused=!this.data.playing;this.mixer.update(0);},update:function(oldData){if(!this.mixer)return;if(oldData&&typeof oldData.clip==="number"&&oldData.clip!==this.data.clip){this.selectClip(this.data.clip,0);return;}if(!this.action)return;if(oldData&&oldData.inPlace!==this.data.inPlace){this.bind(this.action.time);return;}this.action.paused=!this.data.playing;},tick:function(t,dt){if(!this.mixer||!this.action)return;if(this.data.playing&&dt)this.mixer.update(dt/1000);if(this.data.playing&&t-this.lastPost>=33){this.lastPost=t;this.post({type:"fs:anim-time",time:this.action.time});}},post:function(msg){if(window.parent===window)return;try{window.parent.postMessage(msg,"*");}catch(e){}},report:function(has,names){this.post({type:"fs:anim",has:!!has,duration:this.duration,canInPlace:!!this.clipInPlace,name:this.clip?String(this.clip.name||""):"",clip:this.clipIndex||0,clips:names||[]});},onMessage:function(e){if(e.source!==window.parent)return;var msg=e.data;if(!msg)return;if(msg.type==="fs:anim-set"){if(typeof msg.clip==="number"&&isFinite(msg.clip))this.el.setAttribute("gltf-anim","clip",msg.clip|0);if(typeof msg.inPlace==="boolean")this.el.setAttribute("gltf-anim","inPlace",msg.inPlace);if(typeof msg.playing==="boolean")this.el.setAttribute("gltf-anim","playing",msg.playing);if(typeof msg.time==="number"&&isFinite(msg.time))this.seek(msg.time);}else if(msg.type==="fs:anim-seek"){if(typeof msg.time==="number"&&isFinite(msg.time))this.seek(msg.time);}},seek:function(time){if(!this.action||!this.duration)return;if(typeof time!=="number"||!isFinite(time))return;var t=time<0?0:(time>this.duration?this.duration:time);this.action.time=t;this.mixer.update(0);this.post({type:"fs:anim-time",time:t});}});');
+    L.push('  AFRAME.registerComponent("gltf-anim",{schema:{playing:{type:"boolean",default:true},inPlace:{type:"boolean",default:false},clip:{type:"int",default:0}},init:function(){this.mixer=null;this.action=null;this.clips=[];this.clip=null;this.clipIndex=0;this.clipInPlace=null;this.duration=0;this.lastPost=-1;this.onMessage=this.onMessage.bind(this);window.addEventListener("message",this.onMessage);this.el.addEventListener("model-loaded",this.onModel.bind(this));},remove:function(){window.removeEventListener("message",this.onMessage);if(this.mixer){try{this.mixer.stopAllAction();}catch(e){}}this.mixer=null;this.action=null;},onModel:function(){if(!this.data)return;if(this.mixer){try{this.mixer.stopAllAction();}catch(e){}}this.mixer=null;this.action=null;this.clips=[];this.clip=null;this.clipInPlace=null;this.duration=0;var root=this.el.getObject3D("mesh");var clips=(root&&root.animations)||[];if(!root||!clips.length){this.report(false);return;}this.clips=clips;this.mixer=new THREE.AnimationMixer(root);this.selectClip(this.data.clip,0);},selectClip:function(i,time){var root=this.el.getObject3D("mesh");if(!this.mixer||!root||!this.clips.length)return;var idx=i|0;if(!(idx>=0)||idx>=this.clips.length)idx=0;this.clipIndex=idx;this.clip=this.clips[idx];this.clipInPlace=__inPlaceClip(this.clip,root);this.duration=this.clip.duration||0;this.bind(time||0);var names=[];for(var n=0;n<this.clips.length;n++)names.push(String(this.clips[n].name||""));this.report(true,names);},bind:function(time){if(!this.mixer||!this.clip)return;var want=this.data.inPlace&&this.clipInPlace?this.clipInPlace:this.clip;if(this.action&&this.action.getClip()===want){this.action.time=time;}else{if(this.action)this.action.stop();this.action=this.mixer.clipAction(want);this.action.setLoop(THREE.LoopRepeat,Infinity);this.action.clampWhenFinished=false;this.action.time=time;this.action.play();}this.action.paused=!this.data.playing;this.mixer.update(0);},update:function(oldData){if(!this.mixer)return;if(oldData&&typeof oldData.clip==="number"&&oldData.clip!==this.data.clip){this.selectClip(this.data.clip,0);return;}if(!this.action)return;if(oldData&&oldData.inPlace!==this.data.inPlace){this.bind(this.action.time);return;}this.action.paused=!this.data.playing;},tick:function(t,dt){if(!this.mixer||!this.action)return;if(this.data.playing&&dt)this.mixer.update(dt/1000);if(this.data.playing&&t-this.lastPost>=33){this.lastPost=t;this.post({type:"fs:anim-time",time:this.action.time});}},post:function(msg){if(window.parent===window)return;try{window.parent.postMessage(msg,"*");}catch(e){}},report:function(has,names){this.post({type:"fs:anim",has:!!has,duration:this.duration,canInPlace:!!this.clipInPlace,name:this.clip?String(this.clip.name||""):"",clip:this.clipIndex||0,clips:names||[]});},onMessage:function(e){if(e.source!==window.parent)return;var msg=e.data;if(!msg)return;if(msg.type==="fs:anim-set"){if(typeof msg.clip==="number"&&isFinite(msg.clip))this.el.setAttribute("gltf-anim","clip",msg.clip|0);if(typeof msg.inPlace==="boolean")this.el.setAttribute("gltf-anim","inPlace",msg.inPlace);if(typeof msg.playing==="boolean")this.el.setAttribute("gltf-anim","playing",msg.playing);if(typeof msg.time==="number"&&isFinite(msg.time))this.seek(msg.time);}else if(msg.type==="fs:anim-seek"){if(typeof msg.time==="number"&&isFinite(msg.time))this.seek(msg.time);}},seek:function(time){if(!this.action||!this.duration)return;if(typeof time!=="number"||!isFinite(time))return;var t=time<0?0:(time>this.duration?this.duration:time);this.action.time=t;this.mixer.update(0);this.post({type:"fs:anim-time",time:t});}});');
     L.push('})();');
     L.push('<\/script>');
   }
@@ -4117,7 +4224,7 @@
     // first; every other attribute keeps its form. Full rationale on the
     // editor twin in src/engine/tslToPreviewHTML.ts -- keep the two in step.
     L.push('  function dequantize(g){var names=["position","normal","tangent"];for(var n=0;n<names.length;n++){var a=g.getAttribute(names[n]);if(!a||a.array instanceof Float32Array)continue;var size=a.itemSize,out=new Float32Array(a.count*size);for(var i=0;i<a.count;i++){out[i*size]=a.getX(i);if(size>1)out[i*size+1]=a.getY(i);if(size>2)out[i*size+2]=a.getZ(i);if(size>3)out[i*size+3]=a.getW(i);}g.setAttribute(names[n],new THREE.BufferAttribute(out,size,false));}}');
-    L.push('  AFRAME.registerComponent("fit-bounds",{schema:{size:{type:"number",default:1.6},regen:{type:"boolean",default:false},keepScale:{type:"boolean",default:false}},init:function(){this.el.addEventListener("model-loaded",this.fit.bind(this));},remove:function(){setFrame(1);},fit:function(){var root=this.el.getObject3D("mesh");if(!root)return;var regen=this.data.regen,target=this.data.size,keep=this.data.keepScale===true;root.updateMatrixWorld(true);var animated=!!(root.animations&&root.animations.length);var rootInv=new THREE.Matrix4().copy(root.matrixWorld).invert();var pre=new THREE.Matrix4().multiplyMatrices(root.matrix,rootInv);var entries=[],skinned=false,splatSeen=false;root.traverse(function(node){if(node.isGaussianSplat){splatSeen=true;return;}if(!node.isMesh||!node.geometry)return;if(node.isSkinnedMesh||node.isInstancedMesh){skinned=true;return;}entries.push({node:node,m:new THREE.Matrix4().multiplyMatrices(pre,node.matrixWorld)});});if(splatSeen){setFrame(1);return;}if(skinned||animated){var wbox=new THREE.Box3().setFromObject(root);if(wbox.isEmpty()){setFrame(1);return;}var wsize=new THREE.Vector3(),wcenter=new THREE.Vector3();wbox.getSize(wsize);wbox.getCenter(wcenter);var wlong=Math.max(wsize.x,wsize.y,wsize.z)||1;var ws=keep?1:target/wlong;root.position.sub(wcenter.multiplyScalar(ws));if(!keep)root.scale.setScalar(ws);setFrame(wlong*ws/target);return;}if(!entries.length){setFrame(1);return;}var box=new THREE.Box3();for(var i=0;i<entries.length;i++){var g0=entries[i].node.geometry;if(!g0.boundingBox)g0.computeBoundingBox();if(g0.boundingBox)box.union(g0.boundingBox.clone().applyMatrix4(entries[i].m));}if(box.isEmpty()){setFrame(1);return;}var ext=new THREE.Vector3(),center=new THREE.Vector3();box.getSize(ext);box.getCenter(center);var longest=Math.max(ext.x,ext.y,ext.z)||1,fitScale=target/longest,s=keep?1:fitScale;var N=new THREE.Matrix4().makeScale(s,s,s).multiply(new THREE.Matrix4().makeTranslation(-center.x,-center.y,-center.z));for(var e=0;e<entries.length;e++){var node=entries[e].node;var bake=new THREE.Matrix4().multiplyMatrices(N,entries[e].m);var g=node.geometry.clone();dequantize(g);g.applyMatrix4(bake);if(bake.determinant()<0)flipWinding(g);if(regen){var src=g,hadUv=!!src.attributes.uv,hadNormal=!!src.attributes.normal;g=mergeByPosition(src,1e4*fitScale/s);g.computeVertexNormals();g.computeBoundingBox();var c=new THREE.Vector3();g.boundingBox.getCenter(c);var nrm=g.attributes.normal,pos=g.attributes.position;var inward=0,sampled=0,step=Math.max(1,Math.floor(pos.count/200));for(var sv=0;sv<pos.count;sv+=step){var dot=(pos.getX(sv)-c.x)*nrm.getX(sv)+(pos.getY(sv)-c.y)*nrm.getY(sv)+(pos.getZ(sv)-c.z)*nrm.getZ(sv);if(dot<0)inward++;sampled++;}var flipped=false;if(sampled>0&&inward*2>sampled){flipWinding(g);g.computeVertexNormals();flipped=true;}if(hadUv||hadNormal)g=splitByAuthored(src,g,flipped);if(!hadUv)sphericalUVs(g,c);}else{if(!g.attributes.normal&&g.attributes.position)g.computeVertexNormals();if(!g.attributes.uv&&g.attributes.position){g.computeBoundingBox();var c0=new THREE.Vector3();g.boundingBox.getCenter(c0);sphericalUVs(g,c0);}}node.geometry=g;}root.traverse(function(node){node.position.set(0,0,0);node.quaternion.set(0,0,0,1);node.scale.set(1,1,1);});root.updateMatrixWorld(true);setFrame(longest*s/target);}});');
+    L.push('  AFRAME.registerComponent("fit-bounds",{schema:{size:{type:"number",default:1.6},regen:{type:"boolean",default:false},keepScale:{type:"boolean",default:false}},init:function(){this.el.addEventListener("model-loaded",this.fit.bind(this));},remove:function(){setFrame(1);},fit:function(){if(!this.data)return;var root=this.el.getObject3D("mesh");if(!root)return;var regen=this.data.regen,target=this.data.size,keep=this.data.keepScale===true;root.updateMatrixWorld(true);var animated=!!(root.animations&&root.animations.length);var rootInv=new THREE.Matrix4().copy(root.matrixWorld).invert();var pre=new THREE.Matrix4().multiplyMatrices(root.matrix,rootInv);var entries=[],skinned=false,splatSeen=false;root.traverse(function(node){if(node.isGaussianSplat){splatSeen=true;return;}if(!node.isMesh||!node.geometry)return;if(node.isSkinnedMesh||node.isInstancedMesh){skinned=true;return;}entries.push({node:node,m:new THREE.Matrix4().multiplyMatrices(pre,node.matrixWorld)});});if(splatSeen){setFrame(1);return;}if(skinned||animated){var wbox=new THREE.Box3().setFromObject(root);if(wbox.isEmpty()){setFrame(1);return;}var wsize=new THREE.Vector3(),wcenter=new THREE.Vector3();wbox.getSize(wsize);wbox.getCenter(wcenter);var wlong=Math.max(wsize.x,wsize.y,wsize.z)||1;var ws=keep?1:target/wlong;root.position.sub(wcenter.multiplyScalar(ws));if(!keep)root.scale.setScalar(ws);setFrame(wlong*ws/target);return;}if(!entries.length){setFrame(1);return;}var box=new THREE.Box3();for(var i=0;i<entries.length;i++){var g0=entries[i].node.geometry;if(!g0.boundingBox)g0.computeBoundingBox();if(g0.boundingBox)box.union(g0.boundingBox.clone().applyMatrix4(entries[i].m));}if(box.isEmpty()){setFrame(1);return;}var ext=new THREE.Vector3(),center=new THREE.Vector3();box.getSize(ext);box.getCenter(center);var longest=Math.max(ext.x,ext.y,ext.z)||1,fitScale=target/longest,s=keep?1:fitScale;var N=new THREE.Matrix4().makeScale(s,s,s).multiply(new THREE.Matrix4().makeTranslation(-center.x,-center.y,-center.z));for(var e=0;e<entries.length;e++){var node=entries[e].node;var bake=new THREE.Matrix4().multiplyMatrices(N,entries[e].m);var g=node.geometry.clone();dequantize(g);g.applyMatrix4(bake);if(bake.determinant()<0)flipWinding(g);if(regen){var src=g,hadUv=!!src.attributes.uv,hadNormal=!!src.attributes.normal;g=mergeByPosition(src,1e4*fitScale/s);g.computeVertexNormals();g.computeBoundingBox();var c=new THREE.Vector3();g.boundingBox.getCenter(c);var nrm=g.attributes.normal,pos=g.attributes.position;var inward=0,sampled=0,step=Math.max(1,Math.floor(pos.count/200));for(var sv=0;sv<pos.count;sv+=step){var dot=(pos.getX(sv)-c.x)*nrm.getX(sv)+(pos.getY(sv)-c.y)*nrm.getY(sv)+(pos.getZ(sv)-c.z)*nrm.getZ(sv);if(dot<0)inward++;sampled++;}var flipped=false;if(sampled>0&&inward*2>sampled){flipWinding(g);g.computeVertexNormals();flipped=true;}if(hadUv||hadNormal)g=splitByAuthored(src,g,flipped);if(!hadUv)sphericalUVs(g,c);}else{if(!g.attributes.normal&&g.attributes.position)g.computeVertexNormals();if(!g.attributes.uv&&g.attributes.position){g.computeBoundingBox();var c0=new THREE.Vector3();g.boundingBox.getCenter(c0);sphericalUVs(g,c0);}}node.geometry=g;}root.traverse(function(node){node.position.set(0,0,0);node.quaternion.set(0,0,0,1);node.scale.set(1,1,1);});root.updateMatrixWorld(true);setFrame(longest*s/target);}});');
     L.push('})();');
     L.push('<\/script>');
   }
@@ -4384,6 +4491,9 @@
     L.push('  function act(down){var t=Date.now();if(!down&&t-lastAct<400)return;lastAct=t;toParent({type:"fs:activity",down:!!down});}');
     L.push('  addEventListener("pointermove",function(){act(false);},{capture:true,passive:true});');
     L.push('  addEventListener("pointerdown",function(){act(true);},{capture:true,passive:true});');
+    // ← → step the work folder (keyStepWork): a click on the 3D view moves
+    // the keyboard focus INTO this frame, so the parent never sees them.
+    L.push('  addEventListener("keydown",function(e){if(e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;if(e.key==="ArrowLeft"||e.key==="ArrowRight")toParent({type:"fs:arrow",dir:e.key==="ArrowLeft"?-1:1});});');
     L.push('})();');
     L.push('<\/script>');
 
@@ -4495,7 +4605,16 @@
     L.push('  addEventListener("contextmenu",function(e){if(!ctxHook)return;e.preventDefault();toParent({type:"fs:contextmenu",x:e.clientX,y:e.clientY});});');
     L.push('  function applyShaderSource(src){try{if(shaderUrl)URL.revokeObjectURL(shaderUrl);}catch(e){}shaderUrl=URL.createObjectURL(new Blob([src],{type:"text/javascript"}));attached=true;entity.setAttribute("shader","src: "+shaderUrl);var comp=entity.components&&entity.components.shader;if(comp)comp._propertyUniforms=null;reportUniforms();}');
     L.push('  function detachShader(){attached=false;entity.removeAttribute("shader");reportParts();}');
-    L.push('  function clearGeo(){var comp=entity.components&&entity.components.shader;if(comp&&attached)comp._propertyUniforms=null;entity.removeAttribute("geometry");entity.removeAttribute("obj-model");entity.removeAttribute("gltf-model");entity.removeAttribute("splat-model");entity.removeAttribute("fit-bounds");entity.removeAttribute("gltf-anim");entity.removeAttribute("material");toParent({type:"fs:anim",has:false,duration:0,canInPlace:false,name:"",clip:0,clips:[]});toParent({type:"fs:parts",meshes:[],parts:[],hasDefault:false});}');
+    // keep: the components the caller sets again at once, which stay MOUNTED
+    // and simply take the new value (the editor preview's own way). A-Frame
+    // 1.8 cannot remove a component and add it back in one task: both DOM
+    // records reach its MutationObserver after the re-add, and the second
+    // hands the new component "" — a single-property gltf-model then holds
+    // no url, so every .glb after the first in one stage loaded NOTHING
+    // (a blank view until a reload; measured 2026-12-01). A removed
+    // fit-bounds/gltf-anim also left its model-loaded listener behind, which
+    // threw on the next model (reading "regen" of a destroyed component).
+    L.push('  function clearGeo(keep){keep=keep||{};var comp=entity.components&&entity.components.shader;if(comp&&attached)comp._propertyUniforms=null;entity.removeAttribute("geometry");if(!keep["obj-model"])entity.removeAttribute("obj-model");if(!keep["gltf-model"])entity.removeAttribute("gltf-model");entity.removeAttribute("splat-model");if(!keep["fit-bounds"])entity.removeAttribute("fit-bounds");if(!keep["gltf-anim"])entity.removeAttribute("gltf-anim");entity.removeAttribute("material");toParent({type:"fs:anim",has:false,duration:0,canInPlace:false,name:"",clip:0,clips:[]});toParent({type:"fs:parts",meshes:[],parts:[],hasDefault:false});}');
     L.push('  function setPrimitive(attr,rot){clearGeo();entity.setAttribute("material","color: #808080");entity.setAttribute("geometry",attr);entity.setAttribute("rotation",rot||"45 45 0");if(attached){setTimeout(function(){var c=entity.components&&entity.components.shader;if(c&&typeof c.applyShader==="function")c.applyShader();reportUniforms();reportParts();},0);}else setTimeout(reportParts,0);}');
     // The decoder bytes the parent pushed become blob: URLs, only for the three
     // known names, only as text / ArrayBuffer, at most DEC_MAX each; a filled
@@ -4507,7 +4626,7 @@
     // the runtime <script> because the parent built it for a splat model.
     L.push('  var DEC_FILES=' + jsonForScript(DECODER_FILES) + ',DEC_MAX=' + DECODER_MAX_BYTES + ';');
     L.push('  function fillDec(dec){var t=window.__fsDecoderUrls;if(!t||!dec||typeof dec!=="object")return;for(var i=0;i<DEC_FILES.length;i++){var n=DEC_FILES[i];if(t[n]||!Object.prototype.hasOwnProperty.call(dec,n))continue;var v=dec[n],w=n.slice(-5)===".wasm";if(w?!(v instanceof ArrayBuffer&&v.byteLength>0&&v.byteLength<=DEC_MAX):!(typeof v==="string"&&v.length>0&&v.length<=DEC_MAX))continue;try{t[n]=URL.createObjectURL(new Blob([v],{type:w?"application/wasm":"text/javascript"}));}catch(e){}}}');
-    L.push('  function setModel(kind,bytes,regen,rot,dec,keep){try{if(window.FastShaders&&FastShaders.decoders)FastShaders.decoders.clearError();}catch(e){}clearGeo();fillDec(dec);try{if(modelUrl)URL.revokeObjectURL(modelUrl);}catch(e){}var splat=kind==="splat"||kind==="spz"||kind==="ply"||kind==="ksplat";var mime=kind==="obj"?"text/plain":splat?"application/octet-stream":"model/gltf-binary";modelUrl=URL.createObjectURL(new Blob([bytes],{type:mime}));if(splat){entity.setAttribute("fit-bounds","size: 1.6; regen: false");entity.setAttribute("splat-model","src: url("+modelUrl+"); kind: "+kind+"; size: 1.6");}else{entity.setAttribute("fit-bounds","size: 1.6; regen: "+(regen?"true":"false")+(keep?"; keepScale: true":""));entity.setAttribute("gltf-anim","");if(kind==="obj")entity.setAttribute("obj-model","obj: url("+modelUrl+")");else entity.setAttribute("gltf-model","url("+modelUrl+")");}entity.setAttribute("rotation",rot||"0 0 0");if(attached)reportUniforms();}');
+    L.push('  function setModel(kind,bytes,regen,rot,dec,keep){try{if(window.FastShaders&&FastShaders.decoders)FastShaders.decoders.clearError();}catch(e){}var splat=kind==="splat"||kind==="spz"||kind==="ply"||kind==="ksplat";clearGeo(splat?{"fit-bounds":1}:kind==="obj"?{"fit-bounds":1,"gltf-anim":1,"obj-model":1}:{"fit-bounds":1,"gltf-anim":1,"gltf-model":1});fillDec(dec);try{if(modelUrl)URL.revokeObjectURL(modelUrl);}catch(e){}var mime=kind==="obj"?"text/plain":splat?"application/octet-stream":"model/gltf-binary";modelUrl=URL.createObjectURL(new Blob([bytes],{type:mime}));if(splat){entity.setAttribute("fit-bounds","size: 1.6; regen: false; keepScale: false");entity.setAttribute("splat-model","src: url("+modelUrl+"); kind: "+kind+"; size: 1.6");}else{entity.setAttribute("fit-bounds","size: 1.6; regen: "+(regen?"true":"false")+"; keepScale: "+(keep?"true":"false"));entity.setAttribute("gltf-anim","");if(kind==="obj")entity.setAttribute("obj-model","obj: url("+modelUrl+")");else entity.setAttribute("gltf-model","url("+modelUrl+")");}entity.setAttribute("rotation",rot||"0 0 0");if(attached)reportUniforms();}');
     // Colour uniforms mutate in place via .set() — assigning a hex string to
     // .value would replace the THREE.Color object with a string.
     L.push('  function setUniform(name,value){var comp=entity&&entity.components&&entity.components.shader;if(!comp||!comp._propertyUniforms||!comp._propertyUniforms[name])return;var u=comp._propertyUniforms[name];if(u.value&&u.value.isColor){try{u.value.set(value);}catch(e){}}else{u.value=value;}}');

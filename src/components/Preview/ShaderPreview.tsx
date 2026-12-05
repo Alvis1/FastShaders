@@ -109,9 +109,8 @@ import { isImageChannelHandle } from '@/utils/imageChannels';
 import { platformWebGL2Reason } from '@/utils/feedbackReport';
 import { PaletteColorPicker } from '@/components/inputs/PaletteColorPicker';
 import { fullscreenElement } from '@/components/inputs/colorPickerModel';
-import { NumberField } from '@/components/inputs/NumberField';
+import { DragNumberInput } from '@/components/NodeEditor/inputs/DragNumberInput';
 import { SettingButton } from '@/components/inputs/SettingButton';
-import { formatFieldNumber, parseFieldNumber } from '@/utils/numberField';
 import { AnimClipMenu } from './AnimClipMenu';
 import { FlySettingsMenu } from './FlySettingsMenu';
 import { useLongPress } from '@/hooks/useLongPress';
@@ -132,16 +131,12 @@ type FsElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> |
 type FsDocument = Document & { webkitExitFullscreen?: () => Promise<void> | void };
 
 /**
- * A uniform slider's min or max: the app's number field (a dot whatever the
- * locale, `.` or `,` typed — components/inputs/NumberField.tsx). The draft
- * buffers in-progress text so the user can type partial values like "-" or
- * "1e" without the controlled-input round-trip snapping the field back to the
- * previous numeric value. Commits on every successful parse; Enter, Escape
- * (which also leaves the field) and blur drop the draft, so the field shows the
- * stored bound again — and, with no draft open, follows the prop as it
- * changes. Arrows and a focused field's wheel step by 1, as the number input's
- * `step="any"` did. A bound is a preview preference, not graph state: no
- * history.
+ * A uniform slider's min or max: the ROLLING SWITCH every number field is
+ * (DragNumberInput; owner, 2026-12-04), in its SMALL chrome size. A drag moves
+ * the bound a whole 1 per step, as the arrows and a focused field's wheel do
+ * (the number input's `step="any"` stepped by 1); a click types it (a dot
+ * whatever the locale, `.` or `,`), written once on Enter or blur. A bound is
+ * a preview preference, not graph state: no history (`history="none"`).
  */
 function BoundInput({
   value,
@@ -154,22 +149,15 @@ function BoundInput({
   title: string;
   className?: string;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
   return (
-    <NumberField
+    <DragNumberInput
+      small
+      history="none"
       className={className}
       title={title}
       value={value}
       step={1}
-      text={draft ?? formatFieldNumber(value)}
-      onText={(text) => {
-        setDraft(text);
-        const n = parseFieldNumber(text);
-        if (n !== null) onCommit(n);
-      }}
-      onEnter={() => setDraft(null)}
-      onEscape={(e) => e.currentTarget.blur()}
-      onBlur={() => setDraft(null)}
+      onChange={onCommit}
     />
   );
 }

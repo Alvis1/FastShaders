@@ -535,7 +535,8 @@ export function rowHoldsInt(
  * (LiveEdgeValue) and opens the real history-bracketing colour picker, while
  * the replica paints a static preview state and — off the Node Designer's
  * stage — an inert span. Only the number box is identical, so only it is
- * rendered here.
+ * rendered here — `inert` on a replica off that stage, as its colour swatch is
+ * (the card's pointer-events: none stops the pointer, never the keyboard).
  *
  * Renders NOTHING when there is nothing to show (connected, no derivable
  * label), so a wired port never leaves an empty positioned strip behind —
@@ -552,6 +553,7 @@ export function PortValueCell({
   value,
   onNumber,
   hideValue,
+  inert = false,
 }: {
   /** Designer justification — the `--center`/`--left`/`--right` class suffix. */
   justify: string;
@@ -569,6 +571,8 @@ export function PortValueCell({
   onNumber: (v: number) => void;
   /** The port's `hideValue` flag: unconnected, the cell shows nothing. */
   hideValue?: boolean;
+  /** A replica's number box (DragNumberInput's `inert`): drawn, takes nothing. */
+  inert?: boolean;
 }) {
   if (!connected && hideValue) return null;
   const isInt = dataType === 'int';
@@ -579,6 +583,7 @@ export function PortValueCell({
       : (
         <DragNumberInput
           compact
+          inert={inert}
           step={isInt ? 1 : undefined}
           value={value}
           onChange={(v) => onNumber(isInt ? intLiteral(v) : v)}

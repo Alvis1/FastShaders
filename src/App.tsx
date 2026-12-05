@@ -21,6 +21,7 @@ import { generateId } from './utils/idGenerator';
 import { makeTypedEdge } from './utils/edgeUtils';
 import { readStoredViewport } from './utils/viewportMemory';
 import { lazyOr } from './utils/lazyOr';
+import { startShaderBackups } from './backup/shaderBackups';
 import { t } from './i18n';
 import { INTRO_OPEN_EVENT, introOpenVia, shouldShowIntro, type IntroVia } from './intro/introGate';
 import { evalTask, introInStudy } from './eval/evalTask';
@@ -342,6 +343,7 @@ export default function App() {
         // then Enter, adds a node) pushed an undo entry holding the EMPTY
         // pre-seed store, and the first Cmd+Z would restore it and autosave it.
         useAppStore.setState({ past: [], future: [] });
+        startShaderBackups({ restoredGraph: saved !== null });
       };
       void import('./store/desktopAutosaveBoot')
         .then(async (m) => {
@@ -365,6 +367,9 @@ export default function App() {
     // since closed, so the editor starts from the built-in graph every time.
     const saved = isEmbedMode() ? null : loadGraph();
     seedFromStored(saved, groupsReport);
+    // The last shaders worked on (src/backup/shaderBackups.ts) — never
+    // embedded, where the host holds the document.
+    if (!isEmbedMode()) startShaderBackups({ restoredGraph: saved !== null });
   }, []);
 
   return (

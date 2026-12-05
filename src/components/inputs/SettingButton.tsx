@@ -14,7 +14,7 @@ import './SettingButton.css';
  * those keep theirs. The list is a portal at a FIXED position, on the body —
  * drawn inside the pane it opened from, the split-pane seam painted over it —
  * except inside a modal dialog (`aria-modal`), where it stays in the dialog's
- * own subtree (the study dialogs make everything outside them inert), and
+ * own subtree (every modal dialog makes everything outside it inert), and
  * while a pane is fullscreen, where only that element is drawn. A press in a
  * list never dismisses the popover its button sits in (useDismiss). The
  * button carries the `fs-setting` class, which the toolbar's own right-click

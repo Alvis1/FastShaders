@@ -17,6 +17,7 @@ import {
   type FeedbackProject,
 } from '@/utils/feedbackReport';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 import './FeedbackModal.css';
 
@@ -129,6 +130,7 @@ export function FeedbackModal({ open, onClose }: Props) {
   const [project, setProject] = useState<FeedbackProject | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const rawRef = useRef<HTMLTextAreaElement>(null);
 
@@ -181,7 +183,7 @@ export function FeedbackModal({ open, onClose }: Props) {
   if (!open || !env) return null;
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={onClose}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={onClose}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel feedback-modal__panel"

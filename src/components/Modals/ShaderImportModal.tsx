@@ -43,6 +43,7 @@ import { t } from '@/i18n';
 import { fillTemplate } from '@/utils/fillTemplate';
 import { isPassThroughNode } from '@/utils/passThrough';
 import { fullscreenElement } from '@/components/inputs/colorPickerModel';
+import { useInertOutside } from './useInertOutside';
 import {
   addDroppedShader,
   openDroppedShader,
@@ -76,6 +77,7 @@ export function ShaderImportModal() {
   });
   const [busy, setBusy] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
   const addRef = useRef<HTMLButtonElement>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
 
@@ -204,6 +206,7 @@ export function ShaderImportModal() {
 
   return createPortal(
     <div
+      ref={inertOutside}
       className="csv-import-modal__backdrop"
       onClick={() => { if (!busy) close(); }}
       onDragOver={(e) => e.preventDefault()}

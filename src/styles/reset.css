@@ -79,6 +79,30 @@ a {
   background: var(--border-strong);
 }
 
+/* Firefox: the boxes sized to their own content that scroll get their
+   scrollbar's room reserved up front. Firefox ignores the styling above and
+   draws the system's bar (about 17px on Windows), and it leaves an
+   `overflow: auto` bar out of a fit-to-content width — it counts one only for
+   `overflow: scroll` or a stable gutter (ScrollContainerFrame::
+   IntrinsicScrollbarGutterSize in its source). So a right-click menu was sized
+   to its rows, then the bar appeared INSIDE that width and pushed them into a
+   horizontal scroll although the screen had room. Reserved, the box grows by
+   the bar instead. Chromium and WebKit already count the bar — measured — so
+   they are left alone: there a gutter would be an empty strip, cutting every
+   menu's section bands short even when nothing scrolls. Where scrollbars
+   overlay, the gutter is 0. Fixed-width boxes are not here: their bar comes
+   out of the content in every engine, so only their content decides. */
+@supports (-moz-appearance: none) {
+  .context-menu__list,
+  .context-menu__texture-grid,
+  .mesh-picker__pop,
+  .anim-clip-menu,
+  .toolbar__wf-popover,
+  .shader-preview__uniforms {
+    scrollbar-gutter: stable;
+  }
+}
+
 /* Honour the OS "reduce motion" preference.
    A LIVE wire (fed by Time or Sound — TypedEdge) marches with React Flow's
    infinite `dashdraw` loop, and the Output→preview wire with its own; perpetual

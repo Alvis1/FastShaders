@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useAppStore } from '@/store/useAppStore';
 import { t } from '@/i18n';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 import './GlbImportModal.css';
 
@@ -40,6 +41,7 @@ export function SplatGraphModal({ fileName, portalHost, onChoose }: Props) {
   const language = useAppStore((s) => s.language);
   const panelRef = useRef<HTMLDivElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
+  const inertOutside = useInertOutside();
   const open = fileName !== null;
 
   useModalKeys(open, (e) => {
@@ -61,6 +63,7 @@ export function SplatGraphModal({ fileName, portalHost, onChoose }: Props) {
 
   return createPortal(
     <div
+      ref={inertOutside}
       className="csv-import-modal__backdrop"
       onClick={() => onChoose('cancel')}
       onDragOver={(e) => e.preventDefault()}

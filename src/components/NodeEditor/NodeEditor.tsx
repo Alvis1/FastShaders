@@ -61,6 +61,9 @@ import { wantedNodeValues } from '@/tutorials/tutorialRun';
 import { useKeyboardNav } from './useKeyboardNav';
 import { ColorPickerPopover } from '@/components/inputs/PaletteColorPicker';
 import { NewShaderModal } from '@/components/Modals/NewShaderModal';
+import { RecentShadersModal } from '@/components/Modals/RecentShadersModal';
+import { requestPersistentStorageOnce } from '@/backup/shaderBackups';
+import { isEvalMode } from '@/eval/evalMode';
 import { useExportPreflight } from '@/components/Modals/ExportPreflightModal';
 import { ImageImportModal, type ImageImportChoice } from '@/components/Modals/ImageImportModal';
 import { ImageConvertInfoModal } from '@/components/Modals/ImageConvertInfoModal';
@@ -874,6 +877,7 @@ export function NodeEditor() {
   // NEW button → save-first confirmation. Local state like the toolbar's
   // feedback dialog: nothing outside this component opens it.
   const [newShaderOpen, setNewShaderOpen] = useState(false);
+  const [recentOpen, setRecentOpen] = useState(false);
   // The Import button's picker; what it picked goes to `importPickedFiles`.
   const importInputRef = useRef<HTMLInputElement>(null);
   // The export pre-flight's dialog (N1) for NEW's save-first download.
@@ -4187,6 +4191,22 @@ export function NodeEditor() {
             style={{ display: 'none' }}
             onChange={onImportFileChange}
           />
+          {/* RECENT: the last shaders worked on, kept in this browser
+              (src/backup/shaderBackups.ts). Never in a study session (owner,
+              2026-12-03) and never embedded — the host holds the document. */}
+          {!isEvalMode() && !isEmbedMode() && (
+            <button
+              type="button"
+              className="node-editor__new-btn node-editor__import-btn"
+              onClick={() => {
+                requestPersistentStorageOnce();
+                setRecentOpen(true);
+              }}
+              title={t('Bring back one of the last shaders you worked on', language)}
+            >
+              {t('Recent', language)}
+            </button>
+          )}
         </div>
         {/* The running lesson's panel (src/tutorials), bottom-right; renders
             nothing while no lesson runs. Inside the canvas div for fitView and
@@ -4482,6 +4502,7 @@ export function NodeEditor() {
 
         {contextMenu.open && <ContextMenu onAttach={onAttach} />}
         <ImageImportModal request={convertAsk} onResolve={resolveConvertAsk} />
+        <RecentShadersModal open={recentOpen} onClose={() => setRecentOpen(false)} />
         <NewShaderModal
           open={newShaderOpen}
           onCancel={() => setNewShaderOpen(false)}

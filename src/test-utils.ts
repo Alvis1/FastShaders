@@ -121,6 +121,83 @@ export function stubLocalStorage(initial: Record<string, string> = {}): Record<s
   return initial;
 }
 
+/** What `stubWebLocks` hands the test. */
+export interface FakeWebLocks {
+  /** The lock names held now — by this tab, or by another (`holdElsewhere`). */
+  held(): string[];
+  /** Another live tab holds `name`: an `ifAvailable` request for it gets null. */
+  holdElsewhere(name: string): void;
+  /** Lets every queued step run (each is a task; a few dozen turns is plenty). */
+  settle(): Promise<void>;
+}
+
+/**
+ * Web Locks for the `node` env (Node 22 has none), ordered as the spec orders
+ * them — the order is what a test of the document lock is about. Every request
+ * and every release is a STEP on one FIFO queue, each a task later; a grant's
+ * callback runs a task after its step; and a lock is let go only by a step
+ * queued once the callback's promise has SETTLED. So a lock released and asked
+ * for again in the same task is still held when that request is decided, and
+ * `ifAvailable` answers null. Only `ifAvailable` requests are modelled: a
+ * request that would have to wait rejects.
+ *
+ * It stubs `navigator` (with `locks` alone), so the caller MUST
+ * `vi.unstubAllGlobals()` in an afterEach/afterAll, as for stubLocalStorage.
+ */
+export function stubWebLocks(): FakeWebLocks {
+  const held = new Set<string>();
+  const step = (run: () => void) => setTimeout(run, 0); // Node runs equal timeouts FIFO
+  const release = (name: string) => step(() => held.delete(name));
+  const locks = {
+    request(
+      name: string,
+      options: { ifAvailable?: boolean },
+      callback: (lock: { name: string; mode: 'exclusive' } | null) => unknown,
+    ): Promise<unknown> {
+      return new Promise((resolve, reject) => {
+        step(() => {
+          const granted = !held.has(name);
+          if (!granted && !options.ifAvailable) {
+            reject(new Error('stubWebLocks: a request that waits is not modelled'));
+            return;
+          }
+          if (granted) held.add(name);
+          setTimeout(() => {
+            let result: unknown;
+            try {
+              result = callback(granted ? { name, mode: 'exclusive' } : null);
+            } catch (e) {
+              if (granted) release(name);
+              reject(e);
+              return;
+            }
+            Promise.resolve(result).then(
+              (v) => {
+                if (granted) release(name);
+                resolve(v);
+              },
+              (e) => {
+                if (granted) release(name);
+                reject(e);
+              },
+            );
+          }, 0);
+        });
+      });
+    },
+  };
+  vi.stubGlobal('navigator', { locks });
+  return {
+    held: () => [...held].sort(),
+    holdElsewhere: (name) => {
+      held.add(name);
+    },
+    settle: async () => {
+      for (let i = 0; i < 40; i++) await new Promise((r) => setTimeout(r, 0));
+    },
+  };
+}
+
 /* ── glTF / GLB fixtures (the ONE set) ───────────────────────────────────── */
 
 /*

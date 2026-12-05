@@ -269,6 +269,13 @@ export function createStartGate(opts) {
     card.appendChild(extra);
   }
 
+  if (opts.headsetPicker) {
+    const box = document.createElement('div');
+    box.className = 'gate-detect';
+    box.appendChild(createHeadsetPicker());
+    card.appendChild(box);
+  }
+
   const go = document.createElement('button');
   go.className = 'gate-go';
   go.type = 'button';
@@ -421,7 +428,91 @@ export function installErrorOverlay() {
   window.addEventListener('unhandledrejection', e => show(e.reason?.message || String(e.reason)));
 }
 
-// ── Headset detection (UA sniff + override input) ──────────────────────────
+// ── Headset name (the user's choice, remembered per browser) ──────────────
+//
+// The browser cannot name the headset: a Samsung Galaxy XR, a Valve Steam
+// Frame and a Meta Quest 3 all report the adapter `qualcomm / adreno-7xx`,
+// and the first two a desktop-Linux Chrome user agent — a Galaxy XR run of
+// 2026-12-04 was taken for a Steam Frame. So the user names it once, in the
+// launcher beside "Benchmark this device" or on a bench's start screen, and
+// every export carries that name (metadata.headset; the profile's `device`,
+// which is the label FastShaders gives an imported profile).
+//
+// ONE key for all three benches and the launcher: they share the origin, and
+// one browser is one headset. The value is user text, so it is cleaned on
+// every read and only ever rendered as text (Option / textContent).
+
+export const HEADSET_KEY = 'shadercarousel:headset';
+export const HEADSET_CHOICES = Object.freeze([
+  'Meta Quest 3', 'Meta Quest 3S', 'Valve Steam Frame', 'Samsung Galaxy XR',
+  'Pico 4', 'Apple Vision Pro', 'Desktop (no headset)',
+]);
+const HEADSET_MAX = 60;
+const OTHER = '__other';
+
+export function cleanHeadsetName(v) {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, HEADSET_MAX);
+  return t || null;
+}
+
+/** The headset the user named on this browser, or null. */
+export function readHeadsetChoice() {
+  try { return cleanHeadsetName(localStorage.getItem(HEADSET_KEY)); } catch { return null; }
+}
+
+export function writeHeadsetChoice(name) {
+  const v = cleanHeadsetName(name);
+  try {
+    if (v) localStorage.setItem(HEADSET_KEY, v); else localStorage.removeItem(HEADSET_KEY);
+  } catch { /* storage blocked: the name still applies to this page's run */ }
+  return v;
+}
+
+/** What a pricing bench records as `metadata.headset`: the user's choice
+ *  only — never a UA guess, which names no Galaxy XR or Steam Frame. */
+export function currentHeadset() {
+  return readHeadsetChoice();
+}
+
+/**
+ * A "Headset: [menu]" control bound to HEADSET_KEY, with an "Other…" text
+ * field. `onChange(name|null)` fires on every edit. DOM-only (no innerHTML),
+ * so the launcher can mount it too (`<script type="module">`).
+ */
+export function createHeadsetPicker({ onChange } = {}) {
+  const wrap = document.createElement('label');
+  wrap.className = 'headset-picker';
+  wrap.append('Headset: ');
+  const sel = document.createElement('select');
+  sel.add(new Option('— choose —', ''));
+  for (const n of HEADSET_CHOICES) sel.add(new Option(n, n));
+  sel.add(new Option('Other…', OTHER));
+  const other = document.createElement('input');
+  other.type = 'text';
+  other.maxLength = HEADSET_MAX;
+  other.placeholder = 'Headset name';
+  other.autocomplete = 'off';
+  other.hidden = true;
+
+  const cur = readHeadsetChoice();
+  if (cur && HEADSET_CHOICES.includes(cur)) sel.value = cur;
+  else if (cur) { sel.value = OTHER; other.hidden = false; other.value = cur; }
+
+  const emit = () => onChange?.(readHeadsetChoice());
+  sel.addEventListener('change', () => {
+    const isOther = sel.value === OTHER;
+    other.hidden = !isOther;
+    writeHeadsetChoice(isOther ? other.value : sel.value);
+    if (isOther) other.focus();
+    emit();
+  });
+  other.addEventListener('input', () => { writeHeadsetChoice(other.value); emit(); });
+  wrap.append(sel, other);
+  return wrap;
+}
+
+// ── Headset detection (UA sniff) ───────────────────────────────────────────
 
 const HEADSET_PATTERNS = [
   { name: 'Meta Quest 3',     test: /Quest 3\b/i },

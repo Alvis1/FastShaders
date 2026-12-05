@@ -58,6 +58,26 @@ export const VR_HEADSETS: VRHeadset[] = [
     costs: { perlin: 25, perlinVec3: 61, fbm: 75, fbmVec3: 135, voronoi: 174, voronoiVec2: 174, voronoiVec3: 204 },
     costsBasis: 'steamframe-20261021',
   },
+  // Measured 2026-12-04 (benchData/galaxyxr-20261204, MicroPlane, GPU
+  // timestamps, valid, raw file kept). Bridged exactly as the Steam Frame row:
+  // table × GalaxyXR-MicroPlane ÷ Quest3-MicroPlane, noise family only
+  // (galaxyXrHeadset.test.ts re-derives every number). Cell Noise read 2 here
+  // and 0 on the Quest 3, so it has no ratio and keeps the table's price. The
+  // device ran this bench at ~0.65× the Quest 3's time, evenly across the
+  // noises and the flat baseline; a repeat the same evening read up to 11%
+  // dearer (Voronoi), so treat the prices as ±10%. The budget stays 200 for
+  // the Steam Frame's reason: the browser's eye-buffer size is unmeasured (the
+  // panels have ~3× the Quest 3's pixels, but WebXR need not render at that).
+  // Its browser reports a desktop-Linux user agent and the Quest 3's GPU
+  // string, so the folder name is the provenance, not the file.
+  {
+    id: 'galaxyxr',
+    label: 'Samsung Galaxy XR',
+    maxPoints: 200,
+    maxTextureDim: 2048,
+    costs: { perlin: 21, perlinVec3: 45, fbm: 67, fbmVec3: 120, voronoi: 151, voronoiVec2: 154, voronoiVec3: 173 },
+    costsBasis: 'galaxyxr-20261204',
+  },
 ];
 
 /**

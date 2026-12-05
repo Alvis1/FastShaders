@@ -60,6 +60,9 @@
   #bench-device-btn:hover { background: #2563eb; }
   #bench-device-btn:focus { outline: 2px solid #4af; outline-offset: 1px; }
   #bench-device-btn:disabled { background: #24344d; border-color: #33507d; color: #9ab; cursor: default; }
+  #primary-headset { margin-top: 10px; font-size: 13px; color: #ccd; }
+  #primary-headset .headset-picker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  #primary-headset select, #primary-headset input { font-size: 13px; }
   #primary-note { margin-top: 10px; font-size: 12px; line-height: 1.55; color: #9aa; }
   #primary-note b { color: #ccd; }
   #primary-status {
@@ -268,8 +271,12 @@
         <button id="bench-device-btn" type="button">▶ Benchmark this device</button>
         <button id="hide-overlay" type="button" aria-label="Hide sidebar" title="Hide (press M to show)">×</button>
       </div>
+      <!-- The browser cannot name the headset (a Galaxy XR, a Steam Frame and a
+           Quest 3 report the same GPU), so the user does, once per browser;
+           every export carries it. Mounted by the module script at the end. -->
+      <div id="primary-headset"></div>
       <div id="primary-note">
-        MicroPlane · prices each shader node on this GPU · ≈3 min · no VR session.<br>
+        MicroPlane · prices each shader node on this GPU · about 1–2 min · no VR session.<br>
         When done, FastShaders on this browser offers the result in its points
         box — or <b>Download</b> the profile .json and drag it there on another
         device.
@@ -578,6 +585,29 @@
     });
 
     applyMode(resolveInitialMode(), { pushHistory: false });
+  </script>
+  <script type="module">
+    // The headset picker (lib/bench-ui.js — one key and one list for the
+    // launcher and all three benches). A run without a named headset is
+    // refused here, before the classic script's handler reloads the bench:
+    // capture phase on the button's ROW, which runs before any listener on
+    // the button itself.
+    import { createHeadsetPicker, readHeadsetChoice } from './lib/bench-ui.js';
+    const host = document.getElementById('primary-headset');
+    const btn = document.getElementById('bench-device-btn');
+    const status = document.getElementById('primary-status');
+    const say = (text) => { status.textContent = text; status.classList.toggle('hidden', !text); };
+    host.appendChild(createHeadsetPicker({
+      onChange: (name) => { if (name && status.dataset.headsetHint) { say(''); delete status.dataset.headsetHint; } },
+    }));
+    btn.parentElement.addEventListener('click', (e) => {
+      if (!btn.contains(e.target) || readHeadsetChoice()) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      status.dataset.headsetHint = '1';
+      say('Choose the headset first (the menu below the button) — the browser cannot tell which one this is.');
+      host.querySelector('select')?.focus();
+    }, { capture: true });
   </script>
 </body>
 </html>

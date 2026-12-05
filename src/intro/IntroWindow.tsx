@@ -4,6 +4,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { t } from '@/i18n';
 import { fillTemplate } from '@/utils/fillTemplate';
 import { useModalKeys } from '@/components/Modals/useModalKeys';
+import { useInertOutside } from '@/components/Modals/useInertOutside';
 import { SearchScene } from './SearchScene';
 import { ConnectScene } from './ConnectScene';
 import { ValuesScene } from './ValuesScene';
@@ -137,8 +138,10 @@ const SLIDES: ReadonlyArray<{ id: string; Scene: ComponentType; caption: string 
  * toolbar's is behind the backdrop), the page, Start and "Don't show this
  * again" centred under it. There is no ✕: Escape, the backdrop and Start
  * close it, and closing writes "Don't show this again" whichever way it went.
- * `aria-modal` is what stands the canvas's shortcuts down behind it. The
- * backdrop swallows a dropped file, so it never navigates away.
+ * `aria-modal` is what stands the canvas's shortcuts down behind it, and
+ * everything outside it is INERT while it is open (`useInertOutside` on its
+ * backdrop, the one stack every dialog shares), so Tab stays in the window —
+ * it walked from Start out into the toolbar and the canvas. The backdrop swallows a dropped file, so it never navigates away.
  */
 /**
  * The slides a STUDY session shows (every entry — `introInStudy`): all of
@@ -224,6 +227,8 @@ export function IntroWindow({ onClose, via = 'boot', study = false }: { onClose:
     evalLog('intro-open', { via, slide: slides[0].id, of: slides.length });
   }, [study, via, slides]);
 
+  const inertOutside = useInertOutside();
+
   useModalKeys(true, (e) => {
     if (e.key === 'Escape') {
       e.stopPropagation();
@@ -255,6 +260,7 @@ export function IntroWindow({ onClose, via = 'boot', study = false }: { onClose:
 
   return createPortal(
     <div
+      ref={inertOutside}
       className="csv-import-modal__backdrop"
       onClick={close}
       onDragOver={(e) => e.preventDefault()}

@@ -128,6 +128,25 @@ benchData/
     1.32–1.42), fBm (vec3) less so (p95 27.8 ms, drift 1.08); everything else
     kept p95 ≤ 15.6 ms.
 
+- **`galaxyxr-20261204/`** — Samsung Galaxy XR (its browser reports a
+  desktop-Linux Chrome 158 user agent and `qualcomm / adreno-7xx`, so again the
+  folder name is the provenance; the bench now asks for the headset's name).
+  - MicroPlane raw + suggestion + CSV + profile (19:48, GPU timestamps, not
+    quantized, `valid: true`, the eight noise nodes; the halves of every
+    shader's run agree within 2 %). It prices the app's `galaxyxr` row,
+    ratio-bridged like the Steam Frame's (`src/store/galaxyXrHeadset.test.ts`).
+    The device ran this bench at about 0.65× the Quest 3's time, evenly across
+    the noises and the flat baseline. A second, "All" run the same evening
+    (profile only, not committed: its raw file was not kept) read the noises up
+    to 11 % dearer, so treat single runs as ±10 %.
+  - InOut suggestion + CSV (named `desktop-browser`: the bench did not
+    recognise the headset). At 72 Hz, frames delivered in the 10 s per shader
+    (the CSV's `avgFps` drops the stalled frames as outliers, so use
+    `frameCount` ÷ 10): Perlin, Cell Noise and the cheap presets 70–71 fps,
+    fBm 67, Marble 63, Wood and fBm (vec3) 61, Gas Giant and Voronoi 59–60,
+    Crumpled Fabric 50. Frames lost follow the MicroPlane prices (rank
+    correlation 0.98 against the "All" run's profile).
+
 **A raw run carrying texture atoms changes what the test suite asserts.**
 `src/registry/textureSampleCost.test.ts` looks through this directory by file
 CONTENT, not by name. The moment a raw JSON here holds a `calib_tex_*` or

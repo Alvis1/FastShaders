@@ -17,8 +17,7 @@ import { t } from '@/i18n';
 import { graphToCode } from '@/engine/graphToCode';
 import { buildPreviewShaderModule } from '@/engine/tslToPreviewHTML';
 import { seedBounds } from '@/utils/uniformOverride';
-import { formatFieldNumber } from '@/utils/numberField';
-import { NumberField } from '@/components/inputs/NumberField';
+import { DragNumberInput } from '@/components/NodeEditor/inputs/DragNumberInput';
 import {
   CardSocketLabels,
   NoiseCardContent,
@@ -212,7 +211,7 @@ export function UniformScene() {
               </span>
             </div>
             <div className="shader-preview__uniform-controls">
-              <NumberField className="shader-preview__uniform-bound" tabIndex={-1} readOnly value={BOUNDS.min} step={1} text={formatFieldNumber(BOUNDS.min)} onText={noop} />
+              <DragNumberInput small inert history="none" className="shader-preview__uniform-bound" value={BOUNDS.min} step={1} title={t('Min', language)} onChange={noop} />
               <input
                 type="range"
                 className="shader-preview__uniform-slider"
@@ -223,7 +222,7 @@ export function UniformScene() {
                 value={shownValue}
                 onChange={noop}
               />
-              <NumberField className="shader-preview__uniform-bound" tabIndex={-1} readOnly value={BOUNDS.max} step={1} text={formatFieldNumber(BOUNDS.max)} onText={noop} />
+              <DragNumberInput small inert history="none" className="shader-preview__uniform-bound" value={BOUNDS.max} step={1} title={t('Max', language)} onChange={noop} />
               <button
                 type="button"
                 tabIndex={-1}

@@ -21,7 +21,7 @@
  *   afterInit?(renderer)      — after successful boot (e.g. idle render)
  *   readConfig()    — returns cfg; MUST carry frames/passes/warmup/stride,
  *                     MAY carry duration (ms cap per shader's measurement
- *                     loop; absent = frames-count only). Whole cfg lands
+ *                     loop; absent = SHADER_TIME_BOX_MS). Whole cfg lands
  *                     verbatim in the export's metadata.config.
  *   beforeRun?(cfg, renderer) / afterRun?(cfg, renderer)
  *                   — snap to / restore from measurement state
@@ -39,20 +39,45 @@
  *                       count, the metadata block, and the log/popup text
  *   gate            — { title, subtitle, buttonLabel } for createStartGate
  *
- * Measurement semantics (unchanged from the per-bench copies): warmup
- * batches at the user's minimum passes, per-shader two-level calibration
- * (bench-timing), then interleaved lo/hi batches (ABAB) so thermal drift
- * hits both slope levels symmetrically instead of biasing one. */
+ * Measurement semantics: one render timed alone sizes every batch under
+ * MAX_BATCH_MS (bench-timing), a time-boxed warmup, per-shader two-level
+ * calibration, then interleaved lo/hi batches (ABAB) so thermal drift hits
+ * both slope levels symmetrically instead of biasing one — for at most
+ * SHADER_TIME_BOX_MS (or the bench's `duration`), never under MIN_PAIRS. */
 
 import { WebGPURenderer } from 'three';
 import {
   statsFromTwoLevelRun, annotateMarginalCost, exportResults, exportProfile, storeBenchResult,
 } from './bench-stats.js';
-import { createBenchTimer, CALIBRATE_TARGET_MS } from './bench-timing.js';
+import { createBenchTimer, CALIBRATE_TARGET_MS, MAX_BATCH_MS } from './bench-timing.js';
 import {
   buildPicker, getSelectedIds, wireSettings,
-  createStartGate, showDonePopup,
+  createStartGate, showDonePopup, currentHeadset,
 } from './bench-ui.js';
+
+/* How long one shader may hold the bench. A slow shader is the EASY one to
+ * time — its price settles within a few pairs (on the Galaxy XR every heavy
+ * shader was within 3% of its final price after 5 of 60) — while only a cheap
+ * one needs many pairs, and a cheap one finishes its 60 well inside this box.
+ * MicroPlane had no box at all: a sixteen-Voronoi shader ran ~6 minutes. A
+ * bench's own `cfg.duration` (Static's) replaces it; MIN_PAIRS holds under
+ * either, so a slow shader is never priced from two pairs. */
+export const SHADER_TIME_BOX_MS = 6000;
+export const MIN_PAIRS = 8;
+/** Warmup is time-boxed too: five batches at the floor were five multi-second
+ *  blocks on the heaviest shader before a single pair was measured. */
+export const WARMUP_MAX_MS = 1000;
+/** Hand the browser a frame after this much back-to-back GPU work, so a
+ *  headset keeps drawing its view between batches instead of freezing. */
+const YIELD_EVERY_MS = 50;
+
+/** Next animation frame, or 50 ms when none comes (a hidden tab never runs rAF). */
+function yieldFrame() {
+  return new Promise(r => {
+    const t = setTimeout(r, 50);
+    requestAnimationFrame(() => { clearTimeout(t); r(); });
+  });
+}
 
 // Falls back to the parent document when the iframe lookup misses —
 // covers the case where the ShaderCarousel launcher has re-parented
@@ -113,13 +138,23 @@ export function createBenchDriver(spec) {
     try { mat = spec.applyShader(shaderDef); }
     catch (e) { log(`FAIL ${shaderDef.label}: ${e.message}`, 'err'); return null; }
 
-    // Warmup (compile + first-frame texture upload spikes)
-    for (let i = 0; i < cfg.warmup; i++) await timer.measure(cfg.passes);
+    // Size every batch BEFORE any long one runs: one render's cost decides
+    // how many passes fit MAX_BATCH_MS. The user's `passes` stays the minimum
+    // for every shader cheap enough to take it under that ceiling.
+    const ceiling = timer.batchCeiling(await timer.perRenderMs());
 
-    // Per-shader pass calibration: the user's `passes` setting is the
-    // minimum; bench-timing bumps until each batch spans CALIBRATE_TARGET_MS
-    // and returns the two slope levels (N and 2N).
-    const { passesLo, passesHi } = await timer.calibrate(cfg.passes);
+    // Warmup (compile + first-frame texture upload spikes), time-boxed.
+    const warmStart = performance.now();
+    for (let i = 0; i < cfg.warmup && running && (performance.now() - warmStart) < WARMUP_MAX_MS; i++) {
+      await timer.measure(Math.min(cfg.passes, ceiling));
+      await yieldFrame();
+    }
+    if (!running) { mat.dispose(); return null; }
+
+    // Per-shader pass calibration: bench-timing bumps a cheap shader up until
+    // each batch spans CALIBRATE_TARGET_MS, holds a slow one under the
+    // ceiling, and returns the two slope levels (N and 2N).
+    const { passesLo, passesHi } = await timer.calibrate(cfg.passes, ceiling);
     if (passesLo !== cfg.passes) {
       log(`  calibrated ${shaderDef.label} → ${passesLo}/${passesHi} passes per lo/hi batch`, 'info');
     }
@@ -128,11 +163,13 @@ export function createBenchDriver(spec) {
     // levels symmetrically instead of biasing one.
     const frames = [];
     const loTotals = [], hiTotals = [];
-    const durationCap = cfg.duration ?? Infinity;
+    const durationCap = cfg.duration ?? SHADER_TIME_BOX_MS;
     const start = performance.now();
+    let lastYield = start;
     let i = 0;
-    while (i < cfg.frames && (performance.now() - start) < durationCap && running) {
+    while (i < cfg.frames && running && (i < MIN_PAIRS || (performance.now() - start) < durationCap)) {
       const lo = await timer.measure(passesLo);
+      if (!running) break; // Stop lands between blocks, not after the pair
       const hi = await timer.measure(passesHi);
       loTotals.push(lo.totalMs);
       hiTotals.push(hi.totalMs);
@@ -144,7 +181,10 @@ export function createBenchDriver(spec) {
       $('hud-ft').textContent = (hi.totalMs / passesHi).toFixed(4) + ' ms';
       spec.onPair?.({ lo, hi, passesLo, passesHi });
       i++;
-      if (i % 5 === 0) await new Promise(r => setTimeout(r, 0));
+      if (performance.now() - lastYield >= YIELD_EVERY_MS) {
+        await yieldFrame();
+        lastYield = performance.now();
+      }
     }
 
     mat.dispose();
@@ -228,6 +268,10 @@ export function createBenchDriver(spec) {
         resolution: res,
         date: new Date().toISOString(),
         userAgent: navigator.userAgent,
+        // The headset the user named (bench-ui headset picker). The browser
+        // cannot tell: a Galaxy XR, a Steam Frame and a Quest 3 all report the
+        // same adapter, and the first two a desktop-Linux user agent.
+        headset: currentHeadset(),
         gpu: gpuInfo,
         adapterInfo,
         timingMethod: timer.timingMethod,
@@ -235,7 +279,10 @@ export function createBenchDriver(spec) {
         clockPinned: null,
         stereo: false,
         config: cfg,
-        calibration: { targetMs: CALIBRATE_TARGET_MS, maxPasses: timer.maxPasses(), method: 'two-level slope' },
+        calibration: {
+          targetMs: CALIBRATE_TARGET_MS, maxPasses: timer.maxPasses(), method: 'two-level slope',
+          maxBatchMs: MAX_BATCH_MS, shaderTimeBoxMs: cfg.duration ?? SHADER_TIME_BOX_MS, minPairs: MIN_PAIRS,
+        },
         notes: spec.report.notes,
       },
       shaders: results,
@@ -297,6 +344,7 @@ export function createBenchDriver(spec) {
     title: spec.gate.title,
     subtitle: spec.gate.subtitle,
     buttonLabel: spec.gate.buttonLabel,
+    headsetPicker: true,
     onStart: runBenchmark,
   });
 

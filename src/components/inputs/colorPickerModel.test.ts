@@ -618,7 +618,10 @@ describe('PaletteColorPicker style guards', () => {
     const width = Number(/width: (\d+)px;/.exec(pop)?.[1]);
     const padding = Number(/padding: (\d+)px;/.exec(pop)?.[1]);
     const content = width - 2 * padding - 2; // minus the 1px border per side
-    expect(content - row).toBeGreaterThanOrEqual(15); // classic scrollbar gutter
+    // Windows' classic scrollbar, which Firefox draws whatever reset.css says:
+    // the 15 this held left the six columns 2px short there, so the popover
+    // scrolled sideways the moment it scrolled at all.
+    expect(content - row).toBeGreaterThanOrEqual(17);
     expect(pop).toMatch(/overflow-y: auto;/);
     expect(pop, 'an unbounded popover cannot be scrolled back into view').toMatch(/max-height:/);
   });

@@ -6,8 +6,16 @@
  * the edge values it renders, so a detached <ReactFlow> alone wouldn't paint
  * correctly. Safe ONLY because the entry's first import, `nodeEditorBootstrap`,
  * disables graph autosave — see that file.
+ *
+ * The graph is a PICTURE: React Flow's viewport — every node and every wire —
+ * is inert, while the pane under it still pans and zooms. These are the REAL
+ * canvas nodes, not display copies, and React Flow drops the pointer on a node
+ * that is neither selectable nor draggable, but never the keyboard: Tab
+ * reached every number switch's sides, a group's collapse button, the
+ * Output's colour swatch and preview socket and a Note's text, and each wrote
+ * the store, which this viewer empties on close (2026-12-04).
  */
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { ReactFlow, ReactFlowProvider, Background, BackgroundVariant } from '@xyflow/react';
 import { useAppStore } from '@/store/useAppStore';
 // The shared registry — see flowTypes.ts for why this is imported rather than
@@ -18,6 +26,7 @@ import { useAppStore } from '@/store/useAppStore';
 // texture/preset (none contain a Sound node), so the light renders disabled.
 import { nodeTypes, edgeTypes } from '@/components/NodeEditor/flowTypes';
 import { useModalKeys } from '@/components/Modals/useModalKeys';
+import { useInertOutside } from '@/components/Modals/useInertOutside';
 import { isPassThroughNode } from '@/utils/passThrough';
 import type { AppNode, AppEdge } from '@/types';
 import './GraphModal.css';
@@ -50,12 +59,24 @@ export function GraphModal({ title, subtitle, nodes, edges, code, onClose }: Gra
   useModalKeys(true, (e) => {
     if (e.key === 'Escape') onClose();
   });
+  // The overview page behind it is inert: Tab walked from Close out to the
+  // page's search field.
+  const inertOutside = useInertOutside();
+
+  // React Flow's own layer class, found the way React Flow finds its label
+  // layer (`domNode.querySelector`). Nodes, wires and edge labels all live in
+  // it; the pane that pans and zooms is its parent, so it stays live.
+  const flowRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = flowRef.current?.querySelector<HTMLElement>('.react-flow__viewport');
+    if (viewport) viewport.inert = true;
+  }, []);
 
   const nodeCount = useMemo(() => nodes.filter((n) => n.type !== 'group' && !isPassThroughNode(n)).length, [nodes]);
   const groupCount = useMemo(() => nodes.filter((n) => n.type === 'group').length, [nodes]);
 
   return (
-    <div className="gm__backdrop" onClick={onClose}>
+    <div ref={inertOutside} className="gm__backdrop" onClick={onClose}>
       <div className="gm__panel" onClick={(e) => e.stopPropagation()}>
         <header className="gm__head">
           <div className="gm__titles">
@@ -72,7 +93,7 @@ export function GraphModal({ title, subtitle, nodes, edges, code, onClose }: Gra
           </button>
         </header>
 
-        <div className="gm__flow">
+        <div className="gm__flow" ref={flowRef}>
           <ReactFlowProvider>
             <ReactFlow
               nodes={nodes}

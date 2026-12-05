@@ -71,6 +71,7 @@ import {
 import { absoluteNodePosition, groupFrameSize } from '@/utils/groupFrame';
 import { splatStarterNode } from '@/utils/splatGraphStart';
 import type { AppEdge, AppNode, MaterialSettings } from '@/types';
+import { beforeDocumentReplaced, documentGraphArrivesLater } from '@/utils/documentReplace';
 
 /** Queue a counted limit notice; a zero count queues nothing. */
 function enqueueCount(
@@ -138,6 +139,8 @@ function ingestImages(
  * that did from leaving half a document behind — the embed bridge's failed
  * open keeps the document the editor held. `keepPreviewMesh` is
  * importShaderText's: the model is cleared with the other writes.
+ * `beforeWrite` is importShaderText's too: it runs between the read and the
+ * first write, after the outgoing document has been backed up.
  */
 function applyProjectToStore(
   project: FastShadersProject,
@@ -145,6 +148,7 @@ function applyProjectToStore(
   nameFallback = '',
   freshHistory = false,
   keepPreviewMesh = false,
+  beforeWrite?: () => void,
 ): void {
   const store = useAppStore.getState();
 
@@ -187,6 +191,11 @@ function applyProjectToStore(
   const prunedEdges = pruneOrphanMaterialEdges(nodes, split.edges).edges;
 
   // ── The writes, from here on: the block has been read whole. ──
+  // The outgoing document is backed up before anything of it is replaced.
+  beforeDocumentReplaced('import');
+  // The caller's first write (the zip's or GLB restore's model), now that
+  // nothing can refuse the block.
+  beforeWrite?.();
   // A text import carries no model (importShaderText says why it goes).
   if (!keepPreviewMesh) store.setPreviewMesh(null);
   if (!freshHistory) store.pushHistory();
@@ -289,6 +298,7 @@ export function commitGlbImport(
     return;
   }
 
+  beforeDocumentReplaced('model-materials');
   useAppStore.getState().setPreviewMesh(mesh);
 
   // The same ingestion passes every other path runs on arriving nodes: folded
@@ -339,6 +349,7 @@ export function commitGlbImport(
  * tick, so the pane never sees the cleared graph without it.
  */
 export function startSplatGraph(): void {
+  beforeDocumentReplaced('splat');
   useAppStore.getState().pushHistory();
   useAppStore.setState({
     nodes: [splatStarterNode()],
@@ -448,6 +459,15 @@ function droppedCodeReason(dropped: readonly string[]): string {
  * module scope opened without an error and went back reading `K` with nothing
  * declaring it. Needs the converter chunk (`preloadShaderImport`); without it
  * the import throws SHADER_CONVERTER_MISSING.
+ *
+ * `beforeWrite`: the caller's own first write, run once the text has been
+ * read whole (a block's read phase, a bare script's refusal checks) and the
+ * outgoing document backed up (`beforeDocumentReplaced`), before the import
+ * writes anything. The zip and GLB-restore paths swap the preview model there
+ * — never before calling this: an import that throws while it reads then
+ * leaves the model, the canvas and the document's backup identity as they
+ * were (a model swapped first stayed on screen, and the backups had already
+ * moved on to a new document that never arrived).
  */
 export function importShaderText(
   text: string,
@@ -459,6 +479,7 @@ export function importShaderText(
     parsed?: ReturnType<typeof extractProjectState>;
     freshHistory?: boolean;
     refuseDroppedCode?: boolean;
+    beforeWrite?: () => void;
   },
 ): 'project' | 'script' {
   const projectResult = opts?.parsed !== undefined ? opts.parsed : extractProjectState(text);
@@ -475,9 +496,18 @@ export function importShaderText(
   // must not wipe it — and for a block with the rest of its writes, once the
   // block has been read whole (applyProjectToStore).
   if (projectResult) {
-    applyProjectToStore(projectResult.project, projectResult.stripped, opts?.nameFallback ?? '', freshHistory, opts?.keepPreviewMesh === true);
+    applyProjectToStore(projectResult.project, projectResult.stripped, opts?.nameFallback ?? '', freshHistory, opts?.keepPreviewMesh === true, opts?.beforeWrite);
     return 'project';
   }
+  // A bare script keeps the new document's identity even when its graph never
+  // lands (its converter chunk fails, or its code→graph pass refuses the
+  // text): the writes below — the model, the file's name, and on a refused
+  // pass its code — are the editor's by then, so taking the outgoing id back
+  // would let the next refresh write that half-opened state over the backup of
+  // the shader it replaced. At worst one shader takes two of the ring's slots.
+  beforeDocumentReplaced('import');
+  documentGraphArrivesLater();
+  opts?.beforeWrite?.();
   if (!opts?.keepPreviewMesh) useAppStore.getState().setPreviewMesh(null);
   // A bare script's graph does not exist yet; the canvas ARMS its fit on this
   // event. Announced BEFORE the conversion, which may land a tick later: a
@@ -763,12 +793,15 @@ export async function importShaderZip(
   // carrying a project block never reaches the converter, so it never loads it.
   if (!script.includes('FASTSHADERS_PROJECT_V1')) await preloadShaderImport();
 
-  // Set (or CLEAR) the mesh BEFORE the text import, so the prefs re-read that
-  // applyProjectToStore dispatches describes the archive's own model.
-  useAppStore.getState().setPreviewMesh(mesh);
+  // Set (or CLEAR) the mesh as the import's FIRST write (`beforeWrite`): after
+  // the script has been read whole and the outgoing document backed up while
+  // it still shows its own model, and before the rest, so the prefs re-read
+  // that applyProjectToStore dispatches describes the archive's own model. A
+  // script that throws while it is read changes nothing, the model included.
   const imported = importShaderText(script, {
     keepPreviewMesh: true,
     nameFallback: opts?.nameFallback,
+    beforeWrite: () => useAppStore.getState().setPreviewMesh(mesh),
   });
   if (mesh) showCustomMesh();
   // Only once the shader has loaded — an import that threw above must not
@@ -779,6 +812,30 @@ export async function importShaderZip(
     ]);
   }
   return imported;
+}
+
+/**
+ * Bring a shader backup back (src/backup/shaderBackups.ts): `text` is the
+ * stored project block, already `extractProjectState`d into `parsed`. It goes
+ * through the import every opened file takes — the same sanitizers, ONE undo
+ * entry — and the model through `createPreviewMesh` (the caller's
+ * `recordToMesh`). The restored shader is a NEW document (a fresh id), so the
+ * backup stays as it was — a restore point that a Cmd+Z, or more work, never
+ * overwrites.
+ *
+ * The model is swapped only once the import has returned: the import reads
+ * the whole block before it writes, so a block it refuses leaves the canvas
+ * AND the model as they were. The outgoing document is backed up first.
+ */
+export function restoreBackupDocument(
+  text: string,
+  parsed: NonNullable<ReturnType<typeof extractProjectState>>,
+  mesh: PreviewMesh | null,
+): void {
+  beforeDocumentReplaced('restore');
+  importShaderText(text, { parsed, keepPreviewMesh: true });
+  useAppStore.getState().setPreviewMesh(mesh);
+  if (mesh) showCustomMesh();
 }
 
 /* ── the dropped-shader dialog: OPEN and ADD ─────────────────────────────── */
@@ -1047,8 +1104,14 @@ export async function importShaderGlb(
   if ('error' in created) return { ok: false, reason: 'mesh-refused', refusal: created.refusal };
   if (opts?.signal?.aborted) return { ok: false, reason: 'aborted' };
 
-  useAppStore.getState().setPreviewMesh(created.mesh);
-  const imported = importShaderText(text, { keepPreviewMesh: true });
+  // The model is the import's FIRST write (`beforeWrite`, the zip's rule): a
+  // block that throws while it is read leaves the model and the document as
+  // they were, and the outgoing one is backed up with its own model.
+  const restoredMesh = created.mesh;
+  const imported = importShaderText(text, {
+    keepPreviewMesh: true,
+    beforeWrite: () => useAppStore.getState().setPreviewMesh(restoredMesh),
+  });
   showCustomMesh();
   return {
     ok: true,

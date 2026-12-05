@@ -312,8 +312,44 @@ describe('podest.html wiring (source pins)', () => {
     expect(loadModel.indexOf('state.modelBytes = ')).toBeGreaterThan(drop);
   });
 
-  it('the work folder still lists no .glb, and no podest document spells the model opt-in', () => {
-    expect(page).toMatch(/function isWorkName\(n\) \{ return \(isShaderName\(n\) && extOf\(n\) !== "txt"\) \|\| extOf\(n\) === "zip"; \}/);
+  // The work folder lists models too (owner, 2026-12-01), so a FastShaders
+  // .glb in it carries a shader. Nobody is there to ask on a Cycle tick, so
+  // the folder asks ONCE at the pick, and a model entry runs the shader inside
+  // it only under that yes — never a confirm per entry, never without one.
+  it('the work folder runs a .glb shader only under the one question asked at the pick', () => {
+    expect(page).toMatch(/function isWorkName\(n\) \{ return \(isShaderName\(n\) && extOf\(n\) !== "txt"\) \|\| extOf\(n\) === "zip" \|\| isModelName\(n\); \}/);
+    const setList = between('  function setWorkList(entries) {', '  function loadWorkEntry(');
+    const ask = setList.indexOf('workRunsGlbShaders = ');
+    expect(ask).toBeGreaterThan(-1);
+    expect(setList.slice(ask)).toMatch(/extOf\(w\.name\) === "glb"; \}\) &&\s+window\.confirm\(/);
+    expect(setList.indexOf('loadWorkEntry(0)')).toBeGreaterThan(ask);
+    const model = between('  function loadWorkModel(f, seq, fromCycle) {', '  function stepWork(');
+    expect(model).not.toContain('window.confirm(');
+    expect(model).toContain('if (seq !== loadSeq) return;');
+    expect(model).toContain('var glbShader = workRunsGlbShaders && fsr.state === "ok" && fsr.moduleText !== null;');
+    expect(model.indexOf('loadShaderText(fsr.moduleText, f.name, fsr.projectText)')).toBeGreaterThan(model.indexOf('var glbShader'));
+    expect(model).toContain('} else if (!fromCycle) noteRestoreLimits(true, glbShader);');
+    expect(between('  function loadWorkEntry(', '  function loadWorkModel(')).toContain('loadWorkModel(f, seq, fromCycle)');
+  });
+
+  // ← → step the folder like ◀ ▶, from the page and — forwarded, since a click
+  // on the 3D view moves the focus into it — from the stage frame.
+  it('the arrow keys step the work folder, from the page and from the stage', () => {
+    expect(page).toContain('toParent({type:"fs:arrow",dir:e.key==="ArrowLeft"?-1:1})');
+    expect(page).toContain('if (m.dir === 1 || m.dir === -1) keyStepWork(m.dir);');
+    const handler = between('  window.addEventListener("keydown", function (e) {\n    if (e.key !== "ArrowLeft"', '  cycleShuffle.checked');
+    expect(handler).toContain('/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)');
+    expect(handler).toContain('el === animTimelineEl');
+    expect(handler).toContain('keyStepWork(e.key === "ArrowLeft" ? -1 : 1)');
+    expect(page).toMatch(/function keyStepWork\(dir\) \{[\s\S]{0,120}t - lastKeyStep < 250\) return;/);
+    // With nothing to step through (no folder, or one file) the key is never taken: it keeps its own job (the side
+    // panel's scroll), so the folder test comes BEFORE the preventDefault.
+    const guard = handler.indexOf('if (workList.length < 2) return;');
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(handler.indexOf('e.preventDefault();'));
+  });
+
+  it('no podest document spells the model opt-in', () => {
     expect(page).not.toMatch(/src\s*:\s*['"]?model\b/i);
   });
 });

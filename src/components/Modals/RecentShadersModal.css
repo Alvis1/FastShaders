@@ -1,0 +1,54 @@
+/* The Recent list (RecentShadersModal): one row per kept shader — its name and
+   when / how big on the left, Restore (or "On the canvas") on the right. The
+   panel, title, message and buttons are the shared CsvImportModal.css ones. */
+.recent-shaders {
+  width: min(480px, 92vw);
+}
+
+.recent-shaders__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.recent-shaders__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.recent-shaders__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recent-shaders__name {
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-shaders__meta {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.recent-shaders__row .csv-import-modal__button {
+  flex: none;
+}
+
+.recent-shaders__current {
+  flex: none;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  padding: 0 12px;
+}

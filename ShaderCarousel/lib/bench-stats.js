@@ -328,7 +328,12 @@ export function buildSuggestion(data, sourceName) {
       bench: md.bench,
       source: sourceName,
       generatedAt: new Date().toISOString(),
-      device: md.gpu || md.headset || 'unknown',
+      // The headset the user named wins: the adapter string is the same on a
+      // Quest 3, a Steam Frame and a Galaxy XR. FastShaders labels an
+      // imported profile with this field.
+      device: md.headset || md.gpu || 'unknown',
+      headset: md.headset ?? null,
+      gpu: md.gpu ?? null,
       adapterInfo: md.adapterInfo ?? null,
       browser: md.userAgent ?? null,
       timingMethod: md.timingMethod ?? 'wallclock-fence',

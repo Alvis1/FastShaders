@@ -11,7 +11,9 @@ import { createLazyGate, createLazyIdleWrite, type LazyGate } from '@/utils/lazy
 import { TEXTURE_BUDGET_MARK, SAMPLED_TEXTURE_STAGE_LIMIT } from '@/engine/textureBudget';
 import { formatFieldNumber, parseFieldNumber } from '@/utils/numberField';
 import { arrowDirection } from '../keyboardNav';
-import { rowStyle, labelStyle, fieldStyle, hintStyle } from './menuShared';
+import { DrumShadow, DrumSide } from '../inputs/DragNumberInput';
+import { PRESS_TURN } from '../inputs/drumRidges';
+import { rowStyle, labelStyle, hintStyle } from './menuShared';
 
 /**
  * The ONE shell the Color Ramp and RGB Curves editors share: their history
@@ -552,6 +554,14 @@ export interface LazyNumberFieldProps {
  * already written; Escape ends its edit as Enter would. Without this, Escape
  * did neither, and the next blur in the menu (a marker press) committed the
  * abandoned value.
+ *
+ * It wears the ROLLING SWITCH every number field is (owner, 2026-12-04: "Add
+ * the roller in all location where there is a number"; inputs/DragNumberInput
+ * .tsx): this input is the plate, and a press on a ridged side steps it once —
+ * written and finished at once, as a marker nudge is (a Position that passes a
+ * neighbour re-sorts then, like one). It stays a TYPED field: no drag on the
+ * plate, which here is text to click into (the marker and the plot are what
+ * drag), and its text is the number itself, never the switch's rounded "0.0".
  */
 export function LazyNumberField({ label, value, min, max, step = 0.01, onPropose, onFinish, live = true, fieldId }: LazyNumberFieldProps) {
   const [editText, setEditText] = useState<string | null>(null);
@@ -586,40 +596,65 @@ export function LazyNumberField({ label, value, min, max, step = 0.01, onPropose
     const n = parse(raw);
     if (n !== null) onPropose(n);
   };
+  // The switch's drum (DragNumberInput): turned by a press on a side, by
+  // nothing else. Its sides are named in the subscribed language (DrumSide).
+  const [turn, setTurn] = useState(0);
+  const language = useAppStore((s) => s.language);
+  // One step from what the field shows (a draft too), proposed and finished at
+  // once. At a bound nothing moves: no write and no turn.
+  const pressSide = (e: ReactPointerEvent, dir: 1 | -1) => {
+    // The focus stays where it is: a typed draft is stepped, not blurred away.
+    e.preventDefault();
+    const from = parse(draftRef.current ?? formatFieldNumber(value)) ?? value;
+    const next = clamp(from + dir * step);
+    if (draftRef.current === null && next === value) return;
+    setTurn((tn) => tn + dir * PRESS_TURN);
+    edit(formatFieldNumber(next));
+    commit();
+  };
+  const shown = editText ?? formatFieldNumber(value);
 
   return (
     <div style={rowStyle}>
       <label style={labelStyle}>{label}</label>
-      <input
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        spellCheck={false}
-        role="spinbutton"
-        aria-label={label}
-        aria-valuenow={Number.isFinite(value) ? value : undefined}
-        aria-valuemin={min}
-        aria-valuemax={max}
-        data-fs-lut-field={fieldId}
-        value={editText ?? formatFieldNumber(value)}
-        onChange={(e) => edit(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === 'Enter') commit();
-          else if (e.key === 'Escape') {
-            setDraft(null);
-            e.currentTarget.blur();
-          } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
-            // Alt/Ctrl/Cmd+Arrow move the caret (with Shift, select to there): the app-wide rule, fieldKeyAction.
-            e.preventDefault();
-            const from = parse(draftRef.current ?? formatFieldNumber(value)) ?? value;
-            const d = (e.shiftKey ? step * 10 : step) * (e.key === 'ArrowUp' ? 1 : -1);
-            edit(formatFieldNumber(clamp(from + d)));
-          }
-        }}
-        onBlur={commit}
-        style={fieldStyle}
-      />
+      <span className="drag-num drag-num--typed">
+        <DrumSide side={-1} turn={turn} language={language} onPress={(e) => pressSide(e, -1)} />
+        <span className="drag-num__value">
+          <input
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            spellCheck={false}
+            role="spinbutton"
+            aria-label={label}
+            aria-valuenow={Number.isFinite(value) ? value : undefined}
+            aria-valuemin={min}
+            aria-valuemax={max}
+            data-fs-lut-field={fieldId}
+            value={editText ?? formatFieldNumber(value)}
+            onChange={(e) => edit(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Enter') commit();
+              else if (e.key === 'Escape') {
+                setDraft(null);
+                e.currentTarget.blur();
+              } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+                // Alt/Ctrl/Cmd+Arrow move the caret (with Shift, select to there): the app-wide rule, fieldKeyAction.
+                e.preventDefault();
+                const from = parse(draftRef.current ?? formatFieldNumber(value)) ?? value;
+                const d = (e.shiftKey ? step * 10 : step) * (e.key === 'ArrowUp' ? 1 : -1);
+                edit(formatFieldNumber(clamp(from + d)));
+              }
+            }}
+            onBlur={commit}
+            className="drag-num__plate drag-num__edit"
+            style={{ width: `calc(${shown.length + 1}ch + 6px)` }}
+          />
+        </span>
+        <DrumSide side={1} turn={turn} language={language} onPress={(e) => pressSide(e, 1)} />
+        <DrumShadow />
+      </span>
     </div>
   );
 }

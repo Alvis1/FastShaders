@@ -26,7 +26,16 @@
   border-radius: var(--border-radius-md);
   box-shadow: var(--shadow-float);
   overflow: hidden;
-  min-width: 260px;
+  /* The menu is never narrower than 260px, but that floor is NOT a min-width
+     here: it is the list's ::before (below). MEASURED in WebKit (Safari, the
+     macOS desktop app): a min-width on this flex box lays the scrolling list's
+     rows out at the width they had BEFORE the vertical scrollbar appeared and
+     never again, so every menu held at 260px that also scrolled (Colormap,
+     Data Viz, Sound…) carried a 6px horizontal scrollbar. A floor made of the
+     list's own CONTENT sizes the box the way a wide menu is sized, which
+     WebKit gets right. Chromium was correct either way. The rows' width at
+     that floor: 260px less the two 1px borders. */
+  --menu-floor: 258px;
   /* Never taller than the viewport — ContextMenu.tsx clamps x/y to keep the
      menu on-screen, and this keeps it from overflowing on short windows. */
   max-height: min(520px, calc(100vh - 16px));
@@ -157,8 +166,23 @@
      are label + fixed-width field pairs, so without this the label is what
      gives — squeezed to one word per line — while the field stays put. */
   overflow-x: auto;
+  /* That horizontal scroll is for a window narrower than the menu, never for
+     the vertical scrollbar: a menu that scrolls is as wide as its rows PLUS the
+     bar. Chromium and WebKit size it so by themselves; Firefox does not, and
+     gets the room reserved in reset.css. */
   flex: 1;
   min-height: 0;
+}
+
+/* The menu's 260px floor (see .context-menu), held by the list's content: an
+   empty line exactly as wide as the rows at that floor. A menu at the floor
+   that scrolls grows by its bar (266px with the app's 6px one) rather than
+   squeezing its rows. The add-node menu's explicit 280px is wider, so there it
+   does nothing. */
+.context-menu__list::before {
+  content: '';
+  display: block;
+  width: var(--menu-floor);
 }
 
 /* Rows hold their natural width so the list genuinely overflows (and can be
@@ -257,7 +281,7 @@
 
 @media (pointer: coarse) {
   .context-menu {
-    min-width: 300px;
+    --menu-floor: 298px; /* a 300px menu */
   }
   .context-menu__item {
     padding: var(--space-3) var(--space-4);
@@ -282,13 +306,13 @@
    has to stay reachable. */
 .context-menu__construction {
   padding: var(--space-2) var(--space-3);
-  /* = .context-menu's own min-width, so the block can never be what widens the
-     menu. A MAX-width and not just a min-width of 0, because the two do
+  /* = the rows' width at the menu's 260px floor (--menu-floor, published by
+     .context-menu), so the block can never be what widens the menu. A MAX-width and not just a min-width of 0, because the two do
      different jobs here: the menu is a shrink-to-fit fixed box, so its width
      is the max-content CONTRIBUTION of its children, and only a max-width
      clamps that contribution. Without this the unbroken method chain measured
      898px and the menu opened at 926px (measured in Chromium). */
-  max-width: 260px;
+  max-width: var(--menu-floor);
 }
 
 /* Beats `.context-menu:not(.context-menu--add-node) .context-menu__list > *`,
@@ -339,6 +363,8 @@
   gap: 4px;
   max-height: 148px;
   overflow-y: auto;
+  /* Its width is its four columns, so Firefox gets its scrollbar's room
+     reserved (reset.css) or the bar would scroll the grid sideways. */
   padding: var(--space-1) var(--space-3);
 }
 .context-menu .context-menu__texture-cell {

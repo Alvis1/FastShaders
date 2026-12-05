@@ -152,6 +152,8 @@ import { filePictureOrientation } from '@/utils/pictureOrientation';
 import { transposeCsv, type ParsedCsv } from '@/utils/csvParser';
 import { NOTE_BODY_COLOR, NOTE_HEADER_COLOR, NOTE_HEIGHT, NOTE_WIDTH } from '@/utils/noteDefaults';
 import { linkLanguage, searchWithoutLang } from '@/utils/linkLanguage';
+import { beforeDocumentReplaced } from '@/utils/documentReplace';
+import { persistDocumentId } from '@/backup/documentIdentity';
 
 /**
  * A user-saved group: the group node + every member node + every edge that lives
@@ -1157,6 +1159,7 @@ function saveGraph(
       nodes,
       build: (storeImages) => graphPayload(nodes, edges, drawings, palettes, storeImages),
     }));
+    persistDocumentId();
     return;
   }
   // Node env (tests) has no localStorage at all — that's not a quota
@@ -1176,6 +1179,9 @@ function saveGraph(
     // Pure ASCII, or one Latvian letter doubles the value's cost in WebKit —
     // see utils/asciiStorage.ts.
     localStorage.setItem(STORAGE_KEY, toAsciiStorageJson(payload));
+    // The id of the document this graph is, written in the SAME step: a reload
+    // must find the id of the graph it restores (src/backup/documentIdentity.ts).
+    persistDocumentId();
     graphQuotaWarned = false;
     graphQuotaBlockedAtImageChars = null;
   } catch {
@@ -2496,6 +2502,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   newGraph: () => {
     evalLog('new-graph');
+    // The shader being thrown away is backed up first (src/backup/shaderBackups.ts).
+    beforeDocumentReplaced('new');
     // The name resets too, and that is load-bearing rather than tidiness: the
     // shader name is what every export path turns into a FILE name, and the
     // desktop Work folder now adopts the opened file's name on load (see
@@ -3009,6 +3017,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   startTutorial: (id) => {
     const { nodes, edges, drawings } = get();
     if (graphIsBlank(nodes, edges, drawings)) {
+      beforeDocumentReplaced('lesson');
       set((state) => tutorialTakeover(state, id));
       evalLog('tutorial-start', { lesson: id });
       announceTutorialTakeover();
@@ -3019,6 +3028,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   confirmTutorial: () => {
     const t = get().tutorial;
     if (!t || t.phase !== 'ask') return;
+    // The lesson takes over the canvas: the shader on it is backed up first.
+    beforeDocumentReplaced('lesson');
     set((state) => tutorialTakeover(state, t.id));
     evalLog('tutorial-start', { lesson: t.id });
     announceTutorialTakeover();

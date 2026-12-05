@@ -35,7 +35,8 @@ const EDIT_DECIMALS = 4;
  * row then writes nothing — an imported Offset (the turn's pivot term makes it
  * 0.30358983848622445) would otherwise become 0.3036 on a click in and out,
  * with an undo entry, and no longer export back to the model's own KHR offset.
- * A commit of the exact stored number still writes, as the row always has.
+ * The exact stored number never reaches the row: since 2026-12-04 the switch
+ * itself commits nothing a typed number would not change (`commitEdit`).
  */
 export function isRoundingOnlyCommit(v: number, stored: number): boolean {
   const f = 10 ** EDIT_DECIMALS;

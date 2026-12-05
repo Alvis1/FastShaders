@@ -133,6 +133,7 @@
   max-width: 260px;
   max-height: 260px;
   overflow-y: auto;
+  /* Sized to its rows: Firefox gets its scrollbar's room reserved (reset.css). */
   padding: 3px;
   border: 1px solid var(--border-default);
   border-radius: var(--border-radius-sm);

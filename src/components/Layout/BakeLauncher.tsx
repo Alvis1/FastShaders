@@ -12,6 +12,7 @@ import { isEmbedMode } from '@/embed/embedMode';
 import { t } from '@/i18n';
 import { lazyOr } from '@/utils/lazyOr';
 import { useModalKeys } from '@/components/Modals/useModalKeys';
+import { useInertOutside } from '@/components/Modals/useInertOutside';
 import '@/components/Modals/CsvImportModal.css';
 
 interface DialogProps {
@@ -22,12 +23,13 @@ interface DialogProps {
 /** What shows when the dialog's chunk cannot be fetched — the app has no error boundary. */
 function BakeUnavailable({ onClose }: DialogProps) {
   const language = useAppStore((s) => s.language);
+  const inertOutside = useInertOutside();
   useModalKeys(true, (e) => {
     if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
     if (e.key !== 'Tab') e.stopPropagation();
   }, true);
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={onClose}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={onClose}>
       <div className="csv-import-modal__panel" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <div className="csv-import-modal__message">
           {t('Bake to texture could not be loaded. Reload the page and try again.', language)}

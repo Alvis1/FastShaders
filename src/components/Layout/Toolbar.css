@@ -422,6 +422,7 @@ button.toolbar__sc-link.toolbar__wf-caret {
   min-width: 300px;
   max-height: 60vh;
   overflow-y: auto;
+  /* Sized to its rows: Firefox gets its scrollbar's room reserved (reset.css). */
 }
 
 /* Shader rows are <button>s reusing the .toolbar__local-row card look —

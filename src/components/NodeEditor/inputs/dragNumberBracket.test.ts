@@ -104,4 +104,13 @@ describe('DragNumberInput source guards', () => {
     // pointerdown rebuilds dragRef wholesale; the flag must be in that literal.
     expect(src).toMatch(/isDown: true,\s*bracketed: false,/);
   });
+
+  it('a release ends only a press the slot took: a click inside the open edit box keeps what was typed', () => {
+    // The edit box sits inside the slot, so a click in it (to place the caret) releases on the slot too. Its press
+    // starts nothing while the box is open, and without the guard that release reopened the box from the stored
+    // value, throwing the typed text away. Read with the comments removed.
+    const bare = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    expect(bare).toMatch(/const onPointerUp = useCallback\(\s*\(e: React\.PointerEvent\) => \{\s*if \(!dragRef\.current\.isDown\) return;/);
+    expect(bare).toContain('if (editing || inert) return;');
+  });
 });

@@ -3,6 +3,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { t } from '@/i18n';
 import { MAX_COLUMNS } from '@/utils/csvParser';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 
 /**
@@ -16,6 +17,7 @@ export function CsvImportModal() {
   const resolve = useAppStore((s) => s.resolveCsvImport);
   const language = useAppStore((s) => s.language);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
 
   useModalKeys(!!head, (e) => {
     if (e.key === 'Escape') resolve('cancel');
@@ -34,7 +36,7 @@ export function CsvImportModal() {
   const canTranspose = head.rowCount <= MAX_COLUMNS;
 
   return (
-    <div className="csv-import-modal__backdrop" onClick={() => resolve('cancel')}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={() => resolve('cancel')}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel"

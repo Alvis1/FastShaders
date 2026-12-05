@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { t, type Language } from '@/i18n';
 import type { CostProfile } from '@/utils/costOverride';
 import { useModalKeys } from './useModalKeys';
+import { useInertOutside } from './useInertOutside';
 import './CsvImportModal.css';
 import './CostProfileModal.css';
 
@@ -40,6 +41,7 @@ export function CostProfileModal({
   const [scope, setScope] = useState<ExportScope>(activeProfile ? 'current' : 'all');
   const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const inertOutside = useInertOutside();
 
   // Focus the field (or the panel) so keyboard users land inside the dialog
   // and screen readers announce it, rather than being left on the canvas.
@@ -64,7 +66,7 @@ export function CostProfileModal({
   };
 
   return createPortal(
-    <div className="csv-import-modal__backdrop" onClick={onClose}>
+    <div ref={inertOutside} className="csv-import-modal__backdrop" onClick={onClose}>
       <div
         ref={panelRef}
         className="csv-import-modal__panel"
