@@ -91,6 +91,8 @@ import {
 import { connectedUniformNamesKey, ALL_UNIFORMS } from '@/utils/connectedUniforms';
 import { evaluateEdgeSource, getTargetEdges, getUnwrappedEdges } from '@/engine/cpuEvaluator';
 import { isSoundUniformName } from '@/utils/soundAnalysis';
+import { GALEA_NODE_TYPE, isGaleaUniformName, readGaleaSettings } from '@/utils/galeaOutputs';
+import { useGaleaPump } from './useGaleaPump';
 import { readSoundSettings } from '@/utils/soundSettings';
 import { useSoundPump } from './useSoundPump';
 import { SoundControl } from './SoundControl';
@@ -522,6 +524,18 @@ function fetchObjText(geometry: 'bunny'): Promise<string> {
  * See the call site for why this returns a joined string rather than an object,
  * and why absent keys are spelled `NaN` rather than `''`.
  */
+/**
+ * The first Galea node's stored settings as ONE value-comparable string, or ''
+ * when the graph holds none — a narrow selector, so a drag re-renders nothing.
+ * First in array order, the singleton rule's own choice (`findSingletonNode`).
+ */
+function galeaSettingsKey(s: { nodes: AppNode[] }): string {
+  const n = s.nodes.find((x) => x.data.registryType === GALEA_NODE_TYPE);
+  if (!n) return '';
+  const g = readGaleaSettings(getNodeValues(n));
+  return [g.eegFilter, g.eegRegion, g.emgMode, g.smoothing, g.range].join('|');
+}
+
 function liveAudioSettingsKey(s: { nodes: AppNode[]; edges: AppEdge[] }): string {
   const n = s.nodes.find((x) => x.data.registryType === 'soundNode');
   if (!n) return '';
@@ -1595,6 +1609,15 @@ export function ShaderPreview() {
     return readSoundSettings({ smoothing, gain });
   }, [micSettingsKey]);
 
+  // The Galea node's settings, by the same narrow-selector rule. The key holds
+  // only strings the enum decoder produced, so parsing it back is exact.
+  const galeaKey = useAppStore(galeaSettingsKey);
+  const hasGaleaNode = galeaKey !== '';
+  const galeaSettings = useMemo(() => {
+    const [eegFilter, eegRegion, emgMode, smoothing, range] = galeaKey.split('|');
+    return readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range });
+  }, [galeaKey]);
+
   const allUniforms = useMemo(() => extractUniforms(debouncedPreviewCode), [debouncedPreviewCode]);
 
   /**
@@ -1622,7 +1645,22 @@ export function ShaderPreview() {
   );
 
   /**
-   * Every uniform the shader has, minus the Sound node's. Connection-agnostic
+   * The Galea node's uniforms in the CURRENT shader: the Galea pump's targets,
+   * split off exactly as Sound's are and for the same reasons (below). Gated on
+   * the graph really holding a Galea node, since an emitted
+   * `const galea1_alpha = uniform(0);` and a user property of that name are
+   * the same text.
+   */
+  const galeaUniformNames = useMemo(
+    () =>
+      hasGaleaNode
+        ? allUniforms.filter((u) => isGaleaUniformName(u.name)).map((u) => u.name)
+        : [],
+    [allUniforms, hasGaleaNode],
+  );
+
+  /**
+   * Every uniform the shader has, minus the Sound and Galea nodes'. Connection-agnostic
    * ON PURPOSE — this is the list the override bookkeeping works from, so a
    * value tuned on a property that is currently hidden from the overlay still
    * counts as an override rather than lurking unflagged.
@@ -1648,9 +1686,10 @@ export function ShaderPreview() {
     //     that has no `value` to bake it into.
     // It also covers the ALL_UNIFORMS branch below, where a graph with no
     // property nodes would otherwise fall through to "show everything".
-    const liveNames = new Set(soundUniformNames);
+    // The Galea node's are split off with them: a pump drives those too.
+    const liveNames = new Set([...soundUniformNames, ...galeaUniformNames]);
     return allUniforms.filter((u) => !liveNames.has(u.name));
-  }, [allUniforms, soundUniformNames]);
+  }, [allUniforms, soundUniformNames, galeaUniformNames]);
 
   // The overlay ROWS: only properties whose node has at least one outgoing edge
   // (i.e. is connected). BOTH property kinds must be scanned: with only
@@ -1664,6 +1703,12 @@ export function ShaderPreview() {
   }, [nonMicUniforms, connectedPropNamesKey]);
 
   const mic = useSoundPump({ iframeRef, soundUniformNames, settings: micSettings });
+  // The Galea pump: posts the stream's values, and can never start a stream
+  // (the node's arm light is the one path — useGaleaPump.ts).
+  const galea = useGaleaPump({ iframeRef, galeaUniformNames, hasGaleaNode, settings: galeaSettings });
+  // For the message handler below, which must not re-bind on a graph edit.
+  const hasGaleaNodeRef = useRef(hasGaleaNode);
+  useEffect(() => { hasGaleaNodeRef.current = hasGaleaNode; }, [hasGaleaNode]);
 
   // Per-uniform min/max — persisted across reloads, keyed by uniform name
   const [showUniforms, setShowUniforms] = useState(true);
@@ -2048,15 +2093,18 @@ export function ShaderPreview() {
           const info = uniformInfoRef.current.get(name);
           if (!info) continue;
           if (typeof value !== (info.kind === 'color' ? 'string' : 'number')) continue;
-          // The rAF pump is the only thing that may write a live-audio uniform
-          // (the Sound node's). uniformValues should never contain one (they
+          // A pump is the only thing that may write a live uniform (the
+          // Sound node's, the Galea node's). uniformValues should never contain one (they
           // are filtered out of `uniforms` before anything can store them), but
           // this map is `usePersistedState` with reloadOnProjectImport — an
           // imported project writes it — so an attacker-supplied
           // fs:previewUniformValues could otherwise pin one at a fixed value
           // after every rebuild. Defence in depth, one line; deliberately the
-          // BROAD predicate, so it cannot fall behind the split above.
-          if (isSoundUniformName(name)) continue;
+          // BROAD predicate, so it cannot fall behind the split above. Galea's
+          // is gated on the graph really holding the node, as its split is: a
+          // user property that merely carries such a name stays an ordinary
+          // uniform, tuned value and all.
+          if (isSoundUniformName(name) || (hasGaleaNodeRef.current && isGaleaUniformName(name))) continue;
           win.postMessage({ type: 'fs:uniform', name, value }, '*');
         }
       } else if (data.type === 'fs:fly-pose') {
@@ -2732,8 +2780,8 @@ export function ShaderPreview() {
    * Render on demand (previewRenderMode.ts): may the stage stop drawing every
    * frame? Continuous while ANY of these can move the picture with no event:
    * the module reads time, the turntable spins, a clip plays, a splat is shown
-   * (its sort runs per frame), the FPS readout measures, or a Sound capture is
-   * armed. A HOT channel: posted on change and replayed on every
+   * (its sort runs per frame), the FPS readout measures, or a Sound capture or
+   * a Galea stream is armed. A HOT channel: posted on change and replayed on every
    * fs:preview-ready, never part of the cold key. The module text is
    * `previewModule`, the module the live document runs or is about to.
    */
@@ -2745,6 +2793,7 @@ export function ShaderPreview() {
     splatShown: previewGeometry === 'custom' && splatLoaded,
     stats: showStats,
     soundArmed: mic.status === 'on' || mic.status === 'starting',
+    galeaArmed: galea.armed,
   });
   useEffect(() => {
     renderContinuousRef.current = renderContinuous;

@@ -45,8 +45,8 @@
  *     inside one of the above, but cost nothing to include.
  *
  * Word-bounded, so a property named `timeScale` or `uptime` does not match
- * `time`. Sound uniforms are not listed: the parent's pump writes them every
- * frame, and an armed capture is its own input below.
+ * `time`. Sound and Galea uniforms are not listed: the parent's pumps write
+ * them every frame, and an armed capture or stream is its own input below.
  */
 export const TIME_VARYING_RE =
   /\b(?:time|deltaTime|frameId|osc\w*|timer\w*|on\w*Update|setInterval|setTimeout|requestAnimationFrame|requestVideoFrameCallback|addEventListener|Date|performance)\b/;
@@ -70,9 +70,11 @@ export interface RenderModeInputs {
   readonly stats: boolean;
   /** A Sound capture is armed: its uniforms move every frame. */
   readonly soundArmed: boolean;
+  /** A Galea stream is armed: its uniforms move every frame too. */
+  readonly galeaArmed: boolean;
 }
 
 /** True when ANY input says the picture may change without an event. */
 export function previewRendersContinuously(i: RenderModeInputs): boolean {
-  return i.moduleAnimates || i.turntable || i.clipPlaying || i.splatShown || i.stats || i.soundArmed;
+  return i.moduleAnimates || i.turntable || i.clipPlaying || i.splatShown || i.stats || i.soundArmed || i.galeaArmed;
 }
