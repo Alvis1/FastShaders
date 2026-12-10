@@ -10,6 +10,8 @@ import { NODE_REGISTRY, growsOperands, getFlowNodeType } from '@/registry/nodeRe
 import { nodeBox, hasNodeGlyph, usesOperatorLayout, nodeScale } from '@/components/NodeEditor/nodes/glyphs/NodeGlyph';
 import { COLOR_NODE_SIZE } from '@/components/NodeEditor/nodes/ColorNode';
 import { SOUND_W, SOUND_HEADER_H, SOUND_BODY_H } from '@/components/NodeEditor/nodes/soundGeometry';
+import { GALEA_W, GALEA_HEADER_H, galeaBodyHeight } from '@/components/NodeEditor/nodes/galeaGeometry';
+import { readGaleaShown } from '@/utils/galeaOutputs';
 import { KNOT_SIZE, TUNNEL_LAYOUT_H, TUNNEL_LAYOUT_W } from '@/components/NodeEditor/nodes/passThroughGeometry';
 import { edgePortRailHeight } from '@/components/NodeEditor/nodes/edgePorts';
 import { unknownRefSlots } from './unknownExpression';
@@ -53,14 +55,14 @@ const ART_W: ReadonlyMap<string, number> = new Map([['colorRamp', 110], ['rgbCur
 
 /**
  * Flow component types whose root element applies `transform: scale(costScale)`
- * (top-left origin): ShaderNode, ClockNode, PreviewNode, MathPreviewNode and
- * SoundNode, every card that prices itself live (`useLiveNodeCost`). The ONE
+ * (top-left origin): ShaderNode, ClockNode, PreviewNode, MathPreviewNode,
+ * SoundNode and GaleaNode, every card that prices itself live (`useLiveNodeCost`). The ONE
  * set — NodeEditor's drag-connect hit boxes (`nodeVisualSize`) read it too, so
  * what is reserved and what is aimed at cannot drift apart. (Sound joined
  * 2026-10-23: its card always scaled, and only its 0-point shipped price hid
  * that both copies of this set left it out.)
  */
-export const COST_SCALED_TYPES: ReadonlySet<string> = new Set(['shader', 'clock', 'preview', 'mathPreview', 'sound']);
+export const COST_SCALED_TYPES: ReadonlySet<string> = new Set(['shader', 'clock', 'preview', 'mathPreview', 'sound', 'galea']);
 
 /**
  * The scale a cost-scaled card is DRAWN at — the number `useCostChrome` hands
@@ -125,6 +127,15 @@ export function estimateNodeSize(node: AppNode, inDegree = 0): NodeSize {
       return { width: 71 * scale, height: 112 * scale };
     case 'sound': // fixed footprint from soundGeometry.ts (SoundNode)
       return { width: SOUND_W * scale, height: (SOUND_HEADER_H + SOUND_BODY_H) * scale };
+    case 'galea': {
+      // GaleaNode: galeaGeometry.ts's footprint for the sockets the node has
+      // CHOSEN to show. Wires are not visible here, so an output drawn only
+      // because it is wired is not counted; the `inDegree`-style floor has no
+      // twin for outputs, and a card with more wired than chosen outputs is
+      // under-reserved by 18px a socket past the fourth.
+      const sockets = readGaleaShown((node.data as { values?: Record<string, unknown> }).values).length;
+      return { width: GALEA_W * scale, height: (GALEA_HEADER_H + galeaBodyHeight(sockets)) * scale };
+    }
     case 'color': // borderless square swatch, no header, never cost-scaled
       return { width: COLOR_NODE_SIZE, height: COLOR_NODE_SIZE };
     // The pass-through nodes (KnotNode, TunnelNode): fixed, never cost-scaled.

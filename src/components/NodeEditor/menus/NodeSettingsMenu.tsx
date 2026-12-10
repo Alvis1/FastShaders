@@ -10,6 +10,7 @@ import { ParamRow } from './ParamRow';
 import { ImageNodeSettings } from './ImageNodeSettings';
 import { PreviewChannelRow } from './PreviewChannelRow';
 import { SoundNodeSettings } from './SoundNodeSettings';
+import { GaleaNodeSettings } from './GaleaNodeSettings';
 import { NoiseNodeSettings } from './NoiseNodeSettings';
 import { UnitRangeSettings } from './UnitRangeSettings';
 import { WireframeNodeSettings } from './WireframeNodeSettings';
@@ -173,6 +174,12 @@ export function NodeSettingsMenu({ nodeId }: NodeSettingsMenuProps) {
           reaches node.data.values, so it has no undo entry and never ships in a
           shared project. See SoundNodeSettings. */}
       {node.data.registryType === 'soundNode' && <SoundNodeSettings />}
+
+      {/* Galea node: which outputs it shows and how each signal group is
+          filtered (the document's, in node.data.values), plus where the
+          desktop app connects (session-only, never stored) — see
+          GaleaNodeSettings. */}
+      {node.data.registryType === 'galeaNode' && <GaleaNodeSettings nodeId={nodeId} />}
 
       {/* The noise RANGE mode. Its own component (and its own values key rather
           than a defaultValues entry) because on a noise node defaultValues is

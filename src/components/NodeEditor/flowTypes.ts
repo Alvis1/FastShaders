@@ -28,6 +28,7 @@ import { PreviewNode } from '@/components/NodeEditor/nodes/PreviewNode';
 import { MathPreviewNode } from '@/components/NodeEditor/nodes/MathPreviewNode';
 import { ClockNode } from '@/components/NodeEditor/nodes/ClockNode';
 import { SoundNode } from '@/components/NodeEditor/nodes/SoundNode';
+import { GaleaNode } from '@/components/NodeEditor/nodes/GaleaNode';
 import { OutputNode } from '@/components/NodeEditor/nodes/OutputNode';
 import { RaymarchOutputNode } from '@/components/NodeEditor/nodes/RaymarchOutputNode';
 import { SplatOutputNode } from '@/components/NodeEditor/nodes/SplatOutputNode';
@@ -45,6 +46,7 @@ export const rawNodeTypes = {
   mathPreview: MathPreviewNode,
   clock: ClockNode,
   sound: SoundNode,
+  galea: GaleaNode,
   output: OutputNode,
   raymarchOutput: RaymarchOutputNode,
   splatOutput: SplatOutputNode,

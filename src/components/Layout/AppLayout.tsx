@@ -5,6 +5,7 @@ import { NodeEditor } from '@/components/NodeEditor/NodeEditor';
 import { ShaderPreview } from '@/components/Preview/ShaderPreview';
 import { CsvImportModal } from '@/components/Modals/CsvImportModal';
 import { LimitModal } from '@/components/Modals/LimitModal';
+import { GaleaDesktopModal } from '@/components/Modals/GaleaDesktopModal';
 import { ShaderImportModal } from '@/components/Modals/ShaderImportModal';
 import { TooltipLayer } from '@/components/Tooltip/TooltipLayer';
 import { useAppStore } from '@/store/useAppStore';
@@ -112,6 +113,7 @@ const OVERLAYS = (
     <CsvImportModal />
     <ShaderImportModal />
     <LimitModal />
+    <GaleaDesktopModal />
     <TooltipLayer />
   </>
 );

@@ -1,0 +1,448 @@
+import { useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useAppStore } from '@/store/useAppStore';
+import { t, portLabel, type Language } from '@/i18n';
+import { getNodeValues } from '@/types';
+import { fillTemplate } from '@/utils/fillTemplate';
+import { asOneHistoryEntry } from '@/utils/historyGesture';
+import {
+  GALEA_DEFAULT_SHOWN,
+  GALEA_EEG_FILTERS,
+  GALEA_EEG_REGIONS,
+  GALEA_EMG_MODES,
+  GALEA_GROUPS,
+  GALEA_MAINS,
+  GALEA_OUTPUT_LABELS,
+  GALEA_RANGES,
+  GALEA_SMOOTHINGS,
+  GALEA_SOURCES,
+  GALEA_VALUE_KEYS,
+  encodeGaleaShown,
+  galeaDrawnOutputs,
+  readGaleaSettings,
+  readGaleaShown,
+  type GaleaGroupId,
+  type GaleaOutput,
+} from '@/utils/galeaOutputs';
+import {
+  GALEA_IP_MAX_LENGTH,
+  galeaAvailable,
+  galeaIpUsable,
+  getGaleaInfo,
+  getGaleaIp,
+  getGaleaMains,
+  getGaleaSource,
+  getGaleaStatus,
+  isGaleaActive,
+  setGaleaIp,
+  setGaleaMains,
+  setGaleaSource,
+  subscribeGalea,
+} from '@/utils/galeaSession';
+import { isEvalMode } from '@/eval/evalArm';
+import { galeaOnMac, galeaStateLabel, galeaStatusHint } from '@/utils/galeaStatusMessage';
+import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyle } from './menuShared';
+
+/**
+ * The Galea node's settings, as compact as the choices allow:
+ *
+ *   Source [Galea ▾]  IP [            ]        (desktop app only)
+ *   Streaming · 250 packets/s · battery 82 %
+ *   EEG    [2 of 6 ▾] [1–40 Hz + blink removal ▾] [All ▾]
+ *   EMG    [1 of 7 ▾] [20–120 Hz envelope ▾]
+ *   EOG    [0 of 3 ▾]  10 Hz low-pass
+ *   EDA    [1 of 2 ▾]  3 Hz low-pass
+ *   Pulse  [1 of 3 ▾]  0.5–4 Hz
+ *   Motion [0 of 1 ▾]
+ *   Mains [50 Hz ▾]  Smoothing [Off ▾]  Range [0–1 ▾]
+ *
+ * TWO kinds of setting live here, and they are stored in two different places:
+ *
+ * - The DOCUMENT's: which outputs the node shows, each group's filter, the EEG
+ *   region, smoothing and range. They are `node.data.values` — undoable, saved,
+ *   portable — written as plain strings and read back through an enum decoder
+ *   (`readGaleaSettings`): an unknown string is the default. The default itself
+ *   is stored as an ABSENT key, so a node set back to its defaults is the node
+ *   that was never touched.
+ * - The SESSION's: Source and IP. They say WHERE the app connects, so they are
+ *   held by utils/galeaSession.ts and never reach the node, the autosave, the
+ *   undo history or a `.fastshader` — no file can name a destination. This
+ *   menu therefore calls no `updateNodeData` for them. Mains is this
+ *   machine's preference (utils/galeaPrefs.ts), not the document's either.
+ *
+ * Nothing here can START a stream: a change only reconfigures (or, for Source
+ * and IP, redirects) one that the arm light already started.
+ *
+ * "N of M ▾" is a disclosure, not a new control: it opens that group's
+ * outputs as ordinary checkbox rows under its line, one group at a time. A
+ * WIRED output is always drawn and so always ticked; unticking it removes its
+ * wires in the same undo entry, as hiding a wired socket does everywhere else.
+ */
+
+type Values = Record<string, string | number>;
+
+const SOURCE_LABELS: Record<(typeof GALEA_SOURCES)[number], string> = { galea: 'Galea', simulated: 'Simulated' };
+const EEG_FILTER_LABELS: Record<(typeof GALEA_EEG_FILTERS)[number], string> = {
+  'band-blink': '1–40 Hz + blink removal',
+  band: '1–40 Hz',
+};
+const EEG_REGION_LABELS: Record<(typeof GALEA_EEG_REGIONS)[number], string> = {
+  all: 'All',
+  frontal: 'Frontal',
+  central: 'Central',
+  parietal: 'Parietal',
+  occipital: 'Occipital',
+};
+const EMG_MODE_LABELS: Record<(typeof GALEA_EMG_MODES)[number], string> = {
+  envelope: '20–120 Hz envelope',
+  onoff: 'On-off',
+};
+const MAINS_LABELS: Record<(typeof GALEA_MAINS)[number], string> = { '50': '50 Hz', '60': '60 Hz', off: 'Off' };
+const SMOOTHING_LABELS: Record<(typeof GALEA_SMOOTHINGS)[number], string> = {
+  off: 'Off',
+  light: 'Light',
+  medium: 'Medium',
+  heavy: 'Heavy',
+};
+/** "Light" is already the lamp (`Gaisma`) in lv.json, so the gentle smoothing
+ *  preset is translated under a key of its own. */
+const SMOOTHING_LV_KEYS: Partial<Record<(typeof GALEA_SMOOTHINGS)[number], string>> = { light: 'Light smoothing' };
+const RANGE_LABELS: Record<(typeof GALEA_RANGES)[number], string> = { unit: '0–1', raw: 'Raw units' };
+
+/** The groups whose filter is a single fixed one: printed, not chosen. */
+const FIXED_FILTER: Partial<Record<GaleaGroupId, string>> = {
+  eog: '10 Hz low-pass',
+  eda: '3 Hz low-pass',
+  pulse: '0.5–4 Hz',
+};
+
+const lineStyle: CSSProperties = { ...rowStyle, justifyContent: 'flex-start' };
+const groupLabelStyle: CSSProperties = { ...labelStyle, minWidth: 40 };
+const selectStyle: CSSProperties = { minWidth: 0 };
+const discloseStyle: CSSProperties = { ...fieldStyle, width: 'auto', cursor: 'pointer', whiteSpace: 'nowrap' };
+
+/** `values` with one choice written: the default is the key DELETED. A fresh
+ *  object; the input is never mutated. */
+function withChoice(values: Values, key: string, value: string, defaultValue: string): Values {
+  const next: Values = { ...values };
+  if (value === defaultValue) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+/**
+ * Show or hide one output socket. Hiding a WIRED one removes its wires in the
+ * same undo entry. A call that would change nothing returns before any write
+ * (a history bracket clears the redo stack even when its body writes nothing).
+ */
+export function setGaleaOutputShown(nodeId: string, output: GaleaOutput, on: boolean): void {
+  const store = useAppStore.getState();
+  const node = store.nodes.find((n) => n.id === nodeId);
+  if (!node) return;
+  const values = getNodeValues(node) as Values;
+  const shown = readGaleaShown(values);
+  const listed = shown.includes(output);
+  const wires = store.edges.filter((e) => e.source === nodeId && e.sourceHandle === output).map((e) => e.id);
+  const nextShown = on ? [...shown, output] : shown.filter((o) => o !== output);
+  const patch = () =>
+    store.updateNodeData(nodeId, {
+      values: withChoice(
+        values,
+        GALEA_VALUE_KEYS.outputs,
+        encodeGaleaShown(nextShown),
+        encodeGaleaShown(GALEA_DEFAULT_SHOWN),
+      ),
+    });
+  if (on) {
+    if (!listed) patch();
+    return;
+  }
+  if (wires.length === 0) {
+    if (listed) patch();
+    return;
+  }
+  asOneHistoryEntry(() => {
+    store.removeEdges(wires);
+    if (listed) patch();
+  });
+}
+
+function Choice<T extends string>({ label, options, labels, lvKeys, value, onChange, language, title }: {
+  label: string;
+  options: readonly T[];
+  labels: Record<T, string>;
+  /** Options whose English word already means something else in lv.json: the
+   *  key their LATVIAN text is looked up under. English shows `labels`. */
+  lvKeys?: Partial<Record<T, string>>;
+  value: T;
+  onChange: (next: T) => void;
+  language: Language;
+  title?: string;
+}) {
+  const text = (o: T): string => {
+    const lvKey = language === 'lv' ? lvKeys?.[o] : undefined;
+    return t(lvKey ?? labels[o], language);
+  };
+  return (
+    <select
+      className="context-menu__select nodrag"
+      aria-label={label}
+      title={title ?? label}
+      value={value}
+      style={selectStyle}
+      onChange={(e) => {
+        // The DOM can be handed any string; only a listed option is a choice.
+        const next = options.find((o) => o === e.target.value);
+        if (next !== undefined && next !== value) onChange(next);
+      }}
+    >
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {text(o)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
+  const language = useAppStore((s) => s.language);
+  const node = useAppStore((s) => s.nodes.find((n) => n.id === nodeId));
+  const updateNodeData = useAppStore((s) => s.updateNodeData);
+  // The wired output sockets, as one value-comparable string (GaleaNode's rule).
+  const wiredKey = useAppStore((s) => {
+    let key = '';
+    for (const e of s.edges) {
+      if (e.source === nodeId && typeof e.sourceHandle === 'string') key += `${e.sourceHandle},`;
+    }
+    return key;
+  });
+
+  // One subscription per value read: a snapshot that did not change does not
+  // re-render, so each of these needs its own.
+  const status = useSyncExternalStore(subscribeGalea, getGaleaStatus, getGaleaStatus);
+  const info = useSyncExternalStore(subscribeGalea, getGaleaInfo, getGaleaInfo);
+  const source = useSyncExternalStore(subscribeGalea, getGaleaSource, getGaleaSource);
+  const sessionIp = useSyncExternalStore(subscribeGalea, getGaleaIp, getGaleaIp);
+  const mains = useSyncExternalStore(subscribeGalea, getGaleaMains, getGaleaMains);
+
+  const [openGroup, setOpenGroup] = useState<GaleaGroupId | null>(null);
+  // The field's own text while it is being typed; null = show the session's.
+  const [ipDraft, setIpDraft] = useState<string | null>(null);
+
+  if (!node) return null;
+  const values = getNodeValues(node) as Values;
+  const settings = readGaleaSettings(values);
+  const drawn = new Set(galeaDrawnOutputs(readGaleaShown(values), wiredKey.split(',')));
+  const wired = new Set(wiredKey.split(','));
+
+  const canStream = galeaAvailable();
+  const ipText = ipDraft ?? sessionIp;
+  const ipOk = galeaIpUsable(ipText);
+
+  const setChoice = (key: string, value: string, defaultValue: string) =>
+    updateNodeData(nodeId, { values: withChoice(values, key, value, defaultValue) });
+
+  const commitIp = () => {
+    if (ipDraft === null) return;
+    setGaleaIp(ipDraft);
+    setIpDraft(null);
+  };
+
+  const statusLine = (): string => {
+    if (!canStream) {
+      return isEvalMode()
+        ? t('Galea is not available in a study session.', language)
+        : t('Connects only in the FastShaders desktop app. The outputs stay at 0 here.', language);
+    }
+    const hint = galeaStatusHint(status, language, galeaOnMac());
+    if (hint && !isGaleaActive(status)) return hint;
+    const parts = [galeaStateLabel(status, language)];
+    if (isGaleaActive(status)) {
+      if (info.pps > 0) parts.push(fillTemplate(t('{n} packets/s', language), { n: info.pps }));
+      if (info.battery !== null) parts.push(fillTemplate(t('battery {n} %', language), { n: info.battery }));
+    }
+    return parts.join(' · ');
+  };
+
+  return (
+    <>
+      {canStream && (
+        <div style={lineStyle}>
+          <label style={labelStyle}>{t('Source', language)}</label>
+          <Choice
+            label={t('Source', language)}
+            title={t('Galea reads the headset; Simulated plays made-up signals through the same filters, for trying a shader without one', language)}
+            options={GALEA_SOURCES}
+            labels={SOURCE_LABELS}
+            value={source}
+            onChange={setGaleaSource}
+            language={language}
+          />
+          <label style={labelStyle}>{t('IP', language)}</label>
+          <input
+            type="text"
+            className="nodrag"
+            aria-label={t('Headset IP address', language)}
+            aria-invalid={!ipOk || undefined}
+            title={
+              ipOk
+                ? t('The headset’s address on this network. Leave it empty to search for the headset', language)
+                : t('Type a private network address (10.x, 172.16–31.x, 192.168.x or 169.254.x), or leave the field empty to search.', language)
+            }
+            placeholder={t('search', language)}
+            spellCheck={false}
+            autoComplete="off"
+            inputMode="decimal"
+            maxLength={GALEA_IP_MAX_LENGTH}
+            disabled={source !== 'galea'}
+            value={ipText}
+            style={{ ...fieldStyle, width: '104px', ...(ipOk ? null : { borderColor: '#d33' }) }}
+            onChange={(e) => setIpDraft(e.target.value)}
+            onBlur={commitIp}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                commitIp();
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                // Cancel the typed text and leave the field: the menu's NEXT
+                // Escape closes it (NumberRow's rule).
+                e.stopPropagation();
+                setIpDraft(null);
+                e.currentTarget.blur();
+              }
+            }}
+          />
+        </div>
+      )}
+
+      <div style={{ ...rowStyle, ...hintStyle, paddingTop: 0 }} role="status">
+        {statusLine()}
+      </div>
+
+      {GALEA_GROUPS.map((group) => {
+        const count = group.outputs.filter((o) => drawn.has(o)).length;
+        const open = openGroup === group.id;
+        const fixed = FIXED_FILTER[group.id];
+        return (
+          <div key={group.id}>
+            <div style={lineStyle}>
+              <span style={groupLabelStyle}>{t(group.label, language)}</span>
+              <button
+                type="button"
+                className="nodrag"
+                style={discloseStyle}
+                aria-expanded={open}
+                title={t('Choose which of these outputs the node shows as sockets', language)}
+                onClick={() => setOpenGroup(open ? null : group.id)}
+              >
+                {fillTemplate(t('{n} of {total}', language), { n: count, total: group.outputs.length })}
+                {open ? ' ▴' : ' ▾'}
+              </button>
+              {group.id === 'eeg' && (
+                <>
+                  <Choice
+                    label={t('EEG filter', language)}
+                    title={t('Blink removal subtracts what the two eye channels explain from the frontal channels, so a blink does not read as brain activity', language)}
+                    options={GALEA_EEG_FILTERS}
+                    labels={EEG_FILTER_LABELS}
+                    value={settings.eegFilter}
+                    onChange={(v) => setChoice(GALEA_VALUE_KEYS.eegFilter, v, GALEA_EEG_FILTERS[0])}
+                    language={language}
+                  />
+                  <Choice
+                    label={t('EEG region', language)}
+                    title={t('Which electrodes the band outputs are averaged over', language)}
+                    options={GALEA_EEG_REGIONS}
+                    labels={EEG_REGION_LABELS}
+                    value={settings.eegRegion}
+                    onChange={(v) => setChoice(GALEA_VALUE_KEYS.eegRegion, v, GALEA_EEG_REGIONS[0])}
+                    language={language}
+                  />
+                </>
+              )}
+              {group.id === 'emg' && (
+                <Choice
+                  label={t('EMG filter', language)}
+                  title={t('Envelope follows how hard a muscle works; On-off is 1 while it is active and 0 at rest (double threshold, after Kontunen et al. 2018)', language)}
+                  options={GALEA_EMG_MODES}
+                  labels={EMG_MODE_LABELS}
+                  value={settings.emgMode}
+                  onChange={(v) => setChoice(GALEA_VALUE_KEYS.emgMode, v, GALEA_EMG_MODES[0])}
+                  language={language}
+                />
+              )}
+              {fixed && <span style={labelStyle}>{t(fixed, language)}</span>}
+            </div>
+            {open && (
+              <div
+                style={{
+                  ...rowStyle,
+                  display: 'grid',
+                  gridTemplateColumns: 'auto auto',
+                  justifyContent: 'flex-start',
+                  columnGap: 'var(--space-3)',
+                  rowGap: '2px',
+                  paddingTop: 0,
+                }}
+              >
+                {group.outputs.map((output) => (
+                  <label
+                    key={output}
+                    style={{ ...checkLabelStyle, cursor: 'pointer' }}
+                    title={wired.has(output) ? t('Unticking removes the wires from this output', language) : undefined}
+                  >
+                    <input
+                      type="checkbox"
+                      style={checkStyle}
+                      checked={drawn.has(output)}
+                      onChange={(e) => setGaleaOutputShown(nodeId, output, e.target.checked)}
+                    />
+                    {portLabel(GALEA_OUTPUT_LABELS[output], language)}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <div style={lineStyle}>
+        {canStream && (
+          <>
+            <label style={labelStyle}>{t('Mains', language)}</label>
+            <Choice
+              label={t('Mains', language)}
+              title={t('The mains hum to filter out: 50 Hz in Europe, 60 Hz in the Americas. Remembered on this computer, not in the shader', language)}
+              options={GALEA_MAINS}
+              labels={MAINS_LABELS}
+              value={mains}
+              onChange={setGaleaMains}
+              language={language}
+            />
+          </>
+        )}
+        <label style={labelStyle}>{t('Smoothing', language)}</label>
+        <Choice
+          label={t('Smoothing', language)}
+          title={t('Steadies every output except Blink, Beat and Beat phase; heavier is calmer and later', language)}
+          options={GALEA_SMOOTHINGS}
+          labels={SMOOTHING_LABELS}
+          lvKeys={SMOOTHING_LV_KEYS}
+          value={settings.smoothing}
+          onChange={(v) => setChoice(GALEA_VALUE_KEYS.smoothing, v, GALEA_SMOOTHINGS[0])}
+          language={language}
+        />
+        <label style={labelStyle}>{t('Range', language)}</label>
+        <Choice
+          label={t('Range', language)}
+          title={t('0–1 fits every output to 0…1; Raw units gives microvolts, microsiemens, beats per minute and degrees per second', language)}
+          options={GALEA_RANGES}
+          labels={RANGE_LABELS}
+          value={settings.range}
+          onChange={(v) => setChoice(GALEA_VALUE_KEYS.range, v, GALEA_RANGES[0])}
+          language={language}
+        />
+      </div>
+    </>
+  );
+}

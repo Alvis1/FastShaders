@@ -112,6 +112,52 @@ export const ENGINE_SURVEY_STATES = [
   'failed',
 ] as const;
 
+// --- The Galea bridge (src-tauri/src/galea.rs) -------------------------------
+// The desktop app reads an OpenBCI Galea headset over UDP in Rust and sends
+// the node's output values to the main webview. Every value here is pinned
+// against galea.rs's text by desktopIpcContract.test.ts; the vocabularies the
+// commands take are `utils/galeaOutputs.ts`, pinned by the same suite.
+
+/** Start a stream: `{ session, source, ip, config, onEvent: Channel }`. Called
+ *  from ONE place, `armGalea` (utils/galeaSession.ts), behind a real click. */
+export const GALEA_START = 'galea_start';
+/** `{ session, config }`: new filter settings for THAT running session. Never
+ *  starts one. */
+export const GALEA_CONFIGURE = 'galea_configure';
+/** `{ session }`: stop that session (the device is sent its stop command). */
+export const GALEA_STOP = 'galea_stop';
+
+/**
+ * Channel frames of `galea_start`: every message is raw bytes whose first byte
+ * is one of these tags, and nothing the device sent crosses as text.
+ * - STATE: `[tag, state, packets/s f32 LE, battery % f32 LE]`, 10 bytes
+ *   (battery −1 = unknown); on a state change and about once a second.
+ * - VALUES: `[tag, 22 × f32 LE]`, 89 bytes, in `GALEA_OUTPUTS` order, about
+ *   60 a second while streaming.
+ * - END: `[tag, reason]`, exactly one, always last.
+ * All are under 1 KiB, so Tauri delivers them in order.
+ */
+export const GALEA_FRAME_STATE = 1;
+export const GALEA_FRAME_VALUES = 2;
+export const GALEA_FRAME_END = 3;
+
+/** = Rust `STATE_*`: the second byte of a STATE frame. */
+export const GALEA_STATE_SEARCHING = 1;
+export const GALEA_STATE_CONNECTING = 2;
+export const GALEA_STATE_STREAMING = 3;
+export const GALEA_STATE_SILENT = 4;
+
+/** = Rust `END_*`: the second byte of an END frame. */
+export const GALEA_END_STOPPED = 0;
+export const GALEA_END_BAD_ADDRESS = 1;
+export const GALEA_END_NOT_FOUND = 2;
+export const GALEA_END_NOT_READY = 3;
+export const GALEA_END_SOCKET = 4;
+export const GALEA_END_REPLACED = 5;
+
+/** = Rust `DEVICE_PORT`: the one UDP port the bridge ever sends to. */
+export const GALEA_DEVICE_PORT = 2390;
+
 export interface DesktopError {
   /** The code without its `E_` prefix: `TOO_LARGE`, `BAD_NAME`, … */
   code: string;
