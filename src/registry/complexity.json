@@ -20,6 +20,7 @@
     "vertexColor": 0,
     "time": 0,
     "soundNode": 0,
+    "galeaNode": 0,
     "audioInput": 0,
     "screenUV": 0,
     "property_float": 0,

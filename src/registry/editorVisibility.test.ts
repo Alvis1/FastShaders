@@ -11,6 +11,7 @@ import { getBuiltinTextures } from '@/registry/builtinTextures';
 import {
   HIDDEN_NODE_TYPES,
   HIDDEN_TEXTURE_IDS,
+  STUDY_WITHHELD_NODE_TYPES,
   isNodeHiddenFromEditor,
   readEditorVisibility,
 } from '@/registry/editorVisibility';
@@ -274,24 +275,59 @@ describe('comments about the shipped file stay true', () => {
   });
 });
 
-describe('a study session offers the same add surfaces (mocked eval arm)', () => {
+describe('a study session offers the same add surfaces, minus the withheld set (mocked eval arm)', () => {
   afterEach(() => {
     vi.doUnmock('@/eval/evalArm');
     vi.resetModules();
   });
 
+  const studyRegistry = async () => {
+    vi.resetModules();
+    vi.doMock('@/eval/evalArm', () => ({ EVAL_ARM_KEY: 'fs:evalArm', isEvalMode: () => true }));
+    return import('@/registry/nodeRegistry');
+  };
+
   // Through the first study round a study withheld the Splat Output; since
-  // 2026-11-10 every arm gets the app as it is (docs/dev/eval-mode.md).
+  // 2026-11-10 every arm gets the app as it is (docs/dev/eval-mode.md). The one
+  // exception since is Galea (owner, 2026-12-10): it needs a headset and the
+  // desktop app, so it is no part of the measured task.
   it('the Splat Output is offered in a study, like everywhere else', async () => {
     vi.resetModules();
     const normal = await import('@/registry/nodeRegistry');
     const normalTypes = normal.getEditorDefinitions().map((d) => d.type);
     expect(normalTypes).toContain('splatOutput');
 
-    vi.resetModules();
-    vi.doMock('@/eval/evalArm', () => ({ EVAL_ARM_KEY: 'fs:evalArm', isEvalMode: () => true }));
-    const study = await import('@/registry/nodeRegistry');
-    expect(study.getEditorDefinitions().map((d) => d.type)).toEqual(normalTypes);
+    const study = await studyRegistry();
+    expect(study.getEditorDefinitions().map((d) => d.type))
+      .toEqual(normalTypes.filter((type) => !STUDY_WITHHELD_NODE_TYPES.has(type)));
     expect(study.searchNodes('splat').map((d) => d.type)).toContain('splatOutput');
+  });
+
+  it('the withheld set is exactly Galea — adding a type to it is a study-design decision', () => {
+    expect([...STUDY_WITHHELD_NODE_TYPES]).toEqual(['galeaNode']);
+  });
+
+  it('outside a study Galea is offered: in the palette list and by search', async () => {
+    vi.resetModules();
+    const normal = await import('@/registry/nodeRegistry');
+    expect(normal.getEditorDefinitions().map((d) => d.type)).toContain('galeaNode');
+    expect(normal.searchNodes('galea').map((d) => d.type)).toContain('galeaNode');
+    expect(normal.searchNodes('eeg').map((d) => d.type)).toContain('galeaNode');
+  });
+
+  it('in a study no add surface offers Galea, by name or by an alias', async () => {
+    const study = await studyRegistry();
+    expect(study.getEditorDefinitions().map((d) => d.type)).not.toContain('galeaNode');
+    for (const query of ['galea', 'eeg', 'heart rate', 'emg']) {
+      expect(study.searchNodes(query).map((d) => d.type), query).not.toContain('galeaNode');
+    }
+  });
+
+  it('a study withholds the ADD, never the type: a file that holds the node still resolves it', async () => {
+    // Filtering the registry itself would turn a saved graph's Galea node into
+    // an `unknown` one (the rule every hidden node follows).
+    const study = await studyRegistry();
+    expect(study.NODE_REGISTRY.get('galeaNode')?.type).toBe('galeaNode');
+    expect(study.getFlowNodeType(study.NODE_REGISTRY.get('galeaNode')!)).toBe('galea');
   });
 });

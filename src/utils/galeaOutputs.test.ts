@@ -1,0 +1,262 @@
+import { describe, it, expect } from 'vitest';
+import {
+  GALEA_DEFAULT_SHOWN,
+  GALEA_EEG_FILTERS,
+  GALEA_EEG_REGIONS,
+  GALEA_EMG_MODES,
+  GALEA_GROUPS,
+  GALEA_MAINS,
+  GALEA_NODE_TYPE,
+  GALEA_OUTPUTS,
+  GALEA_OUTPUT_LABELS,
+  GALEA_RANGES,
+  GALEA_SMOOTHINGS,
+  GALEA_SOURCES,
+  GALEA_VALUE_KEYS,
+  GALEA_VAR_BASE,
+  decodeGaleaChoice,
+  encodeGaleaShown,
+  galeaConfigKey,
+  galeaDrawnOutputs,
+  galeaOutputForHandle,
+  galeaOutputOf,
+  galeaUniformName,
+  galeaUniformNamesIn,
+  isGaleaNodeType,
+  isGaleaOutput,
+  isGaleaUniformName,
+  readGaleaSettings,
+  readGaleaShown,
+} from './galeaOutputs';
+import { NODE_REGISTRY } from '@/registry/nodeRegistry';
+
+/**
+ * The Galea node's ONE table. Its output ORDER is a wire format (the desktop
+ * bridge sends 22 floats in it, held to galea.rs by desktopIpcContract.test.ts)
+ * and its ids are inside every exported module, so both are pinned as
+ * literals. Every decoder is driven with what a `.fastshader` can store: a
+ * `values` entry is adversarial, and an unknown choice must be the DEFAULT —
+ * never a third behaviour, never a throw.
+ */
+
+/** Values that are not a string, plus strings that only look like an option. */
+const JUNK: unknown[] = [
+  undefined, null, 0, 1, NaN, true, false, {}, [], ['band'], { toString: 1 }, Symbol('raw'),
+  '', ' ', 'BAND', 'band ', ' band', 'Band', 'raw\n', 'unit,raw', '0', 'constructor', '__proto__', 'toString',
+];
+
+describe('the output table', () => {
+  it('is the 22 outputs of the spec, in wire order', () => {
+    expect(GALEA_OUTPUTS).toEqual([
+      'delta', 'theta', 'alpha', 'beta', 'gamma', 'engagement',
+      'emg', 'emg1', 'emg2', 'emg3', 'emg4', 'emg5', 'emg6',
+      'blink', 'eog_h', 'eog_v',
+      'eda_level', 'eda_response',
+      'hr', 'beat', 'beat_phase',
+      'motion',
+    ]);
+    expect(new Set(GALEA_OUTPUTS).size).toBe(22);
+  });
+
+  it('every id is a legal identifier tail: lowercase ASCII, digits and underscores', () => {
+    // It is pasted into an emitted variable name.
+    for (const o of GALEA_OUTPUTS) expect(o, o).toMatch(/^[a-z][a-z0-9_]*$/);
+  });
+
+  it('the groups hold every output exactly once, in table order', () => {
+    expect(GALEA_GROUPS.map((g) => g.id)).toEqual(['eeg', 'emg', 'eog', 'eda', 'pulse', 'motion']);
+    expect(GALEA_GROUPS.flatMap((g) => g.outputs)).toEqual([...GALEA_OUTPUTS]);
+  });
+
+  it('every output has a label, and the registry carries the same sockets', () => {
+    expect(Object.keys(GALEA_OUTPUT_LABELS).sort()).toEqual([...GALEA_OUTPUTS].sort());
+    const def = NODE_REGISTRY.get('galeaNode')!;
+    expect(def.type).toBe(GALEA_NODE_TYPE);
+    expect(def.inputs).toEqual([]);
+    expect(def.outputs.map((o) => o.id)).toEqual([...GALEA_OUTPUTS]);
+    expect(def.outputs.map((o) => o.label)).toEqual(GALEA_OUTPUTS.map((o) => GALEA_OUTPUT_LABELS[o]));
+    for (const o of def.outputs) expect(o.dataType, o.id).toBe('float');
+    // No `defaultValues`: on this node a default choice is an ABSENT key.
+    expect(def.defaultValues).toBeUndefined();
+    expect(def.tslFunction).toBe('');
+  });
+
+  it('the defaults are alpha, emg, beat and eda_response, kept in table order', () => {
+    expect(new Set(GALEA_DEFAULT_SHOWN)).toEqual(new Set(['alpha', 'emg', 'beat', 'eda_response']));
+    expect([...GALEA_DEFAULT_SHOWN]).toEqual(GALEA_OUTPUTS.filter((o) => GALEA_DEFAULT_SHOWN.includes(o)));
+  });
+
+  it('isGaleaOutput takes only an own id', () => {
+    for (const o of GALEA_OUTPUTS) expect(isGaleaOutput(o)).toBe(true);
+    for (const v of JUNK) expect(isGaleaOutput(v)).toBe(false);
+    for (const v of ['Alpha', 'alpha ', 'emg7', 'emg0', 'eog', 'hasOwnProperty']) expect(isGaleaOutput(v), v).toBe(false);
+  });
+});
+
+describe('the setting vocabularies', () => {
+  it('are the spec\'s options with the default FIRST', () => {
+    expect(GALEA_SOURCES).toEqual(['galea', 'simulated']);
+    expect(GALEA_EEG_FILTERS).toEqual(['band-blink', 'band']);
+    expect(GALEA_EEG_REGIONS).toEqual(['all', 'frontal', 'central', 'parietal', 'occipital']);
+    expect(GALEA_EMG_MODES).toEqual(['envelope', 'onoff']);
+    expect(GALEA_MAINS).toEqual(['50', '60', 'off']);
+    expect(GALEA_SMOOTHINGS).toEqual(['off', 'light', 'medium', 'heavy']);
+    expect(GALEA_RANGES).toEqual(['unit', 'raw']);
+  });
+
+  it('decodeGaleaChoice: an exact option or the default, and never a throw', () => {
+    for (const options of [GALEA_SOURCES, GALEA_EEG_FILTERS, GALEA_EEG_REGIONS, GALEA_EMG_MODES, GALEA_MAINS, GALEA_SMOOTHINGS, GALEA_RANGES]) {
+      for (const o of options) expect(decodeGaleaChoice(options, o)).toBe(o);
+      for (const v of JUNK) {
+        expect(() => decodeGaleaChoice(options, v)).not.toThrow();
+        expect(decodeGaleaChoice(options, v)).toBe(options[0]);
+      }
+    }
+    // A number that prints like an option is not that option.
+    expect(decodeGaleaChoice(GALEA_MAINS, 60)).toBe('50');
+  });
+
+  it('readGaleaSettings: a fresh node, null and junk all read as the defaults', () => {
+    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit' };
+    expect(readGaleaSettings({})).toEqual(defaults);
+    expect(readGaleaSettings(null)).toEqual(defaults);
+    expect(readGaleaSettings(undefined)).toEqual(defaults);
+    for (const v of JUNK) {
+      expect(readGaleaSettings({ eegFilter: v, eegRegion: v, emgMode: v, smoothing: v, range: v })).toEqual(defaults);
+    }
+    expect(readGaleaSettings({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw' }))
+      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw' });
+  });
+
+  it('reads no key a file could use to name a destination', () => {
+    const read = readGaleaSettings({ source: 'simulated', ip: '10.0.0.5', mains: '60', address: '10.0.0.5', port: 9 });
+    expect(Object.keys(read).sort()).toEqual(['eegFilter', 'eegRegion', 'emgMode', 'range', 'smoothing']);
+    expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('source');
+    expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('ip');
+    expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('mains');
+  });
+
+  it('galeaConfigKey moves with every setting and with nothing else', () => {
+    const base = { ...readGaleaSettings({}), mains: '50' as const };
+    const keys = new Set([galeaConfigKey(base)]);
+    const variants = [
+      { ...base, eegFilter: 'band' as const },
+      { ...base, eegRegion: 'frontal' as const },
+      { ...base, emgMode: 'onoff' as const },
+      { ...base, mains: '60' as const },
+      { ...base, smoothing: 'light' as const },
+      { ...base, range: 'raw' as const },
+    ];
+    for (const v of variants) keys.add(galeaConfigKey(v));
+    expect(keys.size).toBe(7);
+    expect(galeaConfigKey({ ...base })).toBe(galeaConfigKey(base));
+  });
+});
+
+describe('the shown-outputs list', () => {
+  it('an absent key is the four defaults; an empty string is none', () => {
+    expect(readGaleaShown({})).toEqual([...GALEA_DEFAULT_SHOWN]);
+    expect(readGaleaShown(null)).toEqual([...GALEA_DEFAULT_SHOWN]);
+    expect(readGaleaShown({ outputs: '' })).toEqual([]);
+  });
+
+  it('returns a fresh array every time', () => {
+    const a = readGaleaShown({});
+    a.push('motion');
+    expect(readGaleaShown({})).toEqual([...GALEA_DEFAULT_SHOWN]);
+  });
+
+  it('a non-string is junk and reads as the defaults', () => {
+    for (const v of JUNK.filter((x) => typeof x !== 'string')) {
+      expect(() => readGaleaShown({ outputs: v })).not.toThrow();
+      expect(readGaleaShown({ outputs: v })).toEqual([...GALEA_DEFAULT_SHOWN]);
+    }
+  });
+
+  it('drops unknown ids, collapses duplicates and returns table order', () => {
+    expect(readGaleaShown({ outputs: 'motion,alpha,zzz,alpha,<b>,__proto__, emg,delta' })).toEqual(['delta', 'alpha', 'motion']);
+    expect(readGaleaShown({ outputs: ',,,' })).toEqual([]);
+  });
+
+  it('is bounded whatever the string holds: at most the 22 outputs', () => {
+    const huge = Array.from({ length: 50000 }, (_, i) => (i % 2 ? 'alpha' : `x${i}`)).join(',');
+    expect(readGaleaShown({ outputs: huge })).toEqual(['alpha']);
+    expect(readGaleaShown({ outputs: [...GALEA_OUTPUTS, ...GALEA_OUTPUTS].join(',') })).toEqual([...GALEA_OUTPUTS]);
+  });
+
+  it('encode and read are inverses on every subset the menu can produce', () => {
+    for (let mask = 0; mask < 64; mask++) {
+      const subset = GALEA_OUTPUTS.filter((_, i) => (mask >> (i % 6)) & 1 && i % 3 !== 1);
+      expect(readGaleaShown({ outputs: encodeGaleaShown(subset) })).toEqual(subset);
+    }
+    expect(encodeGaleaShown(['beat', 'alpha', 'nope', 'beat'])).toBe('alpha,beat');
+    expect(encodeGaleaShown([])).toBe('');
+  });
+
+  it('a WIRED output is always drawn, in table order, and unknown handles add nothing', () => {
+    expect(galeaDrawnOutputs(['alpha', 'beat'], [])).toEqual(['alpha', 'beat']);
+    expect(galeaDrawnOutputs(['alpha', 'beat'], ['motion', 'delta', 'alpha'])).toEqual(['delta', 'alpha', 'beat', 'motion']);
+    expect(galeaDrawnOutputs([], ['hr'])).toEqual(['hr']);
+    expect(galeaDrawnOutputs(['alpha'], ['', 'bogus', 'constructor'])).toEqual(['alpha']);
+    expect(galeaDrawnOutputs([], [])).toEqual([]);
+  });
+});
+
+describe('emitted names', () => {
+  it('the type and the variable base are persisted contracts', () => {
+    expect(GALEA_NODE_TYPE).toBe('galeaNode');
+    expect(GALEA_VAR_BASE).toBe('galea');
+    expect(isGaleaNodeType('galeaNode')).toBe(true);
+    for (const v of ['soundNode', 'galea', 'GaleaNode', '', undefined, null]) expect(isGaleaNodeType(v)).toBe(false);
+  });
+
+  it('names one uniform per output', () => {
+    expect(galeaUniformName('galea1', 'alpha')).toBe('galea1_alpha');
+    expect(galeaUniformName('galea12', 'eda_response')).toBe('galea12_eda_response');
+  });
+
+  it('an unknown handle reads the first default socket, so the name it resolves to exists', () => {
+    for (const o of GALEA_OUTPUTS) expect(galeaOutputForHandle(o)).toBe(o);
+    for (const v of [null, undefined, '', 'bogus', 'Alpha', 'out', 'constructor']) expect(galeaOutputForHandle(v)).toBe('alpha');
+    expect(GALEA_DEFAULT_SHOWN[0]).toBe('alpha');
+  });
+
+  it('recognises its own uniform names — and the LONGEST id, never a prefix of it', () => {
+    for (const o of GALEA_OUTPUTS) {
+      expect(isGaleaUniformName(`galea1_${o}`), o).toBe(true);
+      expect(galeaOutputOf(`galea1_${o}`), o).toBe(o);
+      expect(galeaOutputOf(`galea_${o}`), o).toBe(o);
+      expect(galeaOutputOf(`galea27_${o}`), o).toBe(o);
+    }
+    expect(galeaOutputOf('galea1_emg1')).toBe('emg1');
+    expect(galeaOutputOf('galea1_emg')).toBe('emg');
+    expect(galeaOutputOf('galea1_beat_phase')).toBe('beat_phase');
+    expect(galeaOutputOf('galea1_beat')).toBe('beat');
+  });
+
+  it('refuses every near miss', () => {
+    for (const name of [
+      'galea1_alpha2', 'galea1_emg7', 'galea1_', 'galea1', 'galea1_Alpha', 'xgalea1_alpha', 'galea1_alpha_',
+      '_galea1_alpha', 'galea1__alpha', 'galeaa_alpha', 'sound1_bass', 'galea1_bass', 'galea-1_alpha', ' galea1_alpha',
+      'galea1_alpha\n', 'galea1_constructor',
+    ]) {
+      expect(isGaleaUniformName(name), JSON.stringify(name)).toBe(false);
+      expect(galeaOutputOf(name), JSON.stringify(name)).toBeNull();
+    }
+  });
+
+  it('lists the Galea uniforms a module declares, once each, in source order', () => {
+    const code = [
+      '  const galea1_beat = uniform(0);',
+      '  const speed = uniform(1.5);',
+      '  const galea1_alpha = uniform(0);',
+      '  const galea2_emg1   =   uniform(0);',
+      '  const galea1_alpha = uniform(0);',
+      '  const galea1_hr = float(0);',
+      '  const notgalea1_hr = uniform(0);',
+    ].join('\n');
+    expect(galeaUniformNamesIn(code)).toEqual(['galea1_beat', 'galea1_alpha', 'galea2_emg1']);
+    expect(galeaUniformNamesIn('')).toEqual([]);
+    expect(galeaUniformNamesIn('const sound1_bass = uniform(0);')).toEqual([]);
+  });
+});

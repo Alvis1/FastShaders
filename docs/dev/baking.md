@@ -42,7 +42,7 @@ A texture can only hold a value that is a function of the SURFACE POINT, the sam
 | `surface` | `positionGeometry`, `positionLocal`, `normalLocal`, `tangentLocal`, `vertexColor`; a noise with `pos` unwired | the MESH layout |
 | `world` | `positionWorld`, `positionWorldDirection`, `normalWorld` | mesh layout, and a warning: baked at the model's current turn |
 | `view` | `positionView`, `positionViewDirection`, `cameraPosition`/`Near`/`Far`, `screenUV`, `rayDirection`, `fresnel`, `heightToNormal` (its slope is the screen derivative of the VIEW position, and its result a view-space normal) | refused |
-| `live` | `time`, `soundNode` | a warning: frozen at the moment of the bake |
+| `live` | `time`, `soundNode`, `galeaNode` | a warning: frozen at the moment of the bake |
 | `tuned` | `property_float`, `property_color`, `slider` | a warning: baked at the current value |
 | `derivative` | `stripes`, `isolines`, `wireframe` (grid mode) | a warning: line widths come out in texels, not screen pixels |
 | `refuse` | `unknown`; `wireframe` in edges mode (barycentrics the bake mesh does not carry) | refused |

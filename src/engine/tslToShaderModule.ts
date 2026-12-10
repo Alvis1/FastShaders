@@ -25,6 +25,7 @@ import { THREE_REVISION } from './threeRevision';
 import { sanitizeIdentifier } from '@/utils/nameUtils';
 import { HEX6 } from '@/utils/colorUtils';
 import { soundUniformNamesIn } from '@/utils/soundAnalysis';
+import { galeaUniformNamesIn } from '@/utils/galeaOutputs';
 import type { MaterialSettings } from '@/types';
 import { glbModuleHeaderLines } from './glbUsage';
 
@@ -209,6 +210,26 @@ function buildHeader(props: PropertyInfo[], tslCode = '', opts: ShaderModuleOpti
     header.push('// swap the getUserMedia line for navigator.mediaDevices.getDisplayMedia({');
     header.push('//   audio: true, video: true }) — video is required by the spec — or pass an');
     header.push('// exact deviceId. Everything after that line is identical.');
+  }
+  // The Galea node's properties, like Sound's: ordinary numbers nothing here
+  // drives. A browser cannot open the headset's UDP stream, so the snippet is
+  // a bridge the page's author runs, not an API call.
+  const galeaNames = galeaUniformNamesIn(tslCode);
+  if (galeaNames.length > 0) {
+    const first = galeaNames[0];
+    header.push('//');
+    header.push('// GALEA INPUT — this file does NOT connect to a headset.');
+    header.push(`// It exposes ${galeaNames.join(', ')} as ordinary number properties, all starting`);
+    header.push('// at 0. FastShaders drives them only inside its desktop app; here, the embedding');
+    header.push('// page has to drive them (0 to 1 each, unless the node was set to Raw units).');
+    header.push('// A browser cannot read the headset itself, so run a small program beside the');
+    header.push('// page that reads it and sends one "name=value" line per number, for example');
+    header.push('// over a WebSocket:');
+    header.push("//   const ws = new WebSocket('ws://localhost:8765');   // your own bridge");
+    header.push('//   ws.onmessage = (e) => {');
+    header.push(`//     const [name, value] = String(e.data).split('=');   // "${first}=0.42"`);
+    header.push("//     el.setAttribute('shader', { [name]: Number(value) });");
+    header.push('//   };');
   }
   return header;
 }

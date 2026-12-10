@@ -31,6 +31,13 @@ describe('the singleton set', () => {
     expect(SINGLETON_NODE_TYPES.has('soundNode')).toBe(true);
   });
 
+  it('holds the Galea node, for the same reason: one stream, one set of settings', () => {
+    // utils/galeaSession.ts runs ONE session with one source and one address;
+    // a second node would be a second arm light on the same stream.
+    expect(isSingletonNodeType('galeaNode')).toBe(true);
+    expect([...SINGLETON_NODE_TYPES].sort()).toEqual(['galeaNode', 'soundNode']);
+  });
+
   it('names only types the registry actually defines', () => {
     // A typo'd or retired entry is inert — the type never matches a real node,
     // so the add surfaces never find one and the rule silently stops applying.
@@ -74,6 +81,13 @@ describe('findSingletonNode', () => {
   it('finds the existing Sound node', () => {
     const nodes: AppNode[] = [makeNode('f1', 'float'), mic('m1'), makeNode('out', 'output')];
     expect(findSingletonNode(nodes, 'soundNode')?.id).toBe('m1');
+  });
+
+  it('finds the existing Galea node, and keeps the two singletons apart', () => {
+    const nodes: AppNode[] = [makeNode('f1', 'float'), mic('m1'), makeNode('g1', 'galeaNode'), makeNode('g2', 'galeaNode')];
+    expect(findSingletonNode(nodes, 'galeaNode')?.id).toBe('g1');
+    expect(findSingletonNode(nodes, 'soundNode')?.id).toBe('m1');
+    expect(findSingletonNode([mic('m1')], 'galeaNode')).toBeNull();
   });
 
   it('returns null when there is none yet — the add proceeds normally', () => {

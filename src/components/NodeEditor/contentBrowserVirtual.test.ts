@@ -99,11 +99,11 @@ describe('content browser — the boot cost, stated', () => {
     // (2026-09-25), which is always offered — not a Distance-fields companion;
     // 78 with Brightness/Contrast (2026-10-01); 79 with Fresnel (2026-10-09);
     // 80 with Color Ramp (2026-10-09); 81 with RGB Curves (2026-10-09);
-    // 82 with Height to Normal (2026-11-20).
-    expect(booted.length).toBe(82 + img);
+    // 82 with Height to Normal (2026-11-20); 83 with Galea (2026-12-10).
+    expect(booted.length).toBe(83 + img);
   });
 
-  it(`observes ${80 + img} elements through ONE shared ResizeObserver`, () => {
+  it(`observes ${81 + img} elements through ONE shared ResizeObserver`, () => {
     // NodePreviewCard wraps every branch except `color` in FitNodeHeading; the
     // colour cards need no heading normalization (they have no header), so they
     // escape it. The count of OBSERVED ELEMENTS is unchanged — what changed
@@ -111,9 +111,9 @@ describe('content browser — the boot cost, stated', () => {
     // one per card in the browser's observation loop for the whole session
     // (76: the boot set minus the two colour cards; 77 with Fresnel, 78 with
     // Color Ramp, 79 with RGB Curves, 2026-10-09; 80 with Height to Normal,
-    // 2026-11-20).
+    // 2026-11-20; 81 with Galea, 2026-12-10).
     const observed = booted.filter((d) => getFlowNodeType(d) !== 'color');
-    expect(observed.length).toBe(80 + img);
+    expect(observed.length).toBe(81 + img);
     const card = readFileSync(join(__dirname, 'NodePreviewCard.tsx'), 'utf8');
     expect((card.match(/new ResizeObserver\(/g) ?? []).length).toBe(1);
     expect(card).toContain('return observeCardSize(el, measure);');

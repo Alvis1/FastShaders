@@ -70,7 +70,7 @@ export type BakeRefusal =
   | 'sdf-driven';     // a Raymarch or Splat Output drives the preview
 
 /** A bake that can run, with notes the dialog prints. */
-export type BakeWarning = 'time' | 'sound' | 'tuned' | 'derivative' | 'world' | 'displaced';
+export type BakeWarning = 'time' | 'sound' | 'galea' | 'tuned' | 'derivative' | 'world' | 'displaced';
 
 export interface BakeSocket {
   nodeId: string;
@@ -173,6 +173,7 @@ const TYPE_CLASS: ReadonlyMap<string, BakeClass> = new Map<string, BakeClass>([
   ['uv', 'uv'],
   ['time', 'live'],
   ['soundNode', 'live'],
+  ['galeaNode', 'live'],
   ['property_float', 'tuned'],
   ['property_color', 'tuned'],
   ['slider', 'tuned'],
@@ -377,6 +378,7 @@ export function planBake(
     const warnings: BakeWarning[] = [];
     if (walk.types.has('time')) warnings.push('time');
     if (walk.types.has('soundNode')) warnings.push('sound');
+    if (walk.types.has('galeaNode')) warnings.push('galea');
     if (c.has('tuned')) warnings.push('tuned');
     if (c.has('derivative')) warnings.push('derivative');
     if (c.has('world')) warnings.push('world');

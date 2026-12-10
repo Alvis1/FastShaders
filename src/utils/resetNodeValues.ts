@@ -74,6 +74,10 @@ const PRESERVED_KEYS: Record<string, readonly string[]> = {
   // silently; switching the light off is setSplatLit's job, which takes the
   // sockets and wires with it.
   splatOutput: ['lit', 'replaceColor'],
+  // WHICH output sockets the node shows (utils/galeaOutputs.ts). It is the
+  // node's socket list — what `exposedPorts` is on other nodes, which no reset
+  // touches — not a setting: Reset restores the filters, smoothing and range.
+  galeaNode: ['outputs'],
 };
 
 /**

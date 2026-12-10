@@ -10,7 +10,9 @@ import type { AppNode } from '@/types';
  * the Sound node", exactly as the Output tile did while the Output was a
  * singleton.
  *
- * Today the set holds one type. `soundNode` — the Sound node — is a singleton
+ * Today the set holds two types. `galeaNode` — the Galea node — for Sound's own
+ * reason: ONE stream session and one headset (utils/galeaSession.ts), so a
+ * second node would be a second face on the same stream. `soundNode` — the Sound node — is a singleton
  * because there is exactly ONE capture session and one analyser
  * (utils/soundSession.ts is a module singleton, deliberately, so the node's arm
  * light and the preview's control cannot disagree). A second Sound node would
@@ -24,7 +26,7 @@ import type { AppNode } from '@/types';
  * before the fold, or one hand-edited, may still contain two — they render and
  * emit fine, and nothing deletes one behind the user's back.
  */
-export const SINGLETON_NODE_TYPES: ReadonlySet<string> = new Set(['soundNode']);
+export const SINGLETON_NODE_TYPES: ReadonlySet<string> = new Set(['soundNode', 'galeaNode']);
 
 /** Is this registry type one the canvas may hold only one of? */
 export function isSingletonNodeType(type: string | undefined | null): boolean {

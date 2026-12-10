@@ -54,6 +54,14 @@ import {
   soundVarBase,
 } from '@/utils/soundAnalysis';
 import type { SoundChannel } from '@/utils/soundAnalysis';
+import {
+  GALEA_OUTPUTS,
+  GALEA_VAR_BASE,
+  galeaOutputForHandle,
+  galeaUniformName,
+  isGaleaNodeType,
+  type GaleaOutput,
+} from '@/utils/galeaOutputs';
 import { createImageTexturePlanner, imageElementSetupLines, imageTextureSetupLines } from './imageTexturePlan';
 import { materialSettingProps, partVertexProps } from './materialSettingsCode';
 // The `unknown`-node expression validator. Its own module because it is the
@@ -599,6 +607,20 @@ export function graphToCode(
             const u = soundUniformName(name, ch);
             return [u, `_${u}`];
           }),
+      }));
+      continue;
+    }
+
+    // The Galea node, for Sound's reason: it emits `<var>_<output>`
+    // (`galea1_alpha`), one uniform per CONSUMED output, so each of those
+    // names is reserved with the base.
+    if (isGaleaNodeType(def.type)) {
+      const refOutputs = new Set<GaleaOutput>();
+      for (const e of outEdges(gidx, node.id)) {
+        refOutputs.add(galeaOutputForHandle(e.sourceHandle));
+      }
+      varNames.set(node.id, claimName(GALEA_VAR_BASE, {
+        aliases: (name) => [...refOutputs].map((o) => galeaUniformName(name, o)),
       }));
       continue;
     }
@@ -1685,6 +1707,26 @@ export function graphToCode(
           const u = soundUniformName(varName, ch);
           bodyLines.push(`  const ${u} = uniform(0);`);
           if (gainExpr) bodyLines.push(`  const _${u} = ${u}.mul(${gainExpr});`);
+        }
+      }
+    } else if (isGaleaNodeType(def.type)) {
+      // Galea: one ORDINARY numeric uniform per CONSUMED output
+      // (`galea1_alpha = uniform(0)`), in table order, so only numbers cross
+      // the sandbox and the parent page drives them over `fs:uniform`. BEFORE
+      // the generic zero-input branch, which would emit `const galea1 = ;`.
+      // Nothing of the node's settings is emitted: filters, smoothing and
+      // range are applied where the stream is read, never in the shader.
+      // See docs/dev/node-types.md, Galea.
+      const wanted = new Set(
+        outEdges(gidx, node.id).map((e) => galeaOutputForHandle(e.sourceHandle)),
+      );
+      if (wanted.size > 0) {
+        // `def.tslFunction` is empty, so the generic import collection asks
+        // for nothing: request `uniform` explicitly.
+        addImport('three/tsl', 'uniform');
+        for (const output of GALEA_OUTPUTS) {
+          if (!wanted.has(output)) continue;
+          bodyLines.push(`  const ${galeaUniformName(varName, output)} = uniform(0);`);
         }
       }
     } else if (def.inputs.length === 0 && def.category === 'input' && !def.defaultValues) {
@@ -2970,6 +3012,13 @@ function resolveEdgeRefInner(
     // uniform — the uniform line itself must stay a bare `uniform(0)` so
     // buildShaderModule's uniformLineRe still turns it into a schema property.
     return micGainExpr(sourceNode, varNames, gidx) ? `_${u}` : u;
+  }
+
+  // Galea: each output is its own `<var>_<output>` uniform, addressed by the
+  // handle through `galeaOutputForHandle`, the emitter's own normalization.
+  if (isGaleaNodeType(sourceNode.data.registryType)) {
+    const base = varNames.get(sourceNode.id);
+    return base ? galeaUniformName(base, galeaOutputForHandle(edge.sourceHandle)) : null;
   }
 
   // Data Viz: the `value` handle exposes the tone-mapped scalar (`_<var>_t`,

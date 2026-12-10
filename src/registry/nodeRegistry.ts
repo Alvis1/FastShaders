@@ -2,7 +2,9 @@ import type { NodeDefinition, NodeCategory, PortDefinition } from '@/types';
 import { nodeSearchLV, nodeLabelLV } from '@/i18n';
 import { foldSearchText } from '@/utils/searchFold';
 import { SOUND_DEFAULT_VALUES } from '@/utils/soundSettings';
-import { HIDDEN_NODE_TYPES } from './editorVisibility';
+import { GALEA_NODE_TYPE, GALEA_OUTPUTS, GALEA_OUTPUT_LABELS } from '@/utils/galeaOutputs';
+import { isEvalMode } from '@/eval/evalArm';
+import { HIDDEN_NODE_TYPES, STUDY_WITHHELD_NODE_TYPES } from './editorVisibility';
 import { withheldNodeTypes } from './optionalCategories';
 
 const definitions: NodeDefinition[] = [
@@ -299,6 +301,29 @@ const definitions: NodeDefinition[] = [
     defaultValues: SOUND_DEFAULT_VALUES,
     description:
       'Live sound loudness and three frequency bands, 0–1 each — from a microphone, another input device, or the audio already playing on this machine. Pick the source in the node settings. The values only move while capture is armed; a downloaded shader holds them at 0 unless the embedding page drives them. Also: audio, microphone, mic, system audio, music, speaker, tab, desktop, loopback, reactive, spectrum, fft',
+  },
+  {
+    // A LITERAL, like every def: the Designer's description/label splices read
+    // this file's text (descriptionSplice.ts), and `galeaOutputs.test.ts` holds
+    // it to GALEA_NODE_TYPE.
+    type: 'galeaNode',
+    label: 'Galea',
+    category: 'input',
+    // Emitted BY HAND like the Sound node: one `uniform(0)` per CONSUMED
+    // output (`galea1_alpha`), names claimed through an alias branch in
+    // graphToCode. The empty tslFunction keeps it one-way through codeToGraph.
+    tslFunction: '',
+    tslImportModule: '',
+    inputs: [],
+    // All 22 outputs are declared; the card draws the CHOSEN ones (plus any
+    // that carry a wire) — `values.outputs`, read by `readGaleaShown`.
+    outputs: GALEA_OUTPUTS.map((id): PortDefinition => ({ id, label: GALEA_OUTPUT_LABELS[id], dataType: 'float' })),
+    // Deliberately NO `defaultValues`: on a card that places its own sockets
+    // that map is the socket list, and on a zero-input node its key order is a
+    // positional emission contract. Every setting lives in `values` only and
+    // its ABSENT key is the default (utils/galeaOutputs.ts decodes them).
+    description:
+      'Biosignals from an OpenBCI Galea headset, 0–1 each — brain-wave bands, muscle tension, eye movement and blinks, skin conductance, heartbeat and head movement. They only change while the node is connected, which needs the FastShaders desktop app. Also: EEG, EMG, EOG, EDA, PPG, heart rate, pulse, brain, biosignal, biofeedback, OpenBCI, headset',
   },
   {
     type: 'screenUV',
@@ -2114,16 +2139,19 @@ export function getAllDefinitions(): NodeDefinition[] {
 }
 
 /**
- * `getAllDefinitions()` minus whatever `editorVisibility.json` hides — the same
- * set in a study session (since 2026-11-10; through the first study round a
- * study also withheld the Splat Output). Computed ONCE, not per call: the
- * hidden set is fixed at module init (a source file), and every consumer
- * memoizes on this array's identity, so a
- * fresh `filter()` per call would quietly make those `useMemo`s recompute — and
- * would give the accessor two different identities within one render.
- * `allDefinitions` itself is reused when nothing is hidden.
+ * `getAllDefinitions()` minus whatever `editorVisibility.json` hides and, in a
+ * study session, `STUDY_WITHHELD_NODE_TYPES` (the Galea node, by the owner's
+ * decision of 2026-12-10; docs/dev/eval-mode.md). Computed ONCE, not per call:
+ * the hidden set is fixed at module init (a source file, plus the eval arm
+ * flag, which a redirector sets before the app boots), and every consumer
+ * memoizes on this array's identity, so a fresh `filter()` per call would
+ * quietly make those `useMemo`s recompute — and would give the accessor two
+ * different identities within one render. `allDefinitions` itself is reused
+ * when nothing is hidden.
  */
-const offeredHidden: ReadonlySet<string> = HIDDEN_NODE_TYPES;
+const offeredHidden: ReadonlySet<string> = isEvalMode()
+  ? new Set([...HIDDEN_NODE_TYPES, ...STUDY_WITHHELD_NODE_TYPES])
+  : HIDDEN_NODE_TYPES;
 const editorDefinitions: NodeDefinition[] =
   offeredHidden.size === 0
     ? allDefinitions
@@ -2177,7 +2205,7 @@ export function categoryEmptiedByHiding(category: NodeCategory): boolean {
 }
 
 /** Map a registry definition to its React Flow node type string. */
-export type FlowNodeType = 'shader' | 'color' | 'preview' | 'mathPreview' | 'clock' | 'sound' | 'output' | 'raymarchOutput' | 'splatOutput';
+export type FlowNodeType = 'shader' | 'color' | 'preview' | 'mathPreview' | 'clock' | 'sound' | 'galea' | 'output' | 'raymarchOutput' | 'splatOutput';
 
 export function getFlowNodeType(def: NodeDefinition): FlowNodeType {
   if (def.type === 'output') return 'output';
@@ -2191,6 +2219,9 @@ export function getFlowNodeType(def: NodeDefinition): FlowNodeType {
   // Places every socket itself (see SoundNode.tsx) — ShaderNode's row layout
   // cannot express its arrangement.
   if (def.type === 'soundNode') return 'sound';
+  // So does the Galea node (GaleaNode.tsx): no inputs, a socket column whose
+  // length follows the outputs the node has chosen to show.
+  if (def.type === GALEA_NODE_TYPE) return 'galea';
   // Both swatch nodes render as ColorNode: the constant is a circle, the named
   // uniform a rounded rectangle (ColorNode branches on registryType). The
   // uniform's `name` goes INSIDE the swatch, the way the constant already

@@ -42,6 +42,7 @@ export const BAKE_REFUSAL_TEXT: Record<BakeRefusal, string> = {
 export const BAKE_WARNING_TEXT: Record<BakeWarning, string> = {
   time: 'Time is frozen at the moment of the bake.',
   sound: 'Sound is frozen at the moment of the bake.',
+  galea: 'Galea is frozen at the moment of the bake.',
   tuned: 'Properties are baked at their current values.',
   derivative: 'Line widths are baked in texels, not in screen pixels.',
   world: 'World-space values are baked at the current turn of the model.',
