@@ -4,6 +4,7 @@
 mod autosave;
 mod bench_server;
 mod engine;
+mod galea;
 mod llm;
 mod podest_window;
 mod work_folder;
@@ -21,11 +22,15 @@ fn main() {
         // A page load in the main window cancels the local-LLM request its
         // old page left running (llm.rs).
         .plugin(llm::page_load_guard())
+        // A page load in the main window stops the Galea headset session its
+        // old page armed (galea.rs).
+        .plugin(galea::page_load_guard())
         .manage(bench_server::BenchServerState::default())
         .manage(work_folder::WorkFolderState::default())
         .manage(autosave::CloseState::default())
         .manage(llm::LlmState::default())
         .manage(engine::EngineState::default())
+        .manage(galea::GaleaState::default())
         .invoke_handler(tauri::generate_handler![
             bench_server::bench_server_start,
             bench_server::bench_server_stop,
@@ -54,7 +59,10 @@ fn main() {
             engine::llm_engine_status,
             engine::llm_engine_download,
             engine::llm_engine_delete,
-            engine::llm_engine_stop
+            engine::llm_engine_stop,
+            galea::galea_start,
+            galea::galea_configure,
+            galea::galea_stop
         ])
         // Flush the webview's pending autosave before the MAIN window goes
         // (autosave.rs). Podest's window closes freely: it holds no document.
@@ -63,6 +71,11 @@ fn main() {
                 return;
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // The page that armed a Galea session is going: the headset
+                // gets its stop command now, whatever the autosave decides
+                // below (galea.rs; under a second, nothing when no session
+                // runs).
+                window.state::<galea::GaleaState>().shutdown();
                 if autosave::request_flush(window.app_handle(), autosave::INTENT_CLOSE_MAIN) {
                     api.prevent_close();
                 }
@@ -78,6 +91,9 @@ fn main() {
                 code: None, api, ..
             } = &event
             {
+                // Stop the headset first: this exit may be held back for the
+                // autosave, and the stream should not run on meanwhile.
+                app.state::<galea::GaleaState>().shutdown();
                 if app.get_webview_window("main").is_some()
                     && autosave::request_flush(app, autosave::INTENT_EXIT_APP)
                 {
@@ -86,7 +102,10 @@ fn main() {
             }
             // The bundled AI engine stops with the app (engine.rs): a loaded
             // model holds gigabytes, and a download would run on unseen.
+            // So does a Galea session (galea.rs): the headset is sent its stop
+            // command before the process goes, or it would stream on.
             if let tauri::RunEvent::Exit = &event {
+                app.state::<galea::GaleaState>().shutdown();
                 app.state::<engine::EngineState>().shutdown();
             }
         });

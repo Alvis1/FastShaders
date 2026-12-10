@@ -18,10 +18,26 @@
   — the mac build is deliberately ad-hoc signed today), this key stops being
   sufficient on its own and bundle.macOS.entitlements must additionally grant
   com.apple.security.device.audio-input.
+
+  NSLocalNetworkUsageDescription is the Galea node's (src/galea.rs): the app
+  finds an OpenBCI Galea headset with a multicast search and then talks UDP to
+  its address on the local network, and macOS (11 and later) asks the user
+  before an app may do either. The string below is the text of that prompt.
+  Like the microphone key it exists only in the BUNDLED app — `tauri dev` has
+  no Info.plist — so the prompt, and a denial, can only be tested from
+  `tauri build`. A denied permission looks like SILENCE, not like a refusal:
+  the search finds nothing and a typed address never answers (or its send
+  fails as "no route to host"), so the node ends with "not found", "not
+  ready" or a socket error, much as it does when no headset is switched on.
+  The switch is System Settings → Privacy & Security → Local Network. None of
+  this was checked on a signed build with a headset: it is what macOS
+  documents.
 -->
 <plist version="1.0">
   <dict>
     <key>NSMicrophoneUsageDescription</key>
     <string>FastShaders uses the microphone to drive shader uniforms in real time. Audio is analysed in the app and is never recorded, saved or transmitted.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>FastShaders talks to an OpenBCI Galea headset on your local network to drive shader values. Nothing is recorded or sent anywhere else.</string>
   </dict>
 </plist>
