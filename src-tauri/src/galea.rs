@@ -110,6 +110,20 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
+
+/// One line on the terminal of a DEBUG build (`tauri dev`): the step a
+/// session is at and how that step ended. Without a headset at hand it is the
+/// only way to learn WHICH step a real one stops at. The app's own words and
+/// plain numbers (a count, a length, one byte as hex) — never text the device
+/// sent, and never an address. A release build compiles it away, and so does
+/// the test build, whose fake devices would fill the output.
+macro_rules! trace {
+    ($($arg:tt)*) => {
+        if cfg!(all(debug_assertions, not(test))) {
+            eprintln!("[galea] {}", format_args!($($arg)*));
+        }
+    };
+}
 use tauri::webview::PageLoadEvent;
 use tauri::Manager;
 
@@ -2083,8 +2097,12 @@ impl Stream {
 /// The session thread's whole life: run the source, then exactly one END.
 fn run_session(job: Job, control: &Control, emitter: &mut Emitter) {
     let reason = match job {
-        Job::Simulated => simulated_session(control, emitter),
+        Job::Simulated => {
+            trace!("start: the simulated source (no network is used)");
+            simulated_session(control, emitter)
+        }
         Job::Device(ip) if ip.is_empty() => {
+            trace!("start: the headset, no address typed, so searching for it");
             let targets: Vec<SocketAddr> = SEARCH_TARGETS
                 .iter()
                 .map(|ip| SocketAddr::new(IpAddr::V4(*ip), SSDP_PORT))
@@ -2108,7 +2126,21 @@ fn run_session(job: Job, control: &Control, emitter: &mut Emitter) {
             search_session(&targets, &*accept, &timing, control, emitter)
         }
     };
+    trace!("end: {}", end_words(reason));
     emitter.send(end_frame(reason));
+}
+
+/// An END reason in the trace's words.
+fn end_words(reason: u8) -> &'static str {
+    match reason {
+        END_STOPPED => "stopped by the app",
+        END_BAD_ADDRESS => "bad address",
+        END_NOT_FOUND => "no headset answered",
+        END_NOT_READY => "the headset answered but did not finish the handshake",
+        END_SOCKET => "the network could not be used",
+        END_REPLACED => "replaced by a newer session",
+        _ => "unknown",
+    }
 }
 
 fn simulated_session(control: &Control, emitter: &mut Emitter) -> u8 {
@@ -2146,10 +2178,15 @@ enum Link {
 }
 
 fn open_device_socket(address: SocketAddr) -> Option<UdpSocket> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
-    socket.connect(address).ok()?;
-    socket.set_nonblocking(true).ok()?;
-    Some(socket)
+    let opened = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).and_then(|socket| {
+        socket.connect(address)?;
+        socket.set_nonblocking(true)?;
+        Ok(socket)
+    });
+    if let Err(e) = &opened {
+        trace!("the socket could not be opened ({:?})", e.kind());
+    }
+    opened.ok()
 }
 
 /// Send one command. False only for an error that says the network itself
@@ -2162,9 +2199,14 @@ fn send_command(socket: &UdpSocket, command: &[u8]) -> bool {
                 // An ICMP "port unreachable" for an EARLIER datagram is
                 // reported by the next call, which it uses up — THIS
                 // datagram was not sent, so it is sent again.
-                ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset => {}
+                ErrorKind::ConnectionRefused | ErrorKind::ConnectionReset => {
+                    trace!("an earlier command was refused: nothing listens on that port");
+                }
                 ErrorKind::WouldBlock => thread::sleep(POLL),
-                _ => return false,
+                kind => {
+                    trace!("a command could not be sent ({kind:?})");
+                    return false;
+                }
             },
         }
     }
@@ -2205,11 +2247,25 @@ enum Ack {
     /// Acknowledged; the first byte of the answer.
     Answered(u8),
     Refused,
-    /// Packet datagrams kept coming: the headset is streaming already.
+    /// Only packet datagrams came back: the headset is streaming already.
     Streaming,
+    /// Not one datagram came back.
     TimedOut,
     Stopped,
     Socket,
+}
+
+/// How a command ended, in the trace's words. The one byte is printed as a
+/// number, never as a character.
+fn ack_words(ack: &Ack) -> String {
+    match ack {
+        Ack::Answered(first) => format!("answered (first byte 0x{first:02x})"),
+        Ack::Refused => "answered: refused".to_string(),
+        Ack::Streaming => "only stream data came back, no answer".to_string(),
+        Ack::TimedOut => "nothing came back in time".to_string(),
+        Ack::Stopped => "stopped by the app".to_string(),
+        Ack::Socket => "could not be sent".to_string(),
+    }
 }
 
 /// Send a command and read its ack, as BrainFlow's `config_board` does.
@@ -2218,12 +2274,16 @@ fn command(socket: &UdpSocket, bytes: &[u8], timing: &Timing, control: &Control)
         return Ack::Socket;
     }
     let mut buffer = [0u8; RECEIVE_BYTES];
+    let mut heard = false;
     for _ in 0..ACK_ATTEMPTS {
         match wait_datagram(socket, &mut buffer, Instant::now() + timing.ack, control) {
             Wait::Stopped => return Ack::Stopped,
+            // `TimedOut` means NOT ONE datagram came back. Silence after
+            // stream data is a headset that is there and does not answer.
+            Wait::TimedOut if heard => return Ack::Streaming,
             Wait::TimedOut => return Ack::TimedOut,
             // A leftover stream packet (or an empty datagram), not the ack.
-            Wait::Datagram(n) if n % PACKET_BYTES == 0 => {}
+            Wait::Datagram(n) if n % PACKET_BYTES == 0 => heard = true,
             Wait::Datagram(_) => {
                 return match buffer[0] {
                     b'I' => Ack::Refused,
@@ -2276,8 +2336,15 @@ fn confirm_stop(socket: &UdpSocket, timing: &Timing) {
 /// `d`, with one recovery BrainFlow does not attempt: a headset left
 /// streaming by a session that never said `s` is stopped and asked again.
 fn send_defaults(socket: &UdpSocket, timing: &Timing, control: &Control) -> Ack {
-    match command(socket, b"d", timing, control) {
+    let first = command(socket, b"d", timing, control);
+    settle_defaults(socket, first, timing, control)
+}
+
+/// The recovery half of `send_defaults`, given how the first `d` ended.
+fn settle_defaults(socket: &UdpSocket, first: Ack, timing: &Timing, control: &Control) -> Ack {
+    match first {
         Ack::Streaming => {
+            trace!("d: it is streaming already, so stop it and ask again");
             if !send_command(socket, b"s") {
                 return Ack::Socket;
             }
@@ -2303,17 +2370,34 @@ fn device_session(link: Link, timing: &Timing, control: &Control, emitter: &mut 
     let socket = match link {
         Link::Acked(socket) => socket,
         Link::Address(address) => {
+            trace!("start: the headset, at the typed address");
             let Some(socket) = open_device_socket(address) else {
                 return END_SOCKET;
             };
-            if let Some(reason) = failure(&send_defaults(&socket, timing, control), control) {
+            let first = command(&socket, b"d", timing, control);
+            trace!("d (defaults): {}", ack_words(&first));
+            // Not one datagram from a TYPED address: nobody answered there.
+            // That is "no headset found" — "answered but not ready" would
+            // be untrue, and it sends the user to wait instead of to check
+            // the address, the network and the Local Network permission.
+            if matches!(first, Ack::TimedOut) {
+                return END_NOT_FOUND;
+            }
+            let streaming = matches!(first, Ack::Streaming);
+            let ack = settle_defaults(&socket, first, timing, control);
+            if streaming {
+                trace!("d (defaults), asked again: {}", ack_words(&ack));
+            }
+            if let Some(reason) = failure(&ack, control) {
                 return reason;
             }
             socket
         }
     };
     // Nothing streams yet, so a stop up to here needs no `s`.
-    if let Some(reason) = failure(&command(&socket, b"~6", timing, control), control) {
+    let rate = command(&socket, b"~6", timing, control);
+    trace!("~6 (250 Hz): {}", ack_words(&rate));
+    if let Some(reason) = failure(&rate, control) {
         return reason;
     }
     // BrainFlow's clock handshake, three times before every start. Its
@@ -2325,13 +2409,16 @@ fn device_session(link: Link, timing: &Timing, control: &Control, emitter: &mut 
             return END_SOCKET;
         }
         let deadline = Instant::now() + timing.clock;
-        if let Wait::Stopped = wait_datagram(&socket, &mut buffer, deadline, control) {
-            return control.reason();
+        match wait_datagram(&socket, &mut buffer, deadline, control) {
+            Wait::Stopped => return control.reason(),
+            Wait::Datagram(n) => trace!("clock: answered ({n} bytes)"),
+            Wait::TimedOut => trace!("clock: no answer (it is not needed)"),
         }
     }
     if !send_command(&socket, b"b") {
         return END_SOCKET;
     }
+    trace!("b (start): sent, waiting for data");
 
     let started = Instant::now();
     let mut stream = Stream::new(control, started);
@@ -2346,6 +2433,7 @@ fn device_session(link: Link, timing: &Timing, control: &Control, emitter: &mut 
             }
         }
         if fresh && state != STATE_STREAMING {
+            trace!("data is arriving");
             state = STATE_STREAMING;
             emitter.state(state, stream.pps, stream.pipeline.battery);
         }
@@ -2354,6 +2442,7 @@ fn device_session(link: Link, timing: &Timing, control: &Control, emitter: &mut 
             None => now.saturating_duration_since(started) >= timing.first_data,
         };
         if quiet && state != STATE_SILENT {
+            trace!("no data is arriving");
             state = STATE_SILENT;
             emitter.zeros();
             emitter.state(state, 0.0, stream.pipeline.battery);
@@ -2464,6 +2553,7 @@ fn discover(
 ) -> Result<UdpSocket, u8> {
     emitter.state(STATE_SEARCHING, 0.0, None);
     let sockets = search_sockets();
+    trace!("search: asking from {} socket(s)", sockets.len());
     let started = Instant::now();
     let deadline = started + timing.discover;
     let mut rounds = 0u32;
@@ -2480,12 +2570,17 @@ fn discover(
             for socket in &sockets {
                 for target in targets {
                     let request = search_request(*target);
-                    asked |= socket.send_to(request.as_bytes(), target).is_ok();
+                    match socket.send_to(request.as_bytes(), target) {
+                        Ok(_) => asked = true,
+                        Err(e) => trace!("search: a request could not be sent ({:?})", e.kind()),
+                    }
                 }
             }
             if !asked {
+                trace!("search: no request could be sent at all");
                 return Err(END_SOCKET);
             }
+            trace!("search: round {rounds} of {SEARCH_ROUNDS} sent");
         }
         for socket in &sockets {
             for _ in 0..RECEIVE_BURST {
@@ -2493,12 +2588,17 @@ fn discover(
                     break;
                 };
                 let Some(candidate) = accept(&buffer[..n], from) else {
+                    trace!("search: a reply that cannot be a headset ({n} bytes)");
                     continue;
                 };
                 if tried.contains(&candidate) || tried.len() >= MAX_CANDIDATES {
                     continue;
                 }
                 tried.push(candidate);
+                trace!(
+                    "search: candidate {} could be a headset, asking it",
+                    tried.len()
+                );
                 // The deadline holds for the probes too: no candidate is
                 // probed once it has passed, and none may wait beyond it
                 // (sixteen silent ones would otherwise add a wait each).
@@ -2518,7 +2618,12 @@ fn discover(
                     drain: timing.drain.min(left),
                     ..*timing
                 };
-                match send_defaults(&device, &probe, control) {
+                let ack = send_defaults(&device, &probe, control);
+                trace!(
+                    "search: d (defaults) to that candidate: {}",
+                    ack_words(&ack)
+                );
+                match ack {
                     Ack::Answered(b'A') => return Ok(device),
                     Ack::Stopped => return Err(control.reason()),
                     _ => {}
@@ -2526,6 +2631,7 @@ fn discover(
             }
         }
         if Instant::now() >= deadline {
+            trace!("search: time is up, {} candidate(s) asked", tried.len());
             return Err(END_NOT_FOUND);
         }
         thread::sleep(POLL);
@@ -5229,17 +5335,16 @@ mod tests {
     }
 
     #[test]
-    fn a_headset_that_does_not_answer_or_refuses_is_not_ready() {
-        for fake in [Fake::Mute, Fake::Refuses] {
+    fn an_address_nobody_answers_at_is_not_found_and_a_refusal_is_not_ready() {
+        // "Answered but not ready" is said only of something that answered:
+        // silence at a typed address is "no headset found".
+        for (fake, end) in [(Fake::Mute, END_NOT_FOUND), (Fake::Refuses, END_NOT_READY)] {
             let device = Device::spawn(fake);
             let shared = Shared::default();
             let tap = start(&shared, 1, Job::Loopback(device.address, FAST));
             assert_eq!(
                 tap.to_end(),
-                [
-                    state_frame(STATE_CONNECTING, 0.0, -1.0),
-                    end_frame(END_NOT_READY)
-                ],
+                [state_frame(STATE_CONNECTING, 0.0, -1.0), end_frame(end)],
                 "{fake:?}"
             );
             // Nothing was started, so nothing is stopped.
