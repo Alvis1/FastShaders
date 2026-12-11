@@ -1054,7 +1054,7 @@ describe('the Galea bridge (galea.rs)', () => {
   it('says in its own header what it was verified against', () => {
     const header = galeaRs.slice(0, galeaRs.indexOf('\nuse '));
     expect(header.replace(/\n\/\/! ?/g, ' ')).toContain(
-      'Verified against the simulated source and a fake device on loopback only — never against real hardware.',
+      'The signal processing was verified against the simulated source and a fake device on loopback only: no output value was ever checked on real hardware.',
     );
   });
 });

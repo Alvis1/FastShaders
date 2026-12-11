@@ -5,8 +5,14 @@
 //! packets through the same parser and pipeline, so the node works with no
 //! headset.
 //!
-//! **Verified against the simulated source and a fake device on loopback
-//! only — never against real hardware.** Every device-side fact below is
+//! **The signal processing was verified against the simulated source and a
+//! fake device on loopback only: no output value was ever checked on real
+//! hardware.** One run on a real headset (the owner's, 2026-12-11) showed
+//! the connection sequence working — `d` and `~6` each acknowledged with
+//! `A`, three 8-byte answers to the clock handshake, whole 114-byte packets
+//! after `b`, a one-byte answer to `s` — and that this headset, being its own
+//! Wi-Fi network, does not answer the search (asked four ways while idle),
+//! so its address has to be typed. Every other device-side fact below is
 //! read from BrainFlow's source, not measured.
 //!
 //! Protocol facts (commands, packet layout, scale factors) follow BrainFlow's
@@ -104,7 +110,7 @@ use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -116,13 +122,21 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 /// only way to learn WHICH step a real one stops at. The app's own words and
 /// plain numbers (a count, a length, one byte as hex) — never text the device
 /// sent, and never an address. A release build compiles it away, and so does
-/// the test build, whose fake devices would fill the output.
+/// the test build, whose fake devices would fill the output. Each line leads
+/// with the seconds since the run's first line, so the time between two
+/// attempts can be read.
 macro_rules! trace {
     ($($arg:tt)*) => {
         if cfg!(all(debug_assertions, not(test))) {
-            eprintln!("[galea] {}", format_args!($($arg)*));
+            eprintln!("[galea {:7.1}s] {}", trace_clock(), format_args!($($arg)*));
         }
     };
+}
+
+/// Seconds since this run's first trace line.
+fn trace_clock() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 use tauri::webview::PageLoadEvent;
 use tauri::Manager;
@@ -2014,6 +2028,22 @@ struct Stream {
     pps: f32,
     next_frame: Instant,
     next_state: Instant,
+    /// The last VALUES sent and the STATE ticks so far: the trace's summary.
+    last_values: [f32; OUTPUT_COUNT],
+    state_ticks: u32,
+}
+
+/// How often the trace sums a stream up, in STATE ticks (seconds).
+const TRACE_EVERY_TICKS: u32 = 5;
+
+/// The outputs as `name=value` pairs, for the trace: the app's own numbers.
+fn values_words(values: &[f32; OUTPUT_COUNT]) -> String {
+    OUTPUTS
+        .iter()
+        .zip(values)
+        .map(|(name, value)| format!("{name}={value:.3}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl Stream {
@@ -2027,6 +2057,8 @@ impl Stream {
             pps: 0.0,
             next_frame: now,
             next_state: now + STATE_INTERVAL,
+            last_values: [0.0; OUTPUT_COUNT],
+            state_ticks: 0,
         }
     }
 
@@ -2068,6 +2100,7 @@ impl Stream {
             });
             let values = self.pipeline.outputs(self.pipeline.time() + lead);
             emitter.send(values_frame(&values));
+            self.last_values = values;
             // On time: keep the beat. Late: the next one is a whole interval
             // from now, not straight away.
             let next = self.next_frame + FRAME_INTERVAL;
@@ -2090,6 +2123,17 @@ impl Stream {
             self.counted_since = now;
             emitter.state(state, self.pps, self.pipeline.battery);
             self.next_state = now + STATE_INTERVAL;
+            self.state_ticks += 1;
+            if streaming && self.state_ticks % TRACE_EVERY_TICKS == 0 {
+                trace!(
+                    "stream: {:.0} packets/s, battery {}",
+                    self.pps,
+                    self.pipeline
+                        .battery
+                        .map_or("unknown".to_string(), |b| b.to_string())
+                );
+                trace!("values: {}", values_words(&self.last_values));
+            }
         }
     }
 }
@@ -2518,15 +2562,42 @@ fn headset_address(reply: &[u8], from: SocketAddr) -> Option<SocketAddr> {
     discovery_candidate(reply, from).map(|ip| SocketAddr::new(IpAddr::V4(ip), DEVICE_PORT))
 }
 
-/// Sockets to search from: the default route's, and one bound to the LAN
-/// address when the machine has one.
-fn search_sockets() -> Vec<UdpSocket> {
-    let mut locals = vec![Ipv4Addr::UNSPECIFIED];
-    if let Ok(IpAddr::V4(lan)) = local_ip_address::local_ip() {
-        if is_private(lan) {
-            locals.push(lan);
+/// The most private addresses of this machine the search is sent from.
+const MAX_SEARCH_ADDRESSES: usize = 8;
+
+/// This machine's private IPv4 addresses, each once, the default route's
+/// first, `MAX_SEARCH_ADDRESSES` at most.
+fn private_addresses() -> Vec<Ipv4Addr> {
+    let mut found: Vec<Ipv4Addr> = Vec::new();
+    let mut add = |ip: IpAddr| {
+        if let IpAddr::V4(ip) = ip {
+            if is_private(ip) && !found.contains(&ip) && found.len() < MAX_SEARCH_ADDRESSES {
+                found.push(ip);
+            }
+        }
+    };
+    if let Ok(lan) = local_ip_address::local_ip() {
+        add(lan);
+    }
+    if let Ok(interfaces) = local_ip_address::list_afinet_netifas() {
+        for (_, ip) in interfaces {
+            add(ip);
         }
     }
+    found
+}
+
+/// Sockets to search from: the default route's, and one bound to EVERY
+/// private address this machine has. A search sent from an unbound socket
+/// leaves on the default route's network alone, and a headset is often on
+/// ANOTHER one: MEASURED 2026-12-11 on the first real headset, which was its
+/// own Wi-Fi network while the internet came through a second interface —
+/// every request left on the internet side (200 of 200 packets) and the
+/// search found nothing. A socket bound to an interface's address sends on
+/// that interface (200 of 200, macOS; no IP_MULTICAST_IF needed).
+fn search_sockets() -> Vec<UdpSocket> {
+    let mut locals = vec![Ipv4Addr::UNSPECIFIED];
+    locals.extend(private_addresses());
     let mut sockets = Vec::new();
     for local in locals {
         let Ok(socket) = UdpSocket::bind((local, 0)) else {
@@ -5643,6 +5714,19 @@ mod tests {
         shared.stop(Some(1));
         assert_zeroed_and_closed(&tap.to_end(), END_STOPPED);
         assert_eq!((headset.heard("s"), decoy.heard("s")), (1, 0));
+    }
+
+    #[test]
+    fn the_search_is_sent_from_private_addresses_only_each_once() {
+        let found = private_addresses();
+        assert!(found.len() <= MAX_SEARCH_ADDRESSES);
+        for (i, ip) in found.iter().enumerate() {
+            assert!(is_private(*ip), "{ip}");
+            assert!(!ip.is_loopback(), "{ip}");
+            assert!(!found[..i].contains(ip), "{ip} twice");
+        }
+        // One socket per address, plus the default route's unbound one.
+        assert!(search_sockets().len() <= found.len() + 1);
     }
 
     #[test]
