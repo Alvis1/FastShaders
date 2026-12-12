@@ -1474,6 +1474,7 @@
     "Galea signals": "Galea signāli",
     "Freeze the picture to look at it. The stream and the shader keep running": "Aptur attēlu, lai to varētu apskatīt. Dati turpina pienākt, un ēnotājs turpina darboties",
     "Nothing is streaming. Close this window and press the light on the Galea node.": "Dati pašlaik nepienāk. Aizveriet šo logu un nospiediet lampiņu uz mezgla “Galea”.",
+    "Simulated signals, not a headset. A few channels are faulty on purpose, to show each status.": "Simulēti signāli, nevis ierīce. Dažos kanālos traucējumi ir ar nolūku, lai parādītu katru stāvokli.",
     "Outputs": "Izejas",
     "What the node’s sockets hold, over the last 10 seconds": "Mezgla ligzdu vērtības pēdējās 10 sekundēs",
     "Signals": "Signāli",

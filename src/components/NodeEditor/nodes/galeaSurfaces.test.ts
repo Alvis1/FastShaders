@@ -325,6 +325,20 @@ describe('the signal window', () => {
     expect(modal).toMatch(/\{!active && \(\s*<div className="csv-import-modal__message">\s*\{t\('Nothing is streaming\. Close this window and press the light on the Galea node\.', language\)\}/);
   });
 
+  it('says that the signals are made up while the source is Simulated, and Rust holds what that line claims', () => {
+    expect(modal).toContain('const source = useSyncExternalStore(subscribeGalea, getGaleaSource, getGaleaSource);');
+    expect(modal).toMatch(
+      /\{active && source === 'simulated' && \(\s*<div className="csv-import-modal__message">\s*\{t\('Simulated signals, not a headset\. A few channels are faulty on purpose, to show each status\.', language\)\}/,
+    );
+    // "A few channels … on purpose" is the simulator's design: a headset worn
+    // well, with one example of each trouble. Its own Rust test holds the whole
+    // channel table to that, second by second.
+    const rust = readFileSync(path.join(SRC, '..', 'src-tauri', 'src', 'galea.rs'), 'utf8');
+    expect(rust).toContain('fn the_simulated_headset_is_worn_well_with_one_example_of_each_trouble()');
+    expect(rust).toMatch(/const SIMULATED_FLAT_CHANNEL: usize = EXTRA_FIRST_CHANNEL \+ 4;/);
+    expect(rust).toMatch(/const SIMULATED_RAILED_CHANNEL: usize = EXTRA_FIRST_CHANNEL \+ 5;/);
+  });
+
   it('draws numbers only: no text of the device\'s, no markup from a frame', () => {
     expect(modal).not.toMatch(/dangerouslySetInnerHTML|innerHTML|TextDecoder|fromCharCode/);
     // The one imperative text write is a number this app formatted.

@@ -24,7 +24,7 @@ import {
   type GaleaTraceMode,
   type GaleaTraceScale,
 } from '@/utils/galeaMonitor';
-import { getGaleaInfo, getGaleaStatus, isGaleaActive, subscribeGalea } from '@/utils/galeaSession';
+import { getGaleaInfo, getGaleaSource, getGaleaStatus, isGaleaActive, subscribeGalea } from '@/utils/galeaSession';
 import { galeaStateLabel } from '@/utils/galeaStatusMessage';
 import { useModalKeys } from './useModalKeys';
 import { useInertOutside } from './useInertOutside';
@@ -297,6 +297,7 @@ export function GaleaMonitorModal({ onClose }: { onClose: () => void }) {
   const language = useAppStore((s) => s.language);
   const status = useSyncExternalStore(subscribeGalea, getGaleaStatus, getGaleaStatus);
   const info = useSyncExternalStore(subscribeGalea, getGaleaInfo, getGaleaInfo);
+  const source = useSyncExternalStore(subscribeGalea, getGaleaSource, getGaleaSource);
   const paused = useSyncExternalStore(subscribeGaleaMonitor, galeaMonitorPaused, galeaMonitorPaused);
   const quality = useSyncExternalStore(subscribeGaleaMonitor, getGaleaQuality, getGaleaQuality);
 
@@ -458,6 +459,14 @@ export function GaleaMonitorModal({ onClose }: { onClose: () => void }) {
         {!active && (
           <div className="csv-import-modal__message">
             {t('Nothing is streaming. Close this window and press the light on the Galea node.', language)}
+          </div>
+        )}
+        {/* The simulated headset is worn well but for one example of each
+            trouble (galea.rs, `Simulator`): without this line its four marked
+            channels read as a fault of the app. */}
+        {active && source === 'simulated' && (
+          <div className="csv-import-modal__message">
+            {t('Simulated signals, not a headset. A few channels are faulty on purpose, to show each status.', language)}
           </div>
         )}
         <div className="galea-monitor__body">

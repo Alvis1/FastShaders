@@ -2097,6 +2097,19 @@ struct Simulator {
 
 const SIMULATED_BATTERY: u8 = 87;
 const SIMULATED_BPM: f64 = 72.0;
+/// The amplitude of the 50 Hz hum, in microvolts, on a channel whose electrode
+/// sits well and on one that picks the mains up.
+///
+/// The simulated headset is WORN WELL, with one example of each trouble the
+/// signal window can name and that costs no output its signal: the last EEG
+/// channel (Pz) and the last EMG channel (EMG 6) hum, so the notch has
+/// something to take out; X5 is switched off; X6 has no contact. Every other
+/// channel reads OK. (No channel is "noisy": that would spoil an EEG output.)
+const SIMULATED_HUM_UV: f64 = 0.5;
+const SIMULATED_LOUD_HUM_UV: f64 = 60.0;
+/// X1–X6 in order: the simulated X5 and X6.
+const SIMULATED_FLAT_CHANNEL: usize = EXTRA_FIRST_CHANNEL + 4;
+const SIMULATED_RAILED_CHANNEL: usize = EXTRA_FIRST_CHANNEL + 5;
 
 impl Simulator {
     fn new() -> Self {
@@ -2129,11 +2142,18 @@ impl Simulator {
         // A muscle burst of 0.6 s every 3 s, each on the next EMG channel.
         let burst = (t / 3.0) as usize % EMG_CHANNELS.len();
         let bursting = t % 3.0 < 0.6;
-        let mains = 15.0 * wave(50.0, 0.3);
+        let hum = wave(50.0, 0.3);
+        let mains = SIMULATED_HUM_UV * hum;
+        let loud_mains = SIMULATED_LOUD_HUM_UV * hum;
 
         let mut uv = [0.0; 24];
         for (i, k) in EMG_CHANNELS.into_iter().enumerate() {
             let amplitude = if bursting && i == burst { 60.0 } else { 2.0 };
+            let mains = if i == EMG_CHANNELS.len() - 1 {
+                loud_mains
+            } else {
+                mains
+            };
             uv[k] = 300.0 * (i as f64 + 1.0) + amplitude * self.noise() + mains;
         }
         uv[EOG_H_CHANNEL] = -1500.0 + gaze + 3.0 * self.noise() + mains;
@@ -2153,11 +2173,18 @@ impl Simulator {
                 _ => 0.0,
             };
             let offset = 2000.0 * (i as f64 - 4.5);
+            let mains = if i == EEG_COUNT - 1 {
+                loud_mains
+            } else {
+                mains
+            };
             *value = offset + alpha + rest + ocular + 2.0 * self.noise() + mains;
         }
-        for value in &mut uv[18..] {
+        for value in &mut uv[EXTRA_FIRST_CHANNEL..] {
             *value = self.noise();
         }
+        uv[SIMULATED_FLAT_CHANNEL] = 0.0;
+        uv[SIMULATED_RAILED_CHANNEL] = 0.95 * rail_uv(SIMULATED_RAILED_CHANNEL);
         uv
     }
 
@@ -4979,7 +5006,16 @@ mod tests {
             let packet = parse_packet(&bytes);
             assert_eq!(packet.counter, (n % 256) as u8);
             assert_eq!(packet.timestamp_us, n * 4000);
-            assert!(packet.exg_uv.iter().all(|v| v.abs() < 20_000.0));
+            for (k, uv) in packet.exg_uv.iter().enumerate() {
+                match k {
+                    // X5 is switched off, X6 sits at the amplifier's limit.
+                    SIMULATED_FLAT_CHANNEL => assert_eq!(*uv, 0.0),
+                    SIMULATED_RAILED_CHANNEL => {
+                        assert!(uv.abs() > RAILED_SHARE * rail_uv(k) && uv.abs() < rail_uv(k));
+                    }
+                    _ => assert!(uv.abs() < 20_000.0, "{k}: {uv}"),
+                }
+            }
             if let Some(aux) = packet.aux {
                 assert_eq!(aux.battery, SIMULATED_BATTERY);
                 assert!((3.5..5.0).contains(&aux.eda_us), "{}", aux.eda_us);
@@ -5376,6 +5412,59 @@ mod tests {
     }
 
     #[test]
+    fn the_simulated_headset_is_worn_well_with_one_example_of_each_trouble() {
+        // What the signal window's table shows on the Simulated source, second
+        // by second: the last EEG and the last EMG channel hum, X5 is off, X6
+        // has no contact, and every other channel is OK the whole time —
+        // through every blink, gaze step and muscle burst (40 s is two rounds
+        // of the six bursts).
+        const HUMMING: [usize; 2] = [EEG_FIRST_CHANNEL + EEG_COUNT - 1, EMG_CHANNELS[5]];
+        let mut simulator = Simulator::new();
+        let mut pipeline = Pipeline::new(watching(|_| {}));
+        let mut second = |pipeline: &mut Pipeline| {
+            for _ in 0..50 {
+                for packet in parse_datagram(&simulator.datagram(5)).unwrap() {
+                    pipeline.push_packet(&packet);
+                }
+            }
+        };
+        for block in 0..40 {
+            second(&mut pipeline);
+            let report = pipeline.monitor.as_mut().unwrap().take_quality().unwrap();
+            for k in 0..EXG_COUNT {
+                let row = &report[k * QUALITY_FIELDS..][..QUALITY_FIELDS];
+                let expected = match k {
+                    SIMULATED_RAILED_CHANNEL => QUALITY_RAILED,
+                    SIMULATED_FLAT_CHANNEL => QUALITY_FLAT,
+                    k if HUMMING.contains(&k) => QUALITY_MAINS,
+                    _ => QUALITY_OK,
+                };
+                assert_eq!(
+                    row[0] as u8, expected,
+                    "second {block}, channel {k}: {row:?}"
+                );
+                // Well clear of the line on both sides, so a status never
+                // flickers: a quiet channel under a third, a humming one
+                // above two thirds.
+                if HUMMING.contains(&k) {
+                    assert!(row[4] > 0.67, "second {block}, channel {k}: {row:?}");
+                } else if !EOG_CHANNELS.contains(&k) {
+                    assert!(row[4] < 0.33, "second {block}, channel {k}: {row:?}");
+                }
+            }
+        }
+        // The hum is 50 Hz: with the mains choice at 60 Hz no channel reads it.
+        pipeline.set_config(watching(|c| c.mains = Mains::Hz60));
+        for _ in 0..3 {
+            second(&mut pipeline);
+            let report = pipeline.monitor.as_mut().unwrap().take_quality().unwrap();
+            for k in 0..EXG_COUNT {
+                assert_ne!(report[k * QUALITY_FIELDS] as u8, QUALITY_MAINS, "{k}");
+            }
+        }
+    }
+
+    #[test]
     fn the_monitor_frames_are_a_tag_and_fixed_width_numbers() {
         let mut ranges = [0.0f32; TRACE_COUNT * 2];
         for (i, value) in ranges.iter_mut().enumerate() {
@@ -5438,9 +5527,9 @@ mod tests {
                 assert!((0.0..=4.0).contains(&row[0]) && row[0].fract() == 0.0);
                 assert!(row.iter().all(|v| v.is_finite()));
             }
-            // The simulated EEG is a rhythm on a large offset, under mains
-            // hum that is put there on purpose and is larger than it: the
-            // status says so, and the filtered spread shows the notch at work.
+            // The simulated Pz is a rhythm on a large offset, under mains hum
+            // that is put there on purpose and is larger than it: the status
+            // says so, and the filtered spread shows the notch at work.
             let pz = report[EEG_FIRST_CHANNEL + EEG_COUNT - 1];
             assert_eq!(pz[0] as u8, QUALITY_MAINS);
             assert!(pz[1].abs() > 1000.0 && pz[4] > HUM_SHARE as f32);
