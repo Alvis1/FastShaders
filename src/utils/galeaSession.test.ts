@@ -4,7 +4,6 @@ import path from 'node:path';
 import {
   GALEA_IP_MAX_LENGTH,
   armGalea,
-  closeGaleaMonitor,
   configureGalea,
   disarmGalea,
   galeaArmIntent,
@@ -16,11 +15,12 @@ import {
   getGaleaSource,
   getGaleaStatus,
   isGaleaActive,
-  openGaleaMonitor,
+  openGaleaView,
   readGaleaValues,
   resetGaleaSessionForTest,
   setGaleaIp,
   setGaleaMains,
+  setGaleaSettingSink,
   setGaleaSource,
   subscribeGalea,
   type GaleaDesktopBridge,
@@ -33,27 +33,22 @@ import {
   GALEA_END_REPLACED,
   GALEA_END_SOCKET,
   GALEA_END_STOPPED,
-  GALEA_EXG_COUNT,
   GALEA_FRAME_END,
-  GALEA_FRAME_QUALITY,
-  GALEA_FRAME_SIGNALS,
+  GALEA_FRAME_SETTING,
   GALEA_FRAME_STATE,
   GALEA_FRAME_VALUES,
-  GALEA_QUALITY_FIELDS,
-  GALEA_QUALITY_MAINS,
   GALEA_STATE_CONNECTING,
   GALEA_STATE_SEARCHING,
   GALEA_STATE_SILENT,
   GALEA_STATE_STREAMING,
-  GALEA_TRACE_COUNT,
 } from './desktopIpc';
 import {
-  GALEA_MONITOR_COLUMNS,
-  galeaMonitorOpen,
-  getGaleaMonitorData,
-  getGaleaQuality,
-} from './galeaMonitor';
-import { GALEA_OUTPUTS, readGaleaSettings, type GaleaConfig } from './galeaOutputs';
+  GALEA_OUTPUTS,
+  GALEA_SETTING_FIELDS,
+  GALEA_SETTING_OPTIONS,
+  readGaleaSettings,
+  type GaleaConfig,
+} from './galeaOutputs';
 import { GALEA_MAINS_KEY } from './galeaPrefs';
 
 /**
@@ -78,6 +73,9 @@ interface FakeBridge extends GaleaDesktopBridge {
   starts: GaleaStartArgs[];
   configures: Array<{ session: number; config: GaleaConfig }>;
   stops: number[];
+  views: string[];
+  /** Makes the next `view` reject (the browser could not be opened). */
+  failNextView: boolean;
   channels: Array<(message: unknown) => void>;
   /** Deliver one frame on the channel of the i-th start (default: the last). */
   send(frame: Uint8Array, index?: number): void;
@@ -93,6 +91,8 @@ function fakeBridge(): FakeBridge {
     starts: [],
     configures: [],
     stops: [],
+    views: [],
+    failNextView: false,
     channels: [],
     failNextStart: NO_FAILURE,
     noChannel: false,
@@ -120,6 +120,14 @@ function fakeBridge(): FakeBridge {
       fake.stops.push(args.session);
       return Promise.resolve(null);
     },
+    view(args) {
+      fake.views.push(args.lang);
+      if (fake.failNextView) {
+        fake.failNextView = false;
+        return Promise.reject(new Error('E_FAILED'));
+      }
+      return Promise.resolve(null);
+    },
     send(frame, index = fake.channels.length - 1) {
       fake.channels[index](frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength));
     },
@@ -145,29 +153,8 @@ function valuesFrame(values: (i: number) => number): Uint8Array {
   return bytes;
 }
 
-/** A SIGNALS frame: per trace its (low, high). */
-function signalsFrame(range: (trace: number) => [number, number]): Uint8Array {
-  const bytes = new Uint8Array(1 + 8 * GALEA_TRACE_COUNT);
-  bytes[0] = GALEA_FRAME_SIGNALS;
-  const view = new DataView(bytes.buffer);
-  for (let i = 0; i < GALEA_TRACE_COUNT; i++) {
-    const [low, high] = range(i);
-    view.setFloat32(1 + 8 * i, low, true);
-    view.setFloat32(5 + 8 * i, high, true);
-  }
-  return bytes;
-}
-
-/** A QUALITY frame: per EXG channel its five numbers. */
-function qualityFrame(fields: (channel: number) => number[]): Uint8Array {
-  const bytes = new Uint8Array(1 + 4 * GALEA_QUALITY_FIELDS * GALEA_EXG_COUNT);
-  bytes[0] = GALEA_FRAME_QUALITY;
-  const view = new DataView(bytes.buffer);
-  for (let k = 0; k < GALEA_EXG_COUNT; k++) {
-    fields(k).forEach((v, f) => view.setFloat32(1 + 4 * (GALEA_QUALITY_FIELDS * k + f), v, true));
-  }
-  return bytes;
-}
+/** A SETTING frame: the signal page asked for option `value` of setting `field`. */
+const settingFrame = (field: number, value: number) => new Uint8Array([GALEA_FRAME_SETTING, field, value]);
 
 const endFrame = (reason: number) => new Uint8Array([GALEA_FRAME_END, reason]);
 const DOC = readGaleaSettings({});
@@ -285,7 +272,6 @@ describe('only armGalea starts a stream', () => {
       smoothing: 'heavy',
       range: 'unit',
       mains: '50',
-      monitor: 'off',
     });
     expect(Number.isInteger(start.session) && start.session > 0).toBe(true);
     expect(start.onEvent).not.toBeNull();
@@ -441,183 +427,209 @@ describe('a setting reconfigures a running stream and never starts one', () => {
 });
 
 /**
- * The signal window ("Signals…" in the node's menu) is a look at the running
- * stream. It is a SETTING: a running stream is told to send its traces too,
- * and with none running nothing is sent — opening it is never a way to connect.
+ * The signal page ("Signals…" in the node's menu) is a page in the web browser
+ * that Rust serves on this computer only. Opening it is ONE command that
+ * carries a language and nothing else, and what the page may ask for arrives
+ * as a SETTING frame of the running session: one filter setting, by two small
+ * numbers. Neither is a way to connect.
  */
-describe('the signal window watches a stream and never starts one', () => {
-  /** The newest column of one trace: [low, high]. */
-  const newest = (trace: number): [number, number] => {
-    const data = getGaleaMonitorData()!;
-    const at = trace * GALEA_MONITOR_COLUMNS + ((data.head + GALEA_MONITOR_COLUMNS - 1) % GALEA_MONITOR_COLUMNS);
-    return [data.low[at], data.high[at]];
-  };
-
-  it('opening and closing it with nothing running sends nothing at all', () => {
-    expect(openGaleaMonitor()).toBe(true);
-    expect(galeaMonitorOpen()).toBe(true);
-    closeGaleaMonitor();
-    expect(galeaMonitorOpen()).toBe(false);
+describe('the signal page watches a stream and never starts one', () => {
+  it('opening it with nothing running is one command, and sends nothing else at all', async () => {
+    expect(await openGaleaView('en')).toBe(true);
+    expect(fake.views).toEqual(['en']);
     expect(fake.starts).toEqual([]);
     expect(fake.configures).toEqual([]);
     expect(fake.stops).toEqual([]);
     expect(fake.channels).toEqual([]);
     expect(getGaleaStatus()).toBe('off');
+    expect(galeaArmIntent()).toBe(false);
   });
 
-  it('it does not open where the build cannot stream, or in a study session', () => {
-    fake.present = false;
-    expect(openGaleaMonitor()).toBe(false);
-    expect(galeaMonitorOpen()).toBe(false);
-    resetGaleaSessionForTest(fake, () => true);
-    fake.present = true;
-    expect(openGaleaMonitor()).toBe(false);
-    expect(galeaMonitorOpen()).toBe(false);
-    expect(fake.configures).toEqual([]);
-  });
-
-  it('a running stream is told when it opens and when it closes — one configure each, no start', () => {
+  it('opening it over a running stream neither restarts nor reconfigures it', async () => {
     armGalea(DOC);
-    const session = fake.starts[0].session;
-    expect(fake.starts[0].config.monitor).toBe('off');
-    openGaleaMonitor();
-    openGaleaMonitor();
-    expect(fake.configures).toHaveLength(1);
-    expect(fake.configures[0]).toEqual({ session, config: { ...fake.starts[0].config, monitor: 'on' } });
-    closeGaleaMonitor();
-    closeGaleaMonitor();
-    expect(fake.configures).toHaveLength(2);
-    expect(fake.configures[1].config.monitor).toBe('off');
+    fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
+    expect(await openGaleaView('lv')).toBe(true);
+    expect(fake.views).toEqual(['lv']);
     expect(fake.starts).toHaveLength(1);
+    expect(fake.configures).toEqual([]);
     expect(fake.stops).toEqual([]);
   });
 
-  it('a stream started while it is open is asked for its traces in the start itself', () => {
-    openGaleaMonitor();
+  it('it does not open where the build cannot stream, or in a study session', async () => {
+    fake.present = false;
+    expect(await openGaleaView('en')).toBe(false);
+    resetGaleaSessionForTest(fake, () => true);
+    fake.present = true;
+    expect(await openGaleaView('en')).toBe(false);
+    expect(fake.views).toEqual([]);
+  });
+
+  it('the command carries one of two languages, whatever it was handed', async () => {
+    for (const language of ['lv', 'en', '', 'de', 'lv&x=1', '../', 'LV']) await openGaleaView(language);
+    expect(fake.views).toEqual(['lv', 'en', 'en', 'en', 'en', 'en', 'en']);
+  });
+
+  it('a browser that did not open reads as not opened, and is no error', async () => {
+    fake.failNextView = true;
+    expect(await openGaleaView('en')).toBe(false);
+    expect(await openGaleaView('en')).toBe(true);
+  });
+
+  it('a request for a node setting goes to the registered sink by NAME, from the closed lists', () => {
+    const asked: Array<[string, string]> = [];
+    setGaleaSettingSink((field, value) => asked.push([field, value]));
     armGalea(DOC);
-    expect(fake.starts[0].config.monitor).toBe('on');
+    fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
+    fake.send(settingFrame(0, 1));
+    fake.send(settingFrame(1, 4));
+    fake.send(settingFrame(2, 1));
+    fake.send(settingFrame(4, 3));
+    fake.send(settingFrame(5, 1));
+    fake.send(settingFrame(5, 0));
+    expect(asked).toEqual([
+      ['eegFilter', 'band'],
+      ['eegRegion', 'occipital'],
+      ['emgMode', 'onoff'],
+      ['smoothing', 'heavy'],
+      ['range', 'raw'],
+      ['range', 'unit'],
+    ]);
+    // A request is not a start, a stop or — by itself — a configure: the node
+    // edit the sink makes is what reconfigures (the preview pump's effect).
+    expect(fake.starts).toHaveLength(1);
     expect(fake.configures).toEqual([]);
+    expect(fake.stops).toEqual([]);
   });
 
-  it('SIGNALS and QUALITY frames are taken only while it is open and the stream is streaming', () => {
+  it('a request for Mains sets this machine\'s preference and reconfigures the running stream', () => {
+    const asked: unknown[] = [];
+    setGaleaSettingSink((...args) => asked.push(args));
     armGalea(DOC);
+    const session = fake.starts[0].session;
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
-    // Closed: there is nowhere to write a frame.
-    fake.send(signalsFrame((i) => [-i, i]));
-    fake.send(qualityFrame(() => [GALEA_QUALITY_MAINS, 1, 2, 3, 0.7]));
-    expect(getGaleaMonitorData()).toBeNull();
-    expect(getGaleaQuality()).toBeNull();
-
-    openGaleaMonitor();
-    fake.send(signalsFrame((i) => [-i, i]));
-    expect(newest(0)).toEqual([-0, 0]);
-    expect(newest(26)).toEqual([-26, 26]);
-    fake.send(qualityFrame((k) => [GALEA_QUALITY_MAINS, 1000 + k, 20, 5, 0.75]));
-    expect(getGaleaQuality()).toHaveLength(GALEA_EXG_COUNT);
-    expect(getGaleaQuality()![23]).toEqual({ status: 'mains', offset: 1023, rawSpread: 20, filteredSpread: 5, mainsShare: 0.75 });
-
-    // Not streaming: the frames of a silent stream are not readings.
-    const data = getGaleaMonitorData()!;
-    fake.send(stateFrame(GALEA_STATE_SILENT));
-    const headAfterGap = data.head;
-    const quality = getGaleaQuality();
-    fake.send(signalsFrame(() => [5, 6]));
-    fake.send(qualityFrame(() => [0, 0, 0, 0, 0]));
-    expect(data.head).toBe(headAfterGap);
-    expect(getGaleaQuality()).toBe(quality);
+    fake.send(settingFrame(GALEA_SETTING_FIELDS.indexOf('mains'), 1));
+    expect(getGaleaMains()).toBe('60');
+    expect(fake.configures).toEqual([{ session, config: { ...fake.starts[0].config, mains: '60' } }]);
+    // The same request again changes nothing and sends nothing.
+    fake.send(settingFrame(GALEA_SETTING_FIELDS.indexOf('mains'), 1));
+    expect(fake.configures).toHaveLength(1);
+    // Mains is not the node's: the sink never hears of it.
+    expect(asked).toEqual([]);
+    expect(fake.starts).toHaveLength(1);
   });
 
-  it('a frame of the wrong length is ignored', () => {
+  it('a request that names nothing in the lists changes nothing', () => {
+    const asked: unknown[] = [];
+    setGaleaSettingSink((...args) => asked.push(args));
     armGalea(DOC);
-    openGaleaMonitor();
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
-    const data = getGaleaMonitorData()!;
-    const head = data.head;
-    const signals = signalsFrame(() => [1, 2]);
-    const quality = qualityFrame(() => [0, 0, 0, 0, 0]);
     for (const frame of [
-      signals.slice(0, signals.length - 1),
-      new Uint8Array([...signals, 0]),
-      quality.slice(0, quality.length - 4),
-      new Uint8Array([...quality, 0, 0, 0, 0]),
-      new Uint8Array([GALEA_FRAME_SIGNALS, 0]),
-      new Uint8Array([GALEA_FRAME_QUALITY, 0]),
+      settingFrame(GALEA_SETTING_FIELDS.length, 0),
+      settingFrame(255, 0),
+      ...GALEA_SETTING_FIELDS.map((name, field) => settingFrame(field, GALEA_SETTING_OPTIONS[name].length)),
+      settingFrame(0, 255),
+      new Uint8Array([GALEA_FRAME_SETTING, 0]),
+      new Uint8Array([GALEA_FRAME_SETTING, 0, 1, 0]),
+      new Uint8Array([GALEA_FRAME_SETTING]),
     ]) {
       fake.send(frame);
     }
-    expect(data.head).toBe(head);
-    expect(getGaleaQuality()).toBeNull();
+    expect(asked).toEqual([]);
+    expect(getGaleaMains()).toBe('50');
+    expect(fake.configures).toEqual([]);
+    expect(fake.starts).toHaveLength(1);
   });
 
-  it('the outputs are kept beside the traces, and every line ends when the stream does', () => {
+  it('a stopped or replaced session\'s request is dropped', () => {
+    const asked: unknown[] = [];
+    setGaleaSettingSink((...args) => asked.push(args));
     armGalea(DOC);
-    openGaleaMonitor();
-    fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
-    fake.send(valuesFrame((i) => i / 100));
-    fake.send(signalsFrame(() => [1, 2]));
-    const data = getGaleaMonitorData()!;
-    const lastOutput = (output: number) =>
-      data.outputs[output * GALEA_MONITOR_COLUMNS + ((data.outputHead + GALEA_MONITOR_COLUMNS - 1) % GALEA_MONITOR_COLUMNS)];
-    expect(lastOutput(21)).toBeCloseTo(0.21, 6);
-    expect(newest(3)).toEqual([1, 2]);
-    // The headset stops: one gap column in every trace and every output.
-    fake.send(endFrame(GALEA_END_SOCKET));
-    expect(newest(3)).toEqual([NaN, NaN]);
-    expect(lastOutput(21)).toBeNaN();
-    // The window stays open over a stopped stream, and holds what it had.
-    expect(galeaMonitorOpen()).toBe(true);
-    expect(getGaleaMonitorData()).toBe(data);
-  });
-
-  it('a replaced or stopped session\'s frames never reach the window', () => {
-    armGalea(DOC);
-    openGaleaMonitor();
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
     setGaleaSource('simulated'); // a replacing start: channel 1
-    const data = getGaleaMonitorData()!;
-    const head = data.head;
-    fake.send(signalsFrame(() => [1, 2]), 0);
-    fake.send(qualityFrame(() => [0, 0, 0, 0, 0]), 0);
-    expect(data.head).toBe(head);
-    expect(getGaleaQuality()).toBeNull();
+    fake.send(settingFrame(0, 1), 0);
+    fake.send(settingFrame(3, 2), 0);
+    disarmGalea();
+    fake.send(settingFrame(0, 1), 1);
+    fake.send(settingFrame(3, 2), 1);
+    expect(asked).toEqual([]);
+    expect(getGaleaMains()).toBe('50');
+    expect(fake.starts).toHaveLength(2);
+    expect(getGaleaStatus()).toBe('off');
   });
 
-  it('the window can start nothing: it and its data module name no way to connect', () => {
+  it('with no sink registered a node request does nothing, and a sink that throws breaks nothing', () => {
+    armGalea(DOC);
+    fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
+    expect(() => fake.send(settingFrame(0, 1))).not.toThrow();
+    setGaleaSettingSink(() => {
+      throw new Error('no node');
+    });
+    expect(() => fake.send(settingFrame(0, 1))).not.toThrow();
+    fake.send(valuesFrame(() => 0.5));
+    expect(readGaleaValues()[0]).toBe(0.5);
+    expect(getGaleaStatus()).toBe('on');
+  });
+
+  it('the page\'s way in can start nothing, and each end of it has ONE caller', () => {
     const root = path.resolve(__dirname, '..');
     const code = (rel: string) =>
       readFileSync(path.join(root, rel), 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, '')
         .replace(/^\s*\/\/.*$/gm, '');
-    const forbidden = /\barmGalea\b|\bdisarmGalea\b|\bsetGaleaSource\b|\bsetGaleaIp\b|\binvokeDesktop\b|\btauriBridge\b|\bGALEA_START\b|\bGALEA_CONFIGURE\b|\bGALEA_STOP\b/;
-    for (const rel of [
-      path.join('components', 'Modals', 'GaleaMonitorModal.tsx'),
-      path.join('components', 'Layout', 'GaleaMonitorLauncher.tsx'),
-      path.join('utils', 'galeaMonitor.ts'),
-    ]) {
-      expect(code(rel), rel).not.toMatch(forbidden);
-    }
-    // The data module is below the session: it imports neither it nor a bridge.
-    const monitor = code(path.join('utils', 'galeaMonitor.ts'));
-    expect([...monitor.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort()).toEqual(['./desktopIpc', './galeaOutputs']);
-    // And the window is opened from ONE place: the node's settings menu.
-    const openers: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        const full = path.join(dir, name);
-        if (statSync(full).isDirectory()) walk(full);
-        else if (/\.tsx?$/.test(name) && !/\.test\.ts$/.test(name) && /\bopenGaleaMonitor\s*\(/.test(code(path.relative(root, full)))) {
-          openers.push(path.relative(root, full));
+    // The store-aware half that writes a node setting names no way to connect.
+    const forbidden = /\barmGalea\b|\bdisarmGalea\b|\bsetGaleaSource\b|\bsetGaleaIp\b|\binvokeDesktop\b|\btauriBridge\b|\bGALEA_START\b|\bGALEA_CONFIGURE\b|\bGALEA_STOP\b|\bgaleaSession\b/;
+    const edit = code(path.join('utils', 'galeaViewEdit.ts'));
+    expect(edit).not.toMatch(forbidden);
+    expect([...edit.matchAll(/from '([^']+)'/g)].map((m) => m[1]).sort()).toEqual([
+      './galeaOutputs',
+      '@/store/useAppStore',
+      '@/types',
+    ]);
+    // In the session, a SETTING frame reaches exactly `applySetting`, which
+    // sets Mains or calls the sink: no start, no source, no address.
+    const session = code(path.join('utils', 'galeaSession.ts'));
+    expect(session).toMatch(
+      /case GALEA_FRAME_SETTING: \{\s*if \(bytes\.length !== SETTING_FRAME_BYTES\) return;\s*applySetting\(bytes\[1\], bytes\[2\]\);\s*return;\s*\}/,
+    );
+    const apply = session.slice(session.indexOf('function applySetting('), session.indexOf('function onFrame('));
+    expect(apply).toContain('const asked = decodeGaleaSetting(field, value);');
+    expect(apply).not.toMatch(/\bstart\(|\barmGalea\b|\bsetGaleaSource\b|\bsetGaleaIp\b|\brestartIfRunning\b|\bbridge\./);
+    // Who calls what, over every source file.
+    const callers = (pattern: RegExp): string[] => {
+      const found: string[] = [];
+      const walk = (dir: string) => {
+        for (const name of readdirSync(dir)) {
+          const full = path.join(dir, name);
+          if (statSync(full).isDirectory()) walk(full);
+          else if (/\.tsx?$/.test(name) && !/\.test\.ts$/.test(name) && pattern.test(code(path.relative(root, full)))) {
+            found.push(path.relative(root, full));
+          }
         }
-      }
+      };
+      walk(root);
+      return found.sort();
     };
-    walk(root);
-    expect(openers.sort()).toEqual([
+    // The page is opened from ONE place: the node's settings menu.
+    expect(callers(/\bopenGaleaView\s*\(/)).toEqual([
       path.join('components', 'NodeEditor', 'menus', 'GaleaNodeSettings.tsx'),
       path.join('utils', 'galeaSession.ts'),
     ]);
     const menu = readFileSync(path.join(root, 'components', 'NodeEditor', 'menus', 'GaleaNodeSettings.tsx'), 'utf8');
-    expect(menu).toMatch(/onClick=\{\(\) => \{[\s\S]*?if \(openGaleaMonitor\(\)\) closeContextMenu\(\);[\s\S]*?\}\}/);
-    expect(menu.match(/\bopenGaleaMonitor\(/g)).toHaveLength(1);
+    expect(menu.match(/\bopenGaleaView\(/g)).toHaveLength(1);
+    expect(menu).toMatch(/onClick=\{\(\) => \{\s*setViewFailed\(false\);\s*void openGaleaView\(language\)\.then\(\(opened\) => setViewFailed\(!opened\)\);\s*\}\}/);
+    // The sink is registered from ONE place, the preview pump, with the ONE writer.
+    expect(callers(/\bsetGaleaSettingSink\s*\(/)).toEqual([
+      path.join('components', 'Preview', 'useGaleaPump.ts'),
+      path.join('utils', 'galeaSession.ts'),
+    ]);
+    expect(callers(/\bapplyGaleaViewSetting\b/)).toEqual([
+      path.join('components', 'Preview', 'useGaleaPump.ts'),
+      path.join('utils', 'galeaViewEdit.ts'),
+    ]);
+    const pump = code(path.join('components', 'Preview', 'useGaleaPump.ts'));
+    expect(pump).toMatch(
+      /useEffect\(\(\) => \{\s*setGaleaSettingSink\(applyGaleaViewSetting\);\s*return \(\) => setGaleaSettingSink\(null\);\s*\}, \[\]\);/,
+    );
   });
 });
 

@@ -6,7 +6,6 @@ import { ShaderPreview } from '@/components/Preview/ShaderPreview';
 import { CsvImportModal } from '@/components/Modals/CsvImportModal';
 import { LimitModal } from '@/components/Modals/LimitModal';
 import { GaleaDesktopModal } from '@/components/Modals/GaleaDesktopModal';
-import { GaleaMonitorLauncher } from './GaleaMonitorLauncher';
 import { ShaderImportModal } from '@/components/Modals/ShaderImportModal';
 import { TooltipLayer } from '@/components/Tooltip/TooltipLayer';
 import { useAppStore } from '@/store/useAppStore';
@@ -115,7 +114,6 @@ const OVERLAYS = (
     <ShaderImportModal />
     <LimitModal />
     <GaleaDesktopModal />
-    <GaleaMonitorLauncher />
     <TooltipLayer />
   </>
 );

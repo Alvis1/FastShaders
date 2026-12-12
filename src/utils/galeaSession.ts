@@ -15,6 +15,17 @@
  * opens a socket. A web page and the embed have no bridge, so `armGalea`
  * returns without doing anything there, and a study session refuses on every
  * build (docs/dev/eval-mode.md). Reasoning: docs/dev/node-types.md → Galea.
+ *
+ * The SIGNAL PAGE (`openGaleaView`, "Signals…" in the node's menu) is a page
+ * in the web browser that Rust serves on this computer only
+ * (src-tauri/src/galea_view.rs). It watches the running stream, and it may ask
+ * for ONE thing: a change of one filter setting, which arrives here as a
+ * SETTING frame of the running session — two small numbers, read against the
+ * closed vocabularies (`decodeGaleaSetting`). The page can therefore never
+ * start a stream, name a source or an address: nothing in this file acts on a
+ * frame that way, and a setting only reconfigures a stream that is running.
+ * This module imports no store, so the node's five settings are written by
+ * whoever registered for them (`setGaleaSettingSink`).
  */
 import { isEvalMode } from '@/eval/evalArm';
 import {
@@ -23,39 +34,29 @@ import {
   GALEA_END_NOT_FOUND,
   GALEA_END_NOT_READY,
   GALEA_END_STOPPED,
-  GALEA_EXG_COUNT,
   GALEA_FRAME_END,
-  GALEA_FRAME_QUALITY,
-  GALEA_FRAME_SIGNALS,
+  GALEA_FRAME_SETTING,
   GALEA_FRAME_STATE,
   GALEA_FRAME_VALUES,
-  GALEA_QUALITY_FIELDS,
   GALEA_START,
   GALEA_STATE_CONNECTING,
   GALEA_STATE_SEARCHING,
   GALEA_STATE_SILENT,
   GALEA_STATE_STREAMING,
   GALEA_STOP,
-  GALEA_TRACE_COUNT,
+  GALEA_VIEW,
   desktopBytes,
 } from './desktopIpc';
 import { isGaleaAddress } from './galeaAddress';
-import {
-  breakGaleaTraces,
-  galeaMonitorOpen,
-  ingestGaleaOutputs,
-  ingestGaleaQuality,
-  ingestGaleaSignals,
-  resetGaleaMonitorForTest,
-  setGaleaMonitorOpen,
-} from './galeaMonitor';
 import {
   GALEA_MAINS,
   GALEA_OUTPUTS,
   GALEA_SOURCES,
   decodeGaleaChoice,
+  decodeGaleaSetting,
   galeaConfigKey,
   type GaleaConfig,
+  type GaleaDocField,
   type GaleaDocSettings,
   type GaleaMains,
   type GaleaSource,
@@ -117,6 +118,8 @@ export interface GaleaDesktopBridge {
   start(args: GaleaStartArgs): Promise<unknown>;
   configure(args: { session: number; config: GaleaConfig }): Promise<unknown>;
   stop(args: { session: number }): Promise<unknown>;
+  /** Open the signal page in the web browser, in that language. */
+  view(args: { lang: string }): Promise<unknown>;
 }
 
 export const tauriGaleaBridge: GaleaDesktopBridge = {
@@ -127,6 +130,7 @@ export const tauriGaleaBridge: GaleaDesktopBridge = {
   start: (args) => invokeDesktop(GALEA_START, { ...args }),
   configure: (args) => invokeDesktop(GALEA_CONFIGURE, { ...args }),
   stop: (args) => invokeDesktop(GALEA_STOP, { ...args }),
+  view: (args) => invokeDesktop(GALEA_VIEW, { ...args }),
 };
 
 let bridge: GaleaDesktopBridge = tauriGaleaBridge;
@@ -152,11 +156,8 @@ const END_STATUS: ReadonlyMap<number, GaleaStatus> = new Map([
 
 const STATE_FRAME_BYTES = 10;
 const VALUES_FRAME_BYTES = 1 + 4 * GALEA_OUTPUTS.length;
-/** The signal window's two frames (galea.rs `SIGNALS_FRAME_BYTES`,
- *  `QUALITY_FRAME_BYTES`): a low and a high per trace, five numbers per EXG
- *  channel. */
-const SIGNALS_FRAME_BYTES = 1 + 4 * 2 * GALEA_TRACE_COUNT;
-const QUALITY_FRAME_BYTES = 1 + 4 * GALEA_QUALITY_FIELDS * GALEA_EXG_COUNT;
+/** `[tag, setting, option]`: what the signal page asked for. */
+const SETTING_FRAME_BYTES = 3;
 /** The longest text the IP field keeps: a dotted quad is 15, and anything
  *  longer is refused by the parser anyway. A cap, so a paste is not unbounded. */
 export const GALEA_IP_MAX_LENGTH = 40;
@@ -184,6 +185,20 @@ let sentKey = '';
 const values = new Float32Array(GALEA_OUTPUTS.length);
 const NO_INFO: GaleaInfo = { pps: 0, battery: null };
 let info: GaleaInfo = NO_INFO;
+
+/**
+ * Who writes one of the node's five settings when the signal page asks for it:
+ * a function that edits the Galea node as the settings menu does. Registered
+ * by the app (components/Preview/useGaleaPump.ts → utils/galeaViewEdit.ts),
+ * because this module imports no store. With none registered a request for a
+ * node setting does nothing.
+ */
+export type GaleaSettingSink = (field: GaleaDocField, value: string) => void;
+let settingSink: GaleaSettingSink | null = null;
+
+export function setGaleaSettingSink(sink: GaleaSettingSink | null): void {
+  settingSink = sink;
+}
 
 const listeners = new Set<() => void>();
 
@@ -257,11 +272,30 @@ export function readGaleaValues(): Float32Array {
   return values;
 }
 
-/** Nothing is streaming (any more): the outputs read zero, and every line in
- *  the signal window ends here. */
+/** Nothing is streaming (any more): the outputs read zero. */
 function zeroValues(): void {
   values.fill(0);
-  breakGaleaTraces();
+}
+
+/**
+ * The signal page asked for one setting. Both numbers are read against the
+ * closed lists, and a request naming nothing in them is dropped. Mains is this
+ * machine's preference, so it is set here; the other five are the node's, and
+ * go to the registered sink. Neither path can start a stream: `setGaleaMains`
+ * and a node edit only reconfigure the one that is running.
+ */
+function applySetting(field: number, value: number): void {
+  const asked = decodeGaleaSetting(field, value);
+  if (asked === null) return;
+  if (asked.field === 'mains') {
+    setGaleaMains(asked.value);
+    return;
+  }
+  try {
+    settingSink?.(asked.field, asked.value);
+  } catch {
+    // A frame handler runs outside React: a throw here would be unhandled.
+  }
 }
 
 function onFrame(session: number, message: unknown): void {
@@ -297,19 +331,11 @@ function onFrame(session: number, message: unknown): void {
         const v = view.getFloat32(1 + 4 * i, true);
         values[i] = Number.isFinite(v) ? v : 0;
       }
-      ingestGaleaOutputs(values);
       return;
     }
-    // The signal window's frames. Rust sends them only while the window is
-    // open; one that arrives after it closed finds no traces to write.
-    case GALEA_FRAME_SIGNALS: {
-      if (bytes.length !== SIGNALS_FRAME_BYTES || status !== 'on') return;
-      ingestGaleaSignals(view, 1);
-      return;
-    }
-    case GALEA_FRAME_QUALITY: {
-      if (bytes.length !== QUALITY_FRAME_BYTES || status !== 'on') return;
-      ingestGaleaQuality(view, 1);
+    case GALEA_FRAME_SETTING: {
+      if (bytes.length !== SETTING_FRAME_BYTES) return;
+      applySetting(bytes[1], bytes[2]);
       return;
     }
     case GALEA_FRAME_END: {
@@ -326,7 +352,7 @@ function onFrame(session: number, message: unknown): void {
 }
 
 function currentConfig(doc: GaleaDocSettings): GaleaConfig {
-  return { ...doc, mains: getGaleaMains(), monitor: galeaMonitorOpen() ? 'on' : 'off' };
+  return { ...doc, mains: getGaleaMains() };
 }
 
 /** Ask Rust for a new session with the current source, address and settings. A
@@ -457,25 +483,26 @@ export function configureGalea(doc: GaleaDocSettings): void {
 }
 
 /**
- * Open the signal window (components/Modals/GaleaMonitorModal.tsx): a look at
- * what the RUNNING stream carries. It is a setting like any other — a running
- * stream is told to send its traces as well, and with none running nothing is
- * sent at all: opening the window never starts a connection, and the window
- * holds no control that does. Refused where the build cannot stream and in a
- * study session, like the stream itself.
+ * Open the signal page in the web browser ("Signals…" in the node's menu).
+ * Rust serves it on this computer only, at an address made anew each time the
+ * server starts, and opens the browser itself: this side never learns the
+ * address. The page watches the running stream (with none running it says so)
+ * and connects to nothing, so opening it never starts a stream. Refused where
+ * the build cannot stream and in a study session, like the stream itself.
+ * Resolves to whether the page was opened.
  */
-export function openGaleaMonitor(): boolean {
-  if (!galeaAvailable()) return false;
-  setGaleaMonitorOpen(true);
-  if (lastDoc !== null) configureGalea(lastDoc);
-  return true;
-}
-
-/** Close the signal window: its traces are let go, and a running stream goes
- *  back to sending the outputs alone. */
-export function closeGaleaMonitor(): void {
-  setGaleaMonitorOpen(false);
-  if (lastDoc !== null) configureGalea(lastDoc);
+export function openGaleaView(language: string): Promise<boolean> {
+  if (!galeaAvailable()) return Promise.resolve(false);
+  // Two languages exist; anything else is English (Rust reads it the same way).
+  const lang = language === 'lv' ? 'lv' : 'en';
+  try {
+    return bridge.view({ lang }).then(
+      () => true,
+      () => false,
+    );
+  } catch {
+    return Promise.resolve(false);
+  }
 }
 
 /** Tests only: swap the Tauri bridge for a fake (and, optionally, the study
@@ -498,5 +525,5 @@ export function resetGaleaSessionForTest(
   info = NO_INFO;
   zeroValues();
   listeners.clear();
-  resetGaleaMonitorForTest();
+  settingSink = null;
 }

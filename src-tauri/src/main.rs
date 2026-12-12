@@ -5,6 +5,7 @@ mod autosave;
 mod bench_server;
 mod engine;
 mod galea;
+mod galea_view;
 mod llm;
 mod podest_window;
 mod work_folder;
@@ -31,6 +32,8 @@ fn main() {
         .manage(llm::LlmState::default())
         .manage(engine::EngineState::default())
         .manage(galea::GaleaState::default())
+        // The Galea signal page's server, started by its button (galea_view.rs).
+        .manage(galea_view::ViewState::default())
         .invoke_handler(tauri::generate_handler![
             bench_server::bench_server_start,
             bench_server::bench_server_stop,
@@ -62,7 +65,8 @@ fn main() {
             engine::llm_engine_stop,
             galea::galea_start,
             galea::galea_configure,
-            galea::galea_stop
+            galea::galea_stop,
+            galea_view::galea_view
         ])
         // Flush the webview's pending autosave before the MAIN window goes
         // (autosave.rs). Podest's window closes freely: it holds no document.

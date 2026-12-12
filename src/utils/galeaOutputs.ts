@@ -132,12 +132,6 @@ export type GaleaSmoothing = (typeof GALEA_SMOOTHINGS)[number];
 export const GALEA_RANGES = ['unit', 'raw'] as const;
 export type GaleaRange = (typeof GALEA_RANGES)[number];
 
-/** Whether the signal window is open: only then does the bridge build and
- *  send the traces and the sensor health (utils/galeaMonitor.ts). SESSION
- *  state, like Source — never on the node. */
-export const GALEA_MONITORS = ['off', 'on'] as const;
-export type GaleaMonitoring = (typeof GALEA_MONITORS)[number];
-
 /**
  * Decode one stored choice. EXACT string match or the default — never a
  * coercion: a `values` entry is adversarial (`{"toString":1}` throws inside
@@ -182,17 +176,98 @@ export function readGaleaSettings(values: ValueMap): GaleaDocSettings {
   };
 }
 
-/** What the desktop bridge is handed: the document's settings, this machine's
- *  mains choice, and whether the signal window is open. Strings only, each
- *  from a vocabulary above. */
+/** What the desktop bridge is handed: the document's settings and this
+ *  machine's mains choice. Strings only, each from a vocabulary above. */
 export interface GaleaConfig extends GaleaDocSettings {
   mains: GaleaMains;
-  monitor: GaleaMonitoring;
 }
 
 /** A cheap value-comparable key of a config, for effect deps and no-op bails. */
 export function galeaConfigKey(c: GaleaConfig): string {
-  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range, c.monitor].join('|');
+  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range].join('|');
+}
+
+// --- What the signal page may ask for ---------------------------------------
+// The signal page (src-tauri/src/galea_view.rs: a page in the web browser,
+// served on this computer only) shows these six settings and may ask for a
+// change of one. A request is two small numbers — a place in this list and a
+// place in that setting's vocabulary — so the page can name nothing else: no
+// source, no address, no output, no start.
+
+/**
+ * The settings the page shows, in the FIXED order galea.rs sends and takes
+ * them in (`SETTING_SIZES`, the CONFIG frame, `Config::indices`). Never
+ * reorder: the position is the wire format.
+ */
+export const GALEA_SETTING_FIELDS = ['eegFilter', 'eegRegion', 'emgMode', 'mains', 'smoothing', 'range'] as const;
+export type GaleaSettingField = (typeof GALEA_SETTING_FIELDS)[number];
+/** The five of them a DOCUMENT holds; `mains` is this machine's preference. */
+export type GaleaDocField = Exclude<GaleaSettingField, 'mains'>;
+
+/** Each setting's vocabulary: the list its index is read against. */
+export const GALEA_SETTING_OPTIONS: Readonly<Record<GaleaSettingField, readonly string[]>> = {
+  eegFilter: GALEA_EEG_FILTERS,
+  eegRegion: GALEA_EEG_REGIONS,
+  emgMode: GALEA_EMG_MODES,
+  mains: GALEA_MAINS,
+  smoothing: GALEA_SMOOTHINGS,
+  range: GALEA_RANGES,
+};
+
+/**
+ * Decode one request: the setting and the option it names, or null when either
+ * number is not a whole one inside its list. Never a coercion and never a
+ * default — a request that names nothing changes nothing.
+ */
+export function decodeGaleaSetting(
+  field: unknown,
+  value: unknown,
+): { field: GaleaSettingField; value: string } | null {
+  if (typeof field !== 'number' || !Number.isInteger(field) || field < 0 || field >= GALEA_SETTING_FIELDS.length) {
+    return null;
+  }
+  const name = GALEA_SETTING_FIELDS[field];
+  const options = GALEA_SETTING_OPTIONS[name];
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= options.length) return null;
+  return { field: name, value: options[value] };
+}
+
+/**
+ * `values` with one choice written: the default is the key DELETED, so a node
+ * set back to its defaults is the node that was never touched. A fresh object;
+ * the input is never mutated.
+ */
+export function withGaleaChoice<V extends Record<string, string | number>>(
+  values: V,
+  key: string,
+  value: string,
+  defaultValue: string,
+): Record<string, string | number> {
+  const next: Record<string, string | number> = { ...values };
+  if (value === defaultValue) delete next[key];
+  else next[key] = value;
+  return next;
+}
+
+/** A `Set`, so a name such as `constructor` is not a field. */
+const DOC_FIELDS: ReadonlySet<string> = new Set(GALEA_SETTING_FIELDS.filter((name) => name !== 'mains'));
+
+/**
+ * A node's `values` with one DOCUMENT setting set to a listed option, as the
+ * settings menu writes it — or null when the node already holds that choice
+ * (nothing to write, so no undo entry) or the option is not in the list.
+ */
+export function galeaValuesWithSetting(
+  values: Record<string, string | number>,
+  field: GaleaDocField,
+  value: string,
+): Record<string, string | number> | null {
+  // Rechecked at run time: the type is a promise only the compiler heard.
+  if (!DOC_FIELDS.has(field)) return null;
+  const options = GALEA_SETTING_OPTIONS[field];
+  if (typeof value !== 'string' || !options.includes(value)) return null;
+  if (decodeGaleaChoice(options, values[GALEA_VALUE_KEYS[field]]) === value) return null;
+  return withGaleaChoice(values, GALEA_VALUE_KEYS[field], value, options[0]);
 }
 
 /**

@@ -41,6 +41,14 @@
 //!   numbers. Nothing the device sends is ever turned into text for the
 //!   webview: a `String` on a channel becomes the `Json` variant, which Tauri
 //!   pastes unquoted into an `eval` (llm.rs says more).
+//! - **The signal page** (galea_view.rs; the owner's amendment of
+//!   2026-12-12 to "the main webview only"): a page in the web browser,
+//!   served on 127.0.0.1 at an address made anew at every start. It is handed
+//!   the same frames plus the page-only ones below through `Hub`, and may ask
+//!   for ONE of six filter settings to change (`SETTING_SIZES`). It can
+//!   start nothing, stop nothing and name no source or address: its request
+//!   reaches the webview as a SETTING frame on a RUNNING session's channel,
+//!   and the webview edits the Galea node as its own menu would.
 //! - **Simulated** opens no socket at all.
 //!
 //! ## Frames (`galea_start`'s channel; mirrored by the frontend's session)
@@ -53,18 +61,31 @@
 //! - `[FRAME_END, reason]`: exactly one per session, always last. A session
 //!   that streamed sends one all-zero VALUES frame before it, and before a
 //!   fall into `STATE_SILENT`.
-//! - `[FRAME_SIGNALS, 27 × (low: f32 LE, high: f32 LE)]` (217 bytes) behind
-//!   each VALUES frame, and `[FRAME_QUALITY, 24 × 5 × f32 LE]` (481 bytes)
-//!   behind a STATE frame about once a second: ONLY while the webview's
-//!   signal window is open (the `monitor` setting, which `galea_configure`
-//!   carries like any other — opening that window starts nothing). SIGNALS
-//!   is each trace's filtered range since the frame before, in the order of
-//!   `TRACE_COUNT`'s comment; QUALITY is per EXG channel its status
-//!   (`QUALITY_*`), offset, raw spread and filtered spread in µV, and the
-//!   mains share (-1 when the mains choice is off). See `Monitor`.
+//! - `[FRAME_SETTING, field, value]`: the signal page asked for setting
+//!   `field` (an index into `SETTING_SIZES`) to become the `value`-th entry
+//!   of its vocabulary. Only while a session streams or is silent.
 //!
 //! Every frame is under 1 KiB, so the webview receives them in order (larger
 //! channel messages are fetched asynchronously).
+//!
+//! ## Frames for the signal page only (never on the channel)
+//!
+//! STATE, VALUES and END above go to the page too. Built only while a page
+//! is watching (`Hub::watched`; opening one starts nothing):
+//!
+//! - `[FRAME_SIGNALS, 27 × (low: f32 LE, high: f32 LE)]` (217 bytes) and
+//!   `[FRAME_RAW, 24 × (low: f32 LE, high: f32 LE)]` (193 bytes) behind each
+//!   VALUES frame: each trace's range since the frame before, in the order
+//!   of `TRACE_COUNT`'s comment — SIGNALS as its group's filter left it, RAW
+//!   as the packet carried it, less its electrode offset.
+//! - `[FRAME_QUALITY, 24 × 5 × f32 LE]` (481 bytes) behind a STATE frame
+//!   about once a second: per EXG channel its status (`QUALITY_*`), offset,
+//!   raw spread and filtered spread in µV, and the mains share (-1 when the
+//!   mains choice is off). See `Monitor`.
+//! - `[FRAME_CONFIG, source, eeg filter, eeg region, emg mode, mains,
+//!   smoothing, range]` (8 bytes, each an index into its vocabulary) when a
+//!   session starts and whenever its settings change.
+//! - `[FRAME_IDLE]`: the page server's own heartbeat (galea_view.rs).
 //!
 //! ## One session
 //!
@@ -126,6 +147,8 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 
+use crate::galea_view::Hub;
+
 /// One line on the terminal of a DEBUG build (`tauri dev`): the step a
 /// session is at and how that step ended. Without a headset at hand it is the
 /// only way to learn WHICH step a real one stops at. The app's own words and
@@ -155,11 +178,11 @@ use tauri::Manager;
 // ---------------------------------------------------------------------------
 
 /// The only webview these commands answer.
-const MAIN_WEBVIEW: &str = "main";
+pub(crate) const MAIN_WEBVIEW: &str = "main";
 /// The refusal for any other caller.
-const FORBIDDEN: &str = "E_FORBIDDEN";
+pub(crate) const FORBIDDEN: &str = "E_FORBIDDEN";
 /// The session thread could not be created (the one other rejection).
-const FAILED: &str = "E_FAILED";
+pub(crate) const FAILED: &str = "E_FAILED";
 
 /// The headset's UDP port. Fixed: no caller can name another.
 const DEVICE_PORT: u16 = 2390;
@@ -168,11 +191,15 @@ const PACKET_BYTES: usize = 114;
 /// The most samples one datagram may carry.
 const MAX_PACKETS_PER_DATAGRAM: usize = 25;
 
-const FRAME_STATE: u8 = 1;
+pub(crate) const FRAME_STATE: u8 = 1;
 const FRAME_VALUES: u8 = 2;
-const FRAME_END: u8 = 3;
+pub(crate) const FRAME_END: u8 = 3;
 const FRAME_SIGNALS: u8 = 4;
 const FRAME_QUALITY: u8 = 5;
+const FRAME_RAW: u8 = 6;
+pub(crate) const FRAME_CONFIG: u8 = 7;
+pub(crate) const FRAME_IDLE: u8 = 8;
+const FRAME_SETTING: u8 = 9;
 
 const STATE_SEARCHING: u8 = 1;
 const STATE_CONNECTING: u8 = 2;
@@ -199,7 +226,14 @@ const EMG_MODES: [&str; 2] = ["envelope", "onoff"];
 const MAINS: [&str; 3] = ["50", "60", "off"];
 const SMOOTHINGS: [&str; 4] = ["off", "light", "medium", "heavy"];
 const RANGES: [&str; 2] = ["unit", "raw"];
-const MONITORS: [&str; 2] = ["off", "on"];
+
+/// The settings the signal page may ask to change, in the order of a CONFIG
+/// frame's bytes after the source, each with the size of its vocabulary: EEG
+/// filter, EEG region, EMG mode, mains, smoothing, range. A SETTING frame
+/// names one by its index here. The source and the address are not among
+/// them, and never will be.
+#[rustfmt::skip]
+pub(crate) const SETTING_SIZES: [u8; 6] = [EEG_FILTERS.len() as u8, EEG_REGIONS.len() as u8, EMG_MODES.len() as u8, MAINS.len() as u8, SMOOTHINGS.len() as u8, RANGES.len() as u8];
 
 const OUTPUT_COUNT: usize = OUTPUTS.len();
 const VALUES_FRAME_BYTES: usize = 1 + OUTPUT_COUNT * 4;
@@ -214,11 +248,13 @@ const TRACE_PPG: usize = 24;
 const TRACE_EDA: usize = 25;
 const TRACE_GYRO: usize = 26;
 const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;
+const RAW_FRAME_BYTES: usize = 1 + EXG_COUNT * 2 * 4;
+const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len();
 /// The numbers a QUALITY frame holds per EXG channel: status, offset, raw
 /// spread, filtered spread, mains share.
 const QUALITY_FIELDS: usize = 5;
 const QUALITY_FRAME_BYTES: usize = 1 + EXG_COUNT * QUALITY_FIELDS * 4;
-// Both stay under the size a channel delivers in order (see the header).
+// The page reads its stream frame by frame, each by its tag's fixed size.
 const _: () = assert!(SIGNALS_FRAME_BYTES < 1024 && QUALITY_FRAME_BYTES < 1024);
 
 /// A channel's status in a QUALITY frame (sent as a number, like the rest).
@@ -395,23 +431,6 @@ impl Range {
     }
 }
 
-/// Whether the webview's signal window is open: only then are the SIGNALS and
-/// QUALITY frames built and sent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Monitoring {
-    Off,
-    On,
-}
-
-impl Monitoring {
-    fn decode(text: &str) -> Self {
-        match index_of(&MONITORS, text) {
-            1 => Monitoring::On,
-            _ => Monitoring::Off,
-        }
-    }
-}
-
 /// The settings as the webview sends them: one vocabulary string each.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -428,8 +447,6 @@ pub struct ConfigArgs {
     smoothing: String,
     #[serde(default)]
     range: String,
-    #[serde(default)]
-    monitor: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -440,7 +457,6 @@ struct Config {
     mains: Mains,
     smoothing: Smoothing,
     range: Range,
-    monitor: Monitoring,
 }
 
 impl Config {
@@ -452,8 +468,21 @@ impl Config {
             mains: Mains::decode(&args.mains),
             smoothing: Smoothing::decode(&args.smoothing),
             range: Range::decode(&args.range),
-            monitor: Monitoring::decode(&args.monitor),
         }
+    }
+
+    /// The six settings as indices into their vocabularies, in
+    /// `SETTING_SIZES` order: every enum lists its variants in its
+    /// vocabulary's order (a test holds them to it).
+    fn indices(self) -> [u8; SETTING_SIZES.len()] {
+        [
+            self.eeg_filter as u8,
+            self.eeg_region as u8,
+            self.emg_mode as u8,
+            self.mains as u8,
+            self.smoothing as u8,
+            self.range as u8,
+        ]
     }
 }
 
@@ -1497,7 +1526,8 @@ const HUM_SHARE: f64 = 0.5;
 /// The width of the band about the mains frequency that counts as hum.
 const HUM_BAND_HZ: f64 = 4.0;
 const BODY_HZ: f64 = 2.0;
-/// The EOG traces are drawn without their electrode offset.
+/// The EOG traces, and every RAW trace, are drawn without their electrode
+/// offset.
 const EOG_VIEW_HZ: f64 = 0.3;
 /// The fewest samples a QUALITY frame is made from (half a second).
 const QUALITY_MIN_SAMPLES: u32 = 125;
@@ -1582,9 +1612,9 @@ impl Health {
     }
 }
 
-/// What the webview's signal window draws. It exists only while that window
-/// is open (`Config::monitor`), reads what the pipeline computes anyway and
-/// feeds nothing back: no output moves because someone is watching.
+/// What the signal page draws. It exists only while a page is watching
+/// (`Pipeline::watch`), reads what the pipeline computes anyway and feeds
+/// nothing back: no output moves because someone is watching.
 #[derive(Clone, Debug)]
 struct Monitor {
     /// False when the mains choice is "off": there is no hum band to measure.
@@ -1597,6 +1627,13 @@ struct Monitor {
     low: [f64; TRACE_COUNT],
     high: [f64; TRACE_COUNT],
     last: [f64; TRACE_COUNT],
+    /// Per EXG channel the same of the RAW trace: the packet's value through
+    /// `raw_view`, which takes the electrode offset (hundreds of millivolts
+    /// on a dry electrode) and nothing else.
+    raw_low: [f64; EXG_COUNT],
+    raw_high: [f64; EXG_COUNT],
+    raw_last: [f64; EXG_COUNT],
+    raw_view: [Biquad; EXG_COUNT],
     /// X1–X6 feed no output, so nothing else filters them: the mains notches
     /// and the EMG band.
     extra: [[Biquad; 4]; 6],
@@ -1622,6 +1659,10 @@ impl Monitor {
             low: [f64::INFINITY; TRACE_COUNT],
             high: [f64::NEG_INFINITY; TRACE_COUNT],
             last: [0.0; TRACE_COUNT],
+            raw_low: [f64::INFINITY; EXG_COUNT],
+            raw_high: [f64::NEG_INFINITY; EXG_COUNT],
+            raw_last: [0.0; EXG_COUNT],
+            raw_view: [Biquad::highpass(FS, EOG_VIEW_HZ, FRAC_1_SQRT_2); EXG_COUNT],
             extra: [[mains_notch(mains, 1.0), mains_notch(mains, 2.0), high, low]; 6],
             eog_view: [Biquad::highpass(FS, EOG_VIEW_HZ, FRAC_1_SQRT_2); 2],
             body: [Biquad::highpass(FS, BODY_HZ, FRAC_1_SQRT_2); EXG_COUNT],
@@ -1639,6 +1680,7 @@ impl Monitor {
         for (k, raw) in exg.iter().enumerate() {
             self.body[k].prime(*raw);
             self.hum[k].prime(*raw);
+            self.raw_view[k].prime(*raw);
         }
         self.eog_fresh = [true; 2];
         self.fresh = false;
@@ -1656,6 +1698,11 @@ impl Monitor {
     fn exg(&mut self, k: usize, raw: f64, filtered: f64) {
         let filtered = if filtered.is_finite() { filtered } else { 0.0 };
         self.track(k, filtered);
+        let view = self.raw_view[k].step(raw);
+        let view = if view.is_finite() { view } else { 0.0 };
+        self.raw_low[k] = self.raw_low[k].min(view);
+        self.raw_high[k] = self.raw_high[k].max(view);
+        self.raw_last[k] = view;
         let body = self.body[k].step(raw);
         let hum = if self.hum_measured {
             self.hum[k].step(raw)
@@ -1717,6 +1764,23 @@ impl Monitor {
         out
     }
 
+    /// The RAW numbers, as `take_signals` makes the SIGNALS ones.
+    fn take_raw(&mut self) -> [f32; EXG_COUNT * 2] {
+        let mut out = [0.0f32; EXG_COUNT * 2];
+        for k in 0..EXG_COUNT {
+            let (low, high) = if self.raw_low[k] <= self.raw_high[k] {
+                (self.raw_low[k], self.raw_high[k])
+            } else {
+                (self.raw_last[k], self.raw_last[k])
+            };
+            out[2 * k] = low as f32;
+            out[2 * k + 1] = high as f32;
+            self.raw_low[k] = f64::INFINITY;
+            self.raw_high[k] = f64::NEG_INFINITY;
+        }
+        out
+    }
+
     /// The QUALITY numbers for the block since the last call, or nothing
     /// while the block is too short to judge a channel by.
     fn take_quality(&mut self) -> Option<[f32; EXG_COUNT * QUALITY_FIELDS]> {
@@ -1732,11 +1796,6 @@ impl Monitor {
         }
         Some(out)
     }
-}
-
-/// The monitor a configuration asks for.
-fn monitor_for(config: Config) -> Option<Box<Monitor>> {
-    (config.monitor == Monitoring::On).then(|| Box::new(Monitor::new(config.mains)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1765,7 +1824,7 @@ struct Pipeline {
     aux_seen: u64,
     smooth: [OneEuro; OUTPUT_COUNT],
     last_output: Option<f64>,
-    /// The signal window's tap; `None` while that window is closed.
+    /// The signal page's tap; `None` while no page is watching.
     monitor: Option<Box<Monitor>>,
 }
 
@@ -1790,7 +1849,15 @@ impl Pipeline {
             aux_seen: 0,
             smooth: [OneEuro::default(); OUTPUT_COUNT],
             last_output: None,
-            monitor: monitor_for(config),
+            monitor: None,
+        }
+    }
+
+    /// A signal page began or stopped watching: the monitor is made, or
+    /// dropped. Nothing else changes — no output reads it.
+    fn watch(&mut self, watched: bool) {
+        if watched != self.monitor.is_some() {
+            self.monitor = watched.then(|| Box::new(Monitor::new(self.config.mains)));
         }
     }
 
@@ -1801,12 +1868,11 @@ impl Pipeline {
 
     /// Apply new settings. Only a change of mains touches filter state (the
     /// notches are redesigned and settled on the last sample); everything
-    /// else is read where the outputs are made. The signal monitor is made
-    /// when its window opens, dropped when it closes, and made again when
-    /// the mains moves (its hum band is designed for one).
+    /// else is read where the outputs are made. A signal monitor is made
+    /// again when the mains moves (its hum band is designed for one).
     fn set_config(&mut self, config: Config) {
-        if config.monitor != self.config.monitor || config.mains != self.config.mains {
-            self.monitor = monitor_for(config);
+        if config.mains != self.config.mains && self.monitor.is_some() {
+            self.monitor = Some(Box::new(Monitor::new(config.mains)));
         }
         if config.mains != self.config.mains {
             for (i, channel) in self.eeg.iter_mut().enumerate() {
@@ -1837,7 +1903,9 @@ impl Pipeline {
         self.eda.primed = false;
         self.pulse = Pulse::new();
         self.last_aux = None;
-        self.monitor = monitor_for(self.config);
+        if self.monitor.is_some() {
+            self.monitor = Some(Box::new(Monitor::new(self.config.mains)));
+        }
     }
 
     /// Settle every EXG chain on one sample, as if it had always been that
@@ -2290,20 +2358,96 @@ fn quality_frame(fields: &[f32; EXG_COUNT * QUALITY_FIELDS]) -> Vec<u8> {
     frame
 }
 
+fn raw_frame(ranges: &[f32; EXG_COUNT * 2]) -> Vec<u8> {
+    let frame = numbers_frame(FRAME_RAW, ranges);
+    debug_assert_eq!(frame.len(), RAW_FRAME_BYTES);
+    frame
+}
+
+/// The settings a session runs under, as the signal page shows them.
+fn config_frame(source: Source, config: Config) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(CONFIG_FRAME_BYTES);
+    frame.push(FRAME_CONFIG);
+    frame.push(source as u8);
+    frame.extend_from_slice(&config.indices());
+    frame
+}
+
+/// The signal page's request, on its way to the webview.
+fn setting_frame(field: u8, value: u8) -> Vec<u8> {
+    vec![FRAME_SETTING, field, value]
+}
+
 /// Where frames go: the webview's channel, or a test's list. False means the
 /// receiver is gone.
 type Sink = Box<dyn FnMut(Vec<u8>) -> bool + Send>;
+
+/// A session's line to the signal page (galea_view.rs).
+struct PageTap {
+    hub: Arc<Hub>,
+    /// This session's number at the hub, which passes on only the frames of
+    /// the session begun last: a replaced one may still be ending.
+    session: u64,
+    source: Source,
+    /// The settings the page was last told.
+    told: Option<Config>,
+}
 
 struct Emitter {
     sink: Sink,
     /// False once the sink refused a frame: the webview is gone.
     alive: bool,
+    /// `None` for a session that never ran (ended before its thread), and in
+    /// the tests that watch the channel alone.
+    tap: Option<PageTap>,
 }
 
 impl Emitter {
+    /// To the webview, and to the signal page.
     fn send(&mut self, frame: Vec<u8>) {
+        if let Some(tap) = &self.tap {
+            tap.hub.publish(tap.session, &frame);
+        }
         if self.alive && !(self.sink)(frame) {
             self.alive = false;
+        }
+    }
+
+    /// To the signal page alone.
+    fn show(&mut self, frame: Vec<u8>) {
+        if let Some(tap) = &self.tap {
+            tap.hub.publish(tap.session, &frame);
+        }
+    }
+
+    /// Whether a signal page is open: only then is its monitor worth making.
+    fn watched(&self) -> bool {
+        self.tap.as_ref().is_some_and(|tap| tap.hub.watched())
+    }
+
+    /// Tell the signal page the settings, when they are not the ones it was
+    /// told last.
+    fn config(&mut self, config: Config) {
+        if let Some(tap) = &mut self.tap {
+            if tap.told != Some(config) {
+                tap.told = Some(config);
+                tap.hub
+                    .publish(tap.session, &config_frame(tap.source, config));
+            }
+        }
+    }
+
+    /// Hand the webview what the signal page asked for: one SETTING frame
+    /// each, on the channel alone. The webview decides (it holds the node);
+    /// nothing here changes a setting.
+    fn settings(&mut self) {
+        let Some(tap) = &self.tap else {
+            return;
+        };
+        for [field, value] in tap.hub.take_settings(tap.session) {
+            if self.alive && !(self.sink)(setting_frame(field, value)) {
+                self.alive = false;
+            }
         }
     }
 
@@ -2433,6 +2577,16 @@ enum Job {
     Search(Vec<SocketAddr>, AcceptBox, Timing),
 }
 
+impl Job {
+    /// The source the signal page names: a fake device is a device.
+    fn source(&self) -> Source {
+        match self {
+            Job::Simulated => Source::Simulated,
+            _ => Source::Galea,
+        }
+    }
+}
+
 /// The pipeline plus the bookkeeping both sources share.
 struct Stream {
     pipeline: Pipeline,
@@ -2496,18 +2650,24 @@ impl Stream {
         true
     }
 
-    fn sync(&mut self, control: &Control) {
+    /// Take the newest settings, follow the signal page (its monitor exists
+    /// while one is open; what it asked for goes to the webview) and tell
+    /// it the settings in force.
+    fn sync(&mut self, control: &Control, emitter: &mut Emitter) {
         let version = control.version.load(Ordering::SeqCst);
         if version != self.version {
             self.version = version;
             self.pipeline.set_config(control.config());
         }
+        self.pipeline.watch(emitter.watched());
+        emitter.config(self.pipeline.config);
+        emitter.settings();
     }
 
     /// Send what is due: a VALUES frame every `FRAME_INTERVAL` while
-    /// `streaming`, a STATE frame every second — and, while the signal
-    /// window is open, a SIGNALS frame behind each VALUES and a QUALITY frame
-    /// behind each STATE.
+    /// `streaming`, a STATE frame every second — and, for an open signal
+    /// page, a SIGNALS and a RAW frame behind each VALUES and a QUALITY
+    /// frame behind each STATE.
     fn emit(&mut self, state: u8, streaming: bool, now: Instant, emitter: &mut Emitter) {
         if streaming && now >= self.next_frame {
             let lead = self.last_packet.map_or(0.0, |at| {
@@ -2519,7 +2679,8 @@ impl Stream {
             emitter.send(values_frame(&values));
             self.last_values = values;
             if let Some(monitor) = &mut self.pipeline.monitor {
-                emitter.send(signals_frame(&monitor.take_signals()));
+                emitter.show(signals_frame(&monitor.take_signals()));
+                emitter.show(raw_frame(&monitor.take_raw()));
             }
             // On time: keep the beat. Late: the next one is a whole interval
             // from now, not straight away.
@@ -2549,7 +2710,7 @@ impl Stream {
                     .as_mut()
                     .and_then(|monitor| monitor.take_quality());
                 if let Some(quality) = quality {
-                    emitter.send(quality_frame(&quality));
+                    emitter.show(quality_frame(&quality));
                 }
             }
             self.next_state = now + STATE_INTERVAL;
@@ -2570,6 +2731,7 @@ impl Stream {
 
 /// The session thread's whole life: run the source, then exactly one END.
 fn run_session(job: Job, control: &Control, emitter: &mut Emitter) {
+    emitter.config(control.config());
     let reason = match job {
         Job::Simulated => {
             trace!("start: the simulated source (no network is used)");
@@ -2636,7 +2798,7 @@ fn simulated_session(control: &Control, emitter: &mut Emitter) -> u8 {
             // The machine slept: do not replay the gap.
             due = now;
         }
-        stream.sync(control);
+        stream.sync(control, emitter);
         stream.emit(STATE_STREAMING, true, now, emitter);
         thread::sleep(POLL);
     }
@@ -2921,7 +3083,7 @@ fn device_session(link: Link, timing: &Timing, control: &Control, emitter: &mut 
             emitter.zeros();
             emitter.state(state, 0.0, stream.pipeline.battery);
         }
-        stream.sync(control);
+        stream.sync(control, emitter);
         stream.emit(state, state == STATE_STREAMING, now, emitter);
         thread::sleep(POLL);
     }
@@ -3166,10 +3328,19 @@ impl GaleaState {
     pub fn shutdown(&self) {
         self.0.stop(None);
     }
+
+    /// Where the signal page's server (galea_view.rs) reads the frames.
+    pub(crate) fn hub(&self) -> Arc<Hub> {
+        Arc::clone(&self.0.hub)
+    }
 }
 
 #[derive(Default)]
-struct Shared(Mutex<Slot>);
+struct Shared {
+    slot: Mutex<Slot>,
+    /// Every session's frames pass through it to the signal page.
+    hub: Arc<Hub>,
+}
 
 #[derive(Default)]
 struct Slot {
@@ -3216,7 +3387,7 @@ impl Running {
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Slot> {
         // The slot holds plain data; a panic elsewhere cannot leave it torn.
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.slot.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Start session `id`, replacing whatever runs. False when the session
@@ -3226,7 +3397,11 @@ impl Shared {
         if let Some(old) = slot.running.take() {
             old.finish(END_REPLACED);
         }
-        let mut emitter = Emitter { sink, alive: true };
+        let mut emitter = Emitter {
+            sink,
+            alive: true,
+            tap: None,
+        };
         let stopped_early = slot
             .early_stop
             .take()
@@ -3239,6 +3414,14 @@ impl Shared {
             emitter.send(end_frame(END_STOPPED));
             return true;
         }
+        // From here the signal page follows this session, and what the
+        // replaced one still says is no longer passed on.
+        emitter.tap = Some(PageTap {
+            session: self.hub.begin(),
+            hub: Arc::clone(&self.hub),
+            source: job.source(),
+            told: None,
+        });
         let control = Arc::new(Control::new(config));
         let (sender, done) = mpsc::channel::<()>();
         let shared = Arc::clone(&control);
@@ -3550,7 +3733,11 @@ mod tests {
             ],
             [0, 1, 2, 3, 4]
         );
-        assert_eq!(MONITORS, ["off", "on"]);
+        assert_eq!(
+            [FRAME_RAW, FRAME_CONFIG, FRAME_IDLE, FRAME_SETTING],
+            [6, 7, 8, 9]
+        );
+        assert_eq!(SETTING_SIZES, [2, 5, 2, 3, 4, 2]);
         assert_eq!(SOURCES, ["galea", "simulated"]);
         assert_eq!(EEG_FILTERS, ["band-blink", "band"]);
         assert_eq!(
@@ -3630,10 +3817,29 @@ mod tests {
             ]
         );
         assert_eq!(RANGES.map(Range::decode), [Range::Unit, Range::Raw]);
-        assert_eq!(
-            MONITORS.map(Monitoring::decode),
-            [Monitoring::Off, Monitoring::On]
-        );
+        // A CONFIG frame and a SETTING frame name a choice by its place in its
+        // vocabulary: every enum lists its variants in that order.
+        for (i, text) in SOURCES.into_iter().enumerate() {
+            assert_eq!(Source::decode(text) as usize, i);
+        }
+        let places = |edit: &dyn Fn(&mut ConfigArgs, &str), vocabulary: &[&str], field: usize| {
+            for (i, text) in vocabulary.iter().enumerate() {
+                let mut args = ConfigArgs::default();
+                edit(&mut args, text);
+                let indices = Config::decode(&args).indices();
+                for (other, index) in indices.into_iter().enumerate() {
+                    let expected = if other == field { i } else { 0 };
+                    assert_eq!(usize::from(index), expected, "{text} in field {field}");
+                }
+            }
+            assert_eq!(usize::from(SETTING_SIZES[field]), vocabulary.len());
+        };
+        places(&|a, t| a.eeg_filter = t.into(), &EEG_FILTERS, 0);
+        places(&|a, t| a.eeg_region = t.into(), &EEG_REGIONS, 1);
+        places(&|a, t| a.emg_mode = t.into(), &EMG_MODES, 2);
+        places(&|a, t| a.mains = t.into(), &MAINS, 3);
+        places(&|a, t| a.smoothing = t.into(), &SMOOTHINGS, 4);
+        places(&|a, t| a.range = t.into(), &RANGES, 5);
         // Anything else is the first entry, never an error and never a
         // near miss.
         for junk in [
@@ -3653,7 +3859,6 @@ mod tests {
             assert_eq!(Mains::decode(junk), Mains::Hz50);
             assert_eq!(Smoothing::decode(junk), Smoothing::Off);
             assert_eq!(Range::decode(junk), Range::Unit);
-            assert_eq!(Monitoring::decode(junk), Monitoring::Off);
         }
         assert_eq!(
             [Mains::Hz50.hz(), Mains::Hz60.hz(), Mains::Off.hz()],
@@ -3668,7 +3873,7 @@ mod tests {
     #[test]
     fn the_settings_arrive_as_camel_case_strings() {
         let args: ConfigArgs = serde_json::from_str(
-            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","monitor":"on"}"#,
+            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw"}"#,
         )
         .unwrap();
         assert_eq!(
@@ -3680,7 +3885,6 @@ mod tests {
                 mains: Mains::Hz60,
                 smoothing: Smoothing::Heavy,
                 range: Range::Raw,
-                monitor: Monitoring::On,
             }
         );
         let defaults = Config {
@@ -3690,17 +3894,16 @@ mod tests {
             mains: Mains::Hz50,
             smoothing: Smoothing::Off,
             range: Range::Unit,
-            monitor: Monitoring::Off,
         };
         assert_eq!(Config::default(), defaults);
-        // A missing key, an unknown key and another spelling of a key all
-        // leave the default.
+        // A missing key, an unknown key (the retired `monitor` among them)
+        // and another spelling of a key all leave the default.
         for text in [
             "{}",
             r#"{"eeg_filter":"band","Range":"raw","extra":1}"#,
             r#"{"mains":"55","smoothing":"Heavy"}"#,
-            r#"{"monitor":"On"}"#,
-            r#"{"monitor":"1"}"#,
+            r#"{"monitor":"on"}"#,
+            r#"{"monitor":true,"source":"simulated","ip":"10.0.0.1"}"#,
         ] {
             let args: ConfigArgs = serde_json::from_str(text).unwrap();
             assert_eq!(Config::decode(&args), defaults, "{text}");
@@ -3708,7 +3911,6 @@ mod tests {
         // A value that is no string is refused outright.
         assert!(serde_json::from_str::<ConfigArgs>(r#"{"mains":50}"#).is_err());
         assert!(serde_json::from_str::<ConfigArgs>(r#"{"range":null}"#).is_err());
-        assert!(serde_json::from_str::<ConfigArgs>(r#"{"monitor":true}"#).is_err());
     }
 
     #[test]
@@ -4795,8 +4997,6 @@ mod tests {
             mains: Mains::Hz50,
             smoothing: Smoothing::Heavy,
             range: Range::Raw,
-            // The signal window opening is a setting like the rest.
-            monitor: Monitoring::On,
         });
         assert_eq!(pipeline.eeg[3].power, power);
         assert_eq!(
@@ -5165,15 +5365,42 @@ mod tests {
         std::array::from_fn(|i| f32_at(frame, 1 + 4 * i))
     }
 
+    /// The frames a test's emitter was handed.
+    type Kept = Arc<Mutex<Vec<Vec<u8>>>>;
+
     /// An emitter whose frames a test can read back.
-    fn collecting() -> (Emitter, Arc<Mutex<Vec<Vec<u8>>>>) {
+    fn collecting() -> (Emitter, Kept) {
         let frames = Arc::new(Mutex::new(Vec::new()));
         let kept = Arc::clone(&frames);
         let sink: Sink = Box::new(move |frame| {
             kept.lock().unwrap().push(frame);
             true
         });
-        (Emitter { sink, alive: true }, frames)
+        let emitter = Emitter {
+            sink,
+            alive: true,
+            tap: None,
+        };
+        (emitter, frames)
+    }
+
+    /// The same with a signal page's hub behind it: the emitter of a session
+    /// that runs.
+    fn tapped(source: Source) -> (Emitter, Kept, Arc<Hub>) {
+        let (mut emitter, frames) = collecting();
+        let hub = Arc::new(Hub::default());
+        emitter.tap = Some(PageTap {
+            session: hub.begin(),
+            hub: Arc::clone(&hub),
+            source,
+            told: None,
+        });
+        (emitter, frames, hub)
+    }
+
+    /// What an open page was sent, as whole frames.
+    fn page_frames(page: &Receiver<Arc<[u8]>>) -> Vec<Vec<u8>> {
+        page.try_iter().map(|frame| frame.to_vec()).collect()
     }
 
     #[test]
@@ -5218,6 +5445,7 @@ mod tests {
         let mut emitter = Emitter {
             sink: Box::new(move |_| counted.fetch_add(1, Ordering::SeqCst) < 1),
             alive: true,
+            tap: None,
         };
         emitter.zeros();
         assert!(emitter.alive);
@@ -5230,12 +5458,16 @@ mod tests {
 
     // ---- the signal monitor ----------------------------------------------------------
 
-    /// A configuration with the signal window open.
-    fn watching(edit: impl FnOnce(&mut Config)) -> Config {
-        config(|c| {
-            c.monitor = Monitoring::On;
-            edit(c);
-        })
+    /// A pipeline a signal page is watching.
+    fn watched(config: Config) -> Pipeline {
+        let mut pipeline = Pipeline::new(config);
+        pipeline.watch(true);
+        pipeline
+    }
+
+    fn raw_ranges(frame: &[u8]) -> [(f32, f32); EXG_COUNT] {
+        assert_eq!((frame.len(), frame[0]), (RAW_FRAME_BYTES, FRAME_RAW));
+        std::array::from_fn(|i| (f32_at(frame, 1 + 8 * i), f32_at(frame, 5 + 8 * i)))
     }
 
     fn signals(frame: &[u8]) -> [(f32, f32); TRACE_COUNT] {
@@ -5261,9 +5493,9 @@ mod tests {
     }
 
     #[test]
-    fn the_monitor_exists_only_while_its_window_is_open_and_moves_no_output() {
+    fn the_monitor_exists_only_while_a_page_watches_and_moves_no_output() {
         let mut plain = Pipeline::new(Config::default());
-        let mut watched = Pipeline::new(watching(|_| {}));
+        let mut watched = watched(Config::default());
         assert!(plain.monitor.is_none());
         assert!(watched.monitor.is_some());
         // Ten seconds of the same signal through both: every output agrees
@@ -5282,14 +5514,24 @@ mod tests {
                 assert_eq!(plain.outputs(now), watched.outputs(now), "batch {batch}");
             }
         }
-        // Opened and closed mid-stream, by the setting alone.
-        plain.set_config(watching(|_| {}));
-        assert!(plain.monitor.is_some());
-        plain.set_config(Config::default());
+        // A page opens and closes mid-stream; no setting says so, and none
+        // makes a monitor nobody watches.
+        plain.watch(true);
+        assert!(plain.monitor.as_ref().unwrap().fresh);
+        for packet in parse_datagram(&a.datagram(5)).unwrap() {
+            plain.push_packet(&packet);
+        }
+        // Still watched: the same monitor, not a new one.
+        plain.watch(true);
+        assert!(!plain.monitor.as_ref().unwrap().fresh);
+        plain.watch(false);
+        assert!(plain.monitor.is_none());
+        plain.set_config(config(|c| c.mains = Mains::Hz60));
+        plain.rejoin();
         assert!(plain.monitor.is_none());
         // Another mains frequency is another hum band; "off" measures none.
         assert!(watched.monitor.as_ref().unwrap().hum_measured);
-        watched.set_config(watching(|c| c.mains = Mains::Off));
+        watched.set_config(config(|c| c.mains = Mains::Off));
         assert!(!watched.monitor.as_ref().unwrap().hum_measured);
         // A break in the stream starts the traces afresh.
         watched.rejoin();
@@ -5297,8 +5539,52 @@ mod tests {
     }
 
     #[test]
+    fn a_raw_trace_is_the_packet_s_value_less_its_electrode_offset() {
+        let mut pipeline = watched(Config::default());
+        // C3: 20 µV of 10 Hz and 30 µV of 50 Hz hum on a 40 mV offset. The
+        // filtered trace loses the hum; the raw one keeps it.
+        let k = EEG_FIRST_CHANNEL + 2;
+        let make = |_: u64, t: f64| {
+            exg_packet(|channel| {
+                if channel == k {
+                    40_000.0 + 20.0 * tone(10.0, t) + 30.0 * tone(50.0, t)
+                } else {
+                    -700.0 * channel as f64
+                }
+            })
+        };
+        drive(&mut pipeline, 8.0, make);
+        let monitor = pipeline.monitor.as_mut().unwrap();
+        monitor.take_raw();
+        monitor.take_signals();
+        drive(&mut pipeline, 0.2, make);
+        let monitor = pipeline.monitor.as_mut().unwrap();
+        let raw = monitor.take_raw();
+        let filtered = monitor.take_signals();
+        // 20 + 30 at the most, about zero: the offset is gone, the hum is not.
+        assert!(raw[2 * k] < -38.0 && raw[2 * k] > -52.0, "{}", raw[2 * k]);
+        assert!(raw[2 * k + 1] > 38.0 && raw[2 * k + 1] < 52.0);
+        assert!(filtered[2 * k + 1] < 24.0, "{}", filtered[2 * k + 1]);
+        for other in (0..EXG_COUNT).filter(|other| *other != k) {
+            // A still channel is a flat line at zero, whatever its offset.
+            assert!(raw[2 * other].abs() < 0.05 && raw[2 * other + 1].abs() < 0.05);
+        }
+        // A frame with no new sample holds the last value.
+        let held = monitor.take_raw();
+        assert_eq!(held[2 * k], held[2 * k + 1]);
+        assert!(held.iter().all(|v| v.is_finite()));
+        // The frame: a tag and 24 ranges; nothing that is no number crosses.
+        let mut ranges = [1.5f32; EXG_COUNT * 2];
+        ranges[0] = f32::NAN;
+        ranges[47] = -3.0;
+        let read = raw_ranges(&raw_frame(&ranges));
+        assert_eq!(read[0], (0.0, 1.5));
+        assert_eq!(read[EXG_COUNT - 1], (1.5, -3.0));
+    }
+
+    #[test]
     fn a_trace_is_its_filtered_range_since_the_last_frame() {
-        let mut pipeline = Pipeline::new(watching(|_| {}));
+        let mut pipeline = watched(Config::default());
         // C3 carries 20 µV of 10 Hz on a 40 mV electrode offset; every other
         // channel sits still at its own offset.
         let k = EEG_FIRST_CHANNEL + 2;
@@ -5364,7 +5650,7 @@ mod tests {
                 _ => 50.0 * tone(7.0, t),
             })
         };
-        let mut pipeline = Pipeline::new(watching(|_| {}));
+        let mut pipeline = watched(Config::default());
         // Too short a block is no judgement.
         drive(&mut pipeline, 0.4, make);
         assert!(pipeline.monitor.as_mut().unwrap().take_quality().is_none());
@@ -5400,7 +5686,7 @@ mod tests {
         assert!(row(NOISY)[3] > NOISY_EEG_UV as f32);
 
         // With no mains frequency chosen there is no share and no hum status.
-        pipeline.set_config(watching(|c| c.mains = Mains::Off));
+        pipeline.set_config(config(|c| c.mains = Mains::Off));
         drive(&mut pipeline, 2.0, make);
         let report = pipeline.monitor.as_mut().unwrap().take_quality().unwrap();
         for k in 0..EXG_COUNT {
@@ -5413,14 +5699,14 @@ mod tests {
 
     #[test]
     fn the_simulated_headset_is_worn_well_with_one_example_of_each_trouble() {
-        // What the signal window's table shows on the Simulated source, second
+        // What the signal page's table shows on the Simulated source, second
         // by second: the last EEG and the last EMG channel hum, X5 is off, X6
         // has no contact, and every other channel is OK the whole time —
         // through every blink, gaze step and muscle burst (40 s is two rounds
         // of the six bursts).
         const HUMMING: [usize; 2] = [EEG_FIRST_CHANNEL + EEG_COUNT - 1, EMG_CHANNELS[5]];
         let mut simulator = Simulator::new();
-        let mut pipeline = Pipeline::new(watching(|_| {}));
+        let mut pipeline = watched(Config::default());
         let mut second = |pipeline: &mut Pipeline| {
             for _ in 0..50 {
                 for packet in parse_datagram(&simulator.datagram(5)).unwrap() {
@@ -5454,7 +5740,7 @@ mod tests {
             }
         }
         // The hum is 50 Hz: with the mains choice at 60 Hz no channel reads it.
-        pipeline.set_config(watching(|c| c.mains = Mains::Hz60));
+        pipeline.set_config(config(|c| c.mains = Mains::Hz60));
         for _ in 0..3 {
             second(&mut pipeline);
             let report = pipeline.monitor.as_mut().unwrap().take_quality().unwrap();
@@ -5491,38 +5777,64 @@ mod tests {
     }
 
     #[test]
-    fn the_monitor_frames_follow_values_and_state_only_while_watched() {
+    fn the_page_s_frames_follow_values_and_state_only_while_a_page_watches() {
         let control = Control::new(Config::default());
         let start = Instant::now();
         let at = |ms: u64| start + Duration::from_millis(ms);
         let mut stream = Stream::new(&control, start);
         let mut simulator = Simulator::new();
-        let (mut emitter, frames) = collecting();
+        let (mut emitter, frames, hub) = tapped(Source::Simulated);
 
-        // The window closed: a second of data sends VALUES and STATE alone.
+        // No page open: a second of data makes VALUES and STATE alone, and no
+        // monitor is kept.
+        stream.sync(&control, &mut emitter);
         for batch in 0..50 {
             stream.datagram(&simulator.datagram(5), at(20 * batch));
         }
         stream.emit(STATE_STREAMING, true, at(1000), &mut emitter);
         assert_eq!(tags(&frames), [FRAME_VALUES, FRAME_STATE]);
+        assert!(stream.pipeline.monitor.is_none());
 
-        // It opens: the setting arrives like any other, and starts nothing.
-        control.set_config(watching(|_| {}));
-        stream.sync(&control);
+        // A page opens. It is told the settings and the state first; nothing
+        // was started, and nothing new goes to the webview.
+        let (id, page) = hub.join().unwrap();
+        let hello = page_frames(&page);
+        assert_eq!(
+            hello,
+            [
+                config_frame(Source::Simulated, Config::default()),
+                frames.lock().unwrap()[1].clone()
+            ]
+        );
+        stream.sync(&control, &mut emitter);
+        assert!(stream.pipeline.monitor.is_some());
         for batch in 50..100 {
             stream.datagram(&simulator.datagram(5), at(20 * batch));
         }
         stream.emit(STATE_STREAMING, true, at(2000), &mut emitter);
+        assert_eq!(tags(&frames)[2..], [FRAME_VALUES, FRAME_STATE]);
+        let seen = page_frames(&page);
         assert_eq!(
-            tags(&frames)[2..],
-            [FRAME_VALUES, FRAME_SIGNALS, FRAME_STATE, FRAME_QUALITY]
+            seen.iter().map(|f| f[0]).collect::<Vec<_>>(),
+            [
+                FRAME_VALUES,
+                FRAME_SIGNALS,
+                FRAME_RAW,
+                FRAME_STATE,
+                FRAME_QUALITY
+            ]
         );
         {
+            // The page's VALUES and STATE are the webview's own, byte for byte.
             let sent = frames.lock().unwrap();
-            for (low, high) in signals(&sent[3]) {
+            assert_eq!((&seen[0], &seen[3]), (&sent[2], &sent[3]));
+            for (low, high) in signals(&seen[1]) {
                 assert!(low.is_finite() && high.is_finite() && low <= high);
             }
-            let report = quality(&sent[5]);
+            for (low, high) in raw_ranges(&seen[2]) {
+                assert!(low.is_finite() && high.is_finite() && low <= high);
+            }
+            let report = quality(&seen[4]);
             for row in report {
                 assert!((0.0..=4.0).contains(&row[0]) && row[0].fract() == 0.0);
                 assert!(row.iter().all(|v| v.is_finite()));
@@ -5538,16 +5850,170 @@ mod tests {
 
         // Connected but silent: its state, and no trace.
         stream.emit(STATE_SILENT, false, at(3100), &mut emitter);
-        assert_eq!(tags(&frames)[6..], [FRAME_STATE]);
+        assert_eq!(tags(&frames)[4..], [FRAME_STATE]);
+        assert_eq!(page_frames(&page).len(), 1);
 
-        // It closes: the next second is VALUES and STATE alone again.
-        control.set_config(Config::default());
-        stream.sync(&control);
+        // New settings: the page is told once, the webview nothing.
+        control.set_config(config(|c| {
+            c.smoothing = Smoothing::Heavy;
+            c.mains = Mains::Off;
+        }));
+        stream.sync(&control, &mut emitter);
+        stream.sync(&control, &mut emitter);
+        assert_eq!(
+            page_frames(&page),
+            [vec![FRAME_CONFIG, 1, 0, 0, 0, 2, 3, 0]]
+        );
+        assert_eq!(tags(&frames).len(), 5);
+
+        // The page goes: the next second is VALUES and STATE alone again.
+        hub.leave(id);
+        stream.sync(&control, &mut emitter);
+        assert!(stream.pipeline.monitor.is_none());
         for batch in 160..210 {
             stream.datagram(&simulator.datagram(5), at(20 * batch));
         }
         stream.emit(STATE_STREAMING, true, at(4200), &mut emitter);
-        assert_eq!(tags(&frames)[7..], [FRAME_VALUES, FRAME_STATE]);
+        assert_eq!(tags(&frames)[5..], [FRAME_VALUES, FRAME_STATE]);
+    }
+
+    #[test]
+    fn what_the_page_asks_for_reaches_the_webview_as_a_setting_frame_and_changes_nothing() {
+        let control = Control::new(Config::default());
+        let start = Instant::now();
+        let mut stream = Stream::new(&control, start);
+        let (mut emitter, frames, hub) = tapped(Source::Galea);
+        stream.sync(&control, &mut emitter);
+        assert!(frames.lock().unwrap().is_empty());
+        // Smoothing → heavy, then range → raw.
+        assert!(hub.ask_for_test(4, 3, start));
+        assert!(hub.ask_for_test(5, 1, start + Duration::from_secs(1)));
+        stream.sync(&control, &mut emitter);
+        assert_eq!(
+            *frames.lock().unwrap(),
+            [vec![FRAME_SETTING, 4, 3], vec![FRAME_SETTING, 5, 1]]
+        );
+        // Handed on once, and the session's own settings did not move: only
+        // the webview's `galea_configure` changes them.
+        stream.sync(&control, &mut emitter);
+        assert_eq!(frames.lock().unwrap().len(), 2);
+        assert_eq!(stream.pipeline.config, Config::default());
+        assert_eq!(control.config(), Config::default());
+        // No such setting, no such value: never handed on.
+        assert!(!hub.ask_for_test(6, 0, start + Duration::from_secs(2)));
+        assert!(!hub.ask_for_test(0, 2, start + Duration::from_secs(3)));
+        stream.sync(&control, &mut emitter);
+        assert_eq!(frames.lock().unwrap().len(), 2);
+        // A webview that is gone is asked nothing more.
+        emitter.alive = false;
+        assert!(hub.ask_for_test(4, 1, start + Duration::from_secs(4)));
+        stream.sync(&control, &mut emitter);
+        assert_eq!(frames.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_session_tells_the_page_its_source_and_settings_first_and_its_end_last() {
+        let shared = Shared::default();
+        let (_id, page) = shared.hub.join().unwrap();
+        assert_eq!(page_frames(&page), [vec![FRAME_IDLE]]);
+        let (sink, frames) = {
+            let (emitter, frames) = collecting();
+            (emitter.sink, frames)
+        };
+        let settings = config(|c| {
+            c.eeg_region = EegRegion::Occipital;
+            c.range = Range::Raw;
+        });
+        assert!(shared.start(1, Job::Simulated, settings, sink));
+        thread::sleep(Duration::from_millis(300));
+        shared.stop(Some(1));
+        let seen = page_frames(&page);
+        assert_eq!(seen[0], [FRAME_CONFIG, 1, 0, 4, 0, 0, 0, 1]);
+        assert_eq!(seen[1][..2], [FRAME_STATE, STATE_STREAMING]);
+        assert_eq!(seen.last().unwrap(), &[FRAME_END, END_STOPPED]);
+        // Watched from its first moment: traces behind the values.
+        for tag in [FRAME_VALUES, FRAME_SIGNALS, FRAME_RAW] {
+            assert!(seen.iter().filter(|f| f[0] == tag).count() >= 10, "{tag}");
+        }
+        // The webview got its three kinds of frame and no other.
+        let sent = frames.lock().unwrap();
+        assert!(sent
+            .iter()
+            .all(|f| matches!(f[0], FRAME_STATE | FRAME_VALUES | FRAME_END)));
+        assert_eq!(sent.last().unwrap(), &[FRAME_END, END_STOPPED]);
+        // Every frame is one of the fixed sizes the page reads by.
+        for frame in &seen {
+            let expected = match frame[0] {
+                FRAME_STATE => 10,
+                FRAME_VALUES => VALUES_FRAME_BYTES,
+                FRAME_END => 2,
+                FRAME_SIGNALS => SIGNALS_FRAME_BYTES,
+                FRAME_QUALITY => QUALITY_FRAME_BYTES,
+                FRAME_RAW => RAW_FRAME_BYTES,
+                FRAME_CONFIG => CONFIG_FRAME_BYTES,
+                FRAME_IDLE => 1,
+                tag => panic!("a frame the page does not know: {tag}"),
+            };
+            assert_eq!(frame.len(), expected, "tag {}", frame[0]);
+        }
+        // A session that is over before it begins says END to the webview
+        // and nothing to the page.
+        shared.stop(Some(2));
+        let (emitter, early) = collecting();
+        assert!(shared.start(2, Job::Simulated, Config::default(), emitter.sink));
+        assert_eq!(*early.lock().unwrap(), [end_frame(END_STOPPED)]);
+        assert!(page_frames(&page).is_empty());
+    }
+
+    /// Not a check: a way to LOOK at the signal page with no app and no
+    /// headset. It serves the page, prints its address, and after
+    /// `GALEA_VIEW_IDLE` seconds (default 0) runs the simulated source for
+    /// `GALEA_VIEW_SECONDS` (default 60), then stays up five seconds more.
+    /// What the page asks for is applied as the webview applies it: the
+    /// SETTING frame becomes new settings through `configure`.
+    /// `cargo test live_signal_page -- --ignored --nocapture`
+    #[test]
+    #[ignore = "serves the signal page for a person or a browser script to look at"]
+    fn live_signal_page_on_the_simulated_source() {
+        let seconds = |name: &str, default: u64| {
+            std::env::var(name)
+                .ok()
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(default)
+        };
+        let lang = std::env::var("GALEA_VIEW_LANG").unwrap_or_default();
+        let shared = Arc::new(Shared::default());
+        let view = crate::galea_view::ViewState::default();
+        let url = view.open(Arc::clone(&shared.hub), &lang).unwrap();
+        println!("GALEA_VIEW_URL {url}");
+        thread::sleep(Duration::from_secs(seconds("GALEA_VIEW_IDLE", 0)));
+        let webview = Arc::clone(&shared);
+        let mut indices = [0u8; SETTING_SIZES.len()];
+        let sink: Sink = Box::new(move |frame| {
+            if let [FRAME_SETTING, field, value] = frame[..] {
+                println!("GALEA_VIEW_SETTING {field} {value}");
+                indices[usize::from(field)] = value;
+                let word =
+                    |vocabulary: &[&str], i: usize| vocabulary[usize::from(indices[i])].into();
+                let args = ConfigArgs {
+                    eeg_filter: word(&EEG_FILTERS, 0),
+                    eeg_region: word(&EEG_REGIONS, 1),
+                    emg_mode: word(&EMG_MODES, 2),
+                    mains: word(&MAINS, 3),
+                    smoothing: word(&SMOOTHINGS, 4),
+                    range: word(&RANGES, 5),
+                };
+                webview.configure(1, Config::decode(&args));
+            }
+            true
+        });
+        assert!(shared.start(1, Job::Simulated, Config::default(), sink));
+        println!("GALEA_VIEW_STREAMING");
+        thread::sleep(Duration::from_secs(seconds("GALEA_VIEW_SECONDS", 60)));
+        shared.stop(Some(1));
+        println!("GALEA_VIEW_STOPPED");
+        thread::sleep(Duration::from_secs(5));
+        view.stop();
     }
 
     // ---- the stream's bookkeeping ----------------------------------------------------
@@ -5610,10 +6076,11 @@ mod tests {
         }
         assert!(stream.pipeline.pulse.last_peak.is_some());
         assert_eq!(stream.pipeline.config.range, Range::Unit);
-        stream.sync(&control);
+        let (mut emitter, _frames) = collecting();
+        stream.sync(&control, &mut emitter);
         assert_eq!(stream.pipeline.config, Config::default());
         control.set_config(config(|c| c.range = Range::Raw));
-        stream.sync(&control);
+        stream.sync(&control, &mut emitter);
         assert_eq!(stream.pipeline.config.range, Range::Raw);
         // A pause no longer than the gap is only a pause.
         let later = start + Duration::from_millis(20 * 499) + REJOIN_GAP;

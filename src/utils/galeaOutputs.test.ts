@@ -10,18 +10,22 @@ import {
   GALEA_OUTPUTS,
   GALEA_OUTPUT_LABELS,
   GALEA_RANGES,
+  GALEA_SETTING_FIELDS,
+  GALEA_SETTING_OPTIONS,
   GALEA_SMOOTHINGS,
   GALEA_SOURCES,
   GALEA_VALUE_KEYS,
   GALEA_VAR_BASE,
   decodeGaleaChoice,
   encodeGaleaShown,
+  decodeGaleaSetting,
   galeaConfigKey,
   galeaDrawnOutputs,
   galeaOutputForHandle,
   galeaOutputOf,
   galeaUniformName,
   galeaUniformNamesIn,
+  galeaValuesWithSetting,
   isGaleaNodeType,
   isGaleaOutput,
   isGaleaUniformName,
@@ -137,7 +141,7 @@ describe('the setting vocabularies', () => {
   });
 
   it('galeaConfigKey moves with every setting and with nothing else', () => {
-    const base = { ...readGaleaSettings({}), mains: '50' as const, monitor: 'off' as const };
+    const base = { ...readGaleaSettings({}), mains: '50' as const };
     const keys = new Set([galeaConfigKey(base)]);
     const variants = [
       { ...base, eegFilter: 'band' as const },
@@ -146,12 +150,68 @@ describe('the setting vocabularies', () => {
       { ...base, mains: '60' as const },
       { ...base, smoothing: 'light' as const },
       { ...base, range: 'raw' as const },
-      // The signal window opening or closing is a change the stream is told of.
-      { ...base, monitor: 'on' as const },
     ];
     for (const v of variants) keys.add(galeaConfigKey(v));
-    expect(keys.size).toBe(8);
+    expect(keys.size).toBe(7);
     expect(galeaConfigKey({ ...base })).toBe(galeaConfigKey(base));
+  });
+});
+
+/**
+ * The signal page (a page in the web browser, src-tauri/src/galea_view.rs) may
+ * ask for a change of ONE filter setting, as two small numbers. These are the
+ * lists those numbers are read against, and the write a request turns into.
+ */
+describe('what the signal page may ask for', () => {
+  it('the six settings are the config\'s own, in the config key\'s order, each with its vocabulary', () => {
+    expect([...GALEA_SETTING_FIELDS]).toEqual(['eegFilter', 'eegRegion', 'emgMode', 'mains', 'smoothing', 'range']);
+    expect(Object.keys(GALEA_SETTING_OPTIONS).sort()).toEqual([...GALEA_SETTING_FIELDS].sort());
+    // No source, no address, no output list: nothing that says where to connect.
+    for (const name of GALEA_SETTING_FIELDS) expect(['source', 'ip', 'outputs']).not.toContain(name);
+    // The order is galeaConfigKey's: a config written through the lists reads back in place.
+    const config = { ...readGaleaSettings({}), mains: '50' as const };
+    expect(galeaConfigKey(config).split('|')).toEqual(GALEA_SETTING_FIELDS.map((name) => GALEA_SETTING_OPTIONS[name][0]));
+  });
+
+  it('decodes a request to a setting and one of its options, and anything else to nothing', () => {
+    expect(decodeGaleaSetting(0, 1)).toEqual({ field: 'eegFilter', value: 'band' });
+    expect(decodeGaleaSetting(3, 2)).toEqual({ field: 'mains', value: 'off' });
+    expect(decodeGaleaSetting(5, 0)).toEqual({ field: 'range', value: 'unit' });
+    GALEA_SETTING_FIELDS.forEach((name, field) => {
+      const options = GALEA_SETTING_OPTIONS[name];
+      options.forEach((option, value) => expect(decodeGaleaSetting(field, value)).toEqual({ field: name, value: option }));
+      expect(decodeGaleaSetting(field, options.length)).toBeNull();
+      expect(decodeGaleaSetting(field, -1)).toBeNull();
+      expect(decodeGaleaSetting(field, 0.5)).toBeNull();
+    });
+    for (const bad of [6, -1, 255, 1.5, NaN, Infinity, '0', null, undefined, {}, [0]]) {
+      expect(decodeGaleaSetting(bad, 0)).toBeNull();
+      expect(decodeGaleaSetting(0, bad)).toBeNull();
+    }
+    // A name that only LOOKS like an index is not one: no prototype key is read.
+    expect(decodeGaleaSetting('constructor', 0)).toBeNull();
+    expect(decodeGaleaSetting(0, 'length')).toBeNull();
+  });
+
+  it('a request becomes the menu\'s own write: the default is the key deleted', () => {
+    const values = { outputs: 'alpha', smoothing: 'light' };
+    expect(galeaValuesWithSetting(values, 'smoothing', 'heavy')).toEqual({ outputs: 'alpha', smoothing: 'heavy' });
+    expect(galeaValuesWithSetting(values, 'smoothing', 'off')).toEqual({ outputs: 'alpha' });
+    expect(galeaValuesWithSetting(values, 'range', 'raw')).toEqual({ outputs: 'alpha', smoothing: 'light', range: 'raw' });
+    // The input is never mutated.
+    expect(values).toEqual({ outputs: 'alpha', smoothing: 'light' });
+  });
+
+  it('a request for what the node already holds, or for an unlisted option, writes nothing', () => {
+    expect(galeaValuesWithSetting({ smoothing: 'light' }, 'smoothing', 'light')).toBeNull();
+    // An absent key IS the default.
+    expect(galeaValuesWithSetting({}, 'eegFilter', 'band-blink')).toBeNull();
+    // A junk stored value reads as the default too, so asking for the default leaves it alone.
+    expect(galeaValuesWithSetting({ range: 'bogus' }, 'range', 'unit')).toBeNull();
+    expect(galeaValuesWithSetting({}, 'range', 'bogus')).toBeNull();
+    expect(galeaValuesWithSetting({}, 'eegRegion', 'toString')).toBeNull();
+    // Another setting's option is not this setting's.
+    expect(galeaValuesWithSetting({}, 'emgMode', 'band')).toBeNull();
   });
 });
 

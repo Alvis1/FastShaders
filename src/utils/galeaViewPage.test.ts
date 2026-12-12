@@ -1,0 +1,298 @@
+/**
+ * The Galea signal page (src-tauri/src/galea_view/: page.html, view.css,
+ * view.js — compiled into the desktop app and served by galea_view.rs to the
+ * web browser on this computer only) is plain browser script outside the Vite
+ * build, so nothing type-checks it against the rest. This suite reads its
+ * text and holds it to the three things it must agree with:
+ *
+ *   - galea.rs: every frame's tag and size, the states, the trace layout and
+ *     the channel statuses — the page cuts the stream by these sizes, so one
+ *     wrong number turns every later frame into noise;
+ *   - utils/galeaOutputs.ts and the node's settings menu: the outputs in
+ *     their order, and the six settings with their options in vocabulary
+ *     order — a request is two INDICES, so a list out of order would set a
+ *     different filter than the one the page showed;
+ *   - src/i18n/lv.json: its Latvian, word for word wherever the app already
+ *     has the string, and an entry for every string it shows.
+ *
+ * What the page may and may not contain (no markup from data, no storage, two
+ * fetches) is held by galea_view.rs's own test; the request path into the
+ * graph by galeaSession.test.ts and galeaViewEdit.test.ts.
+ */
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import * as ipc from './desktopIpc';
+import {
+  GALEA_GROUPS,
+  GALEA_MAINS,
+  GALEA_OUTPUTS,
+  GALEA_OUTPUT_LABELS,
+  GALEA_SETTING_FIELDS,
+  GALEA_SETTING_OPTIONS,
+  GALEA_SOURCES,
+} from './galeaOutputs';
+import lv from '@/i18n/lv.json';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const read = (...rel: string[]) => readFileSync(join(ROOT, ...rel), 'utf8');
+const PAGE_JS = read('src-tauri', 'src', 'galea_view', 'view.js');
+const PAGE_HTML = read('src-tauri', 'src', 'galea_view', 'page.html');
+const GALEA_RS = read('src-tauri', 'src', 'galea.rs');
+const VIEW_RS = read('src-tauri', 'src', 'galea_view.rs');
+const MENU = read('src', 'components', 'NodeEditor', 'menus', 'GaleaNodeSettings.tsx');
+
+/** The script outside its Latvian table, comments removed. */
+const lvStart = PAGE_JS.indexOf('/* LV-BEGIN */');
+const lvEnd = PAGE_JS.indexOf('/* LV-END */');
+const CODE = (PAGE_JS.slice(0, lvStart) + PAGE_JS.slice(lvEnd))
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/^\s*\/\/.*$/gm, '');
+
+/** Every `NAME = <number>` the script declares in a `const` list. */
+const NUMBERS = new Map<string, number>();
+for (const m of CODE.matchAll(/\b([A-Z][A-Z0-9_]*) = (\d+)(?=[,;])/g)) NUMBERS.set(m[1], Number(m[2]));
+const num = (name: string): number => {
+  expect(NUMBERS.has(name), `view.js declares ${name}`).toBe(true);
+  return NUMBERS.get(name)!;
+};
+
+/** `1 + 4 * A * B` over the script's own numbers. */
+function evaluate(expr: string): number {
+  return expr.split('+').reduce((sum, term) => {
+    const product = term.split('*').reduce((p, factor) => {
+      const token = factor.trim();
+      const value = /^\d+$/.test(token) ? Number(token) : NUMBERS.get(token);
+      expect(value, `"${token}" in "${expr}"`).not.toBeUndefined();
+      return p * (value as number);
+    }, 1);
+    return sum + product;
+  }, 0);
+}
+
+/** A `const NAME: type = <products and sums>;` of galea.rs, evaluated. */
+function rust(name: string): number {
+  const m = new RegExp(String.raw`const ${name}: \w+ = ([^;]+);`).exec(GALEA_RS);
+  expect(m, `galea.rs declares ${name}`).not.toBeNull();
+  const expr = m![1].trim();
+  if (/^\d+$/.test(expr)) return Number(expr);
+  return expr.split('+').reduce((sum, term) => {
+    return (
+      sum +
+      term.split('*').reduce((p, factor) => {
+        const token = factor.trim();
+        if (/^\d+$/.test(token)) return p * Number(token);
+        if (token === 'OUTPUTS.len()') return p * GALEA_OUTPUTS.length;
+        if (token === 'SETTING_SIZES.len()') return p * GALEA_SETTING_FIELDS.length;
+        return p * rust(token);
+      }, 1)
+    );
+  }, 0);
+}
+
+/** The text of one `const NAME = [ … ];` (or `new Map([ … ]);`) table. */
+function table(name: string): string {
+  const at = CODE.indexOf(`const ${name} = `);
+  expect(at, name).toBeGreaterThan(-1);
+  const end = CODE.indexOf('\n];', at) === -1 ? Infinity : CODE.indexOf('\n];', at);
+  const endMap = CODE.indexOf('\n]);', at) === -1 ? Infinity : CODE.indexOf('\n]);', at);
+  return CODE.slice(at, Math.min(end, endMap));
+}
+
+/** The strings of a JS array literal's text, `T('…')` unwrapped. */
+const strings = (text: string): string[] => [...text.matchAll(/'((?:\\.|[^'\\])*)'/g)].map((m) => m[1].replace(/\\'/g, "'"));
+
+describe('the signal page reads the frames galea.rs builds', () => {
+  it('every frame tag is Rust\'s, and the three the webview also gets are the app\'s', () => {
+    for (const name of ['STATE', 'VALUES', 'END', 'SIGNALS', 'QUALITY', 'RAW', 'CONFIG', 'IDLE']) {
+      expect(num(`FRAME_${name}`), name).toBe(rust(`FRAME_${name}`));
+    }
+    expect(num('FRAME_STATE')).toBe(ipc.GALEA_FRAME_STATE);
+    expect(num('FRAME_VALUES')).toBe(ipc.GALEA_FRAME_VALUES);
+    expect(num('FRAME_END')).toBe(ipc.GALEA_FRAME_END);
+    // SETTING goes to the webview alone: the page never reads that tag.
+    expect(NUMBERS.has('FRAME_SETTING')).toBe(false);
+    expect([...NUMBERS.entries()].filter(([name]) => name.startsWith('FRAME_') && name !== 'FRAME_HZ').map(([, v]) => v)).not.toContain(
+      ipc.GALEA_FRAME_SETTING,
+    );
+  });
+
+  it('it cuts the stream by the sizes Rust writes — one per tag, none missing', () => {
+    expect(num('OUTPUT_COUNT')).toBe(GALEA_OUTPUTS.length);
+    expect(num('TRACE_COUNT')).toBe(rust('TRACE_COUNT'));
+    expect(num('EXG_COUNT')).toBe(rust('EXG_COUNT'));
+    expect(num('QUALITY_FIELDS')).toBe(rust('QUALITY_FIELDS'));
+    const sizes = new Map<string, number>();
+    for (const m of table('FRAME_BYTES').matchAll(/\[FRAME_(\w+), ([^\]]+)\]/g)) sizes.set(m[1], evaluate(m[2]));
+    expect([...sizes.keys()].sort()).toEqual(['CONFIG', 'END', 'IDLE', 'QUALITY', 'RAW', 'SIGNALS', 'STATE', 'VALUES']);
+    expect(sizes.get('VALUES')).toBe(rust('VALUES_FRAME_BYTES'));
+    expect(sizes.get('SIGNALS')).toBe(rust('SIGNALS_FRAME_BYTES'));
+    expect(sizes.get('QUALITY')).toBe(rust('QUALITY_FRAME_BYTES'));
+    expect(sizes.get('RAW')).toBe(rust('RAW_FRAME_BYTES'));
+    expect(sizes.get('CONFIG')).toBe(rust('CONFIG_FRAME_BYTES'));
+    // The three with no named size in Rust: pinned where Rust builds them.
+    expect(sizes.get('STATE')).toBe(10);
+    expect(GALEA_RS).toContain('let mut frame = Vec::with_capacity(10);');
+    expect(sizes.get('END')).toBe(2);
+    expect(GALEA_RS).toContain('vec![FRAME_END, reason]');
+    expect(sizes.get('IDLE')).toBe(1);
+    expect(VIEW_RS).toMatch(/\[FRAME_IDLE\]/);
+    // A tag with no size here means the stream cannot be cut: the page gives
+    // up on that connection and asks again, never guessing a length.
+    expect(CODE).toMatch(/const size = FRAME_BYTES\.get\(bytes\[at\]\);\s*if \(size === undefined\) return false;/);
+  });
+
+  it('the states, the simulated source and the end reasons are the bridge\'s numbers', () => {
+    for (const name of ['SEARCHING', 'CONNECTING', 'STREAMING', 'SILENT']) {
+      expect(num(`STATE_${name}`), name).toBe(rust(`STATE_${name}`));
+    }
+    expect(num('SOURCE_SIMULATED')).toBe(GALEA_SOURCES.indexOf('simulated'));
+    const reasons = [...table('END_WORDS').matchAll(/\[(\d+), T\('([^']+)'\)\]/g)].map((m) => [Number(m[1]), m[2]]);
+    expect(reasons).toEqual([
+      [ipc.GALEA_END_BAD_ADDRESS, 'Not a private network address'],
+      [ipc.GALEA_END_NOT_FOUND, 'No headset found'],
+      [ipc.GALEA_END_NOT_READY, 'The headset is not ready'],
+      [ipc.GALEA_END_SOCKET, 'Connection failed'],
+    ]);
+  });
+
+  it('the traces are laid out as a SIGNALS frame is, and every one is drawn once', () => {
+    const names = strings(table('NAMES'));
+    expect(names).toHaveLength(rust('TRACE_COUNT'));
+    expect(names.indexOf('PPG')).toBe(rust('TRACE_PPG'));
+    expect(names.indexOf('EDA')).toBe(rust('TRACE_EDA'));
+    expect(names.indexOf('Gyro')).toBe(rust('TRACE_GYRO'));
+    const drawn: number[] = [];
+    for (const m of table('GROUPS').matchAll(/exg: (true|false), traces: \[([\d, ]+)\]/g)) {
+      const traces = m[2].split(',').map((x) => Number(x.trim()));
+      // A group marked `exg` has a raw trace and a row in the channel table.
+      for (const trace of traces) expect(trace < rust('EXG_COUNT'), `trace ${trace}`).toBe(m[1] === 'true');
+      drawn.push(...traces);
+    }
+    expect([...drawn].sort((a, b) => a - b)).toEqual(names.map((_, i) => i));
+  });
+
+  it('a channel\'s status word is the one its code means', () => {
+    const rows = [...table('STATUS').matchAll(/\['.', '(\w+)', T\('([^']+)'\), T\('([^']+)'\)\]/g)].map((m) => [m[1], m[2], m[3]]);
+    expect(rows.map((r) => r[1])).toEqual(['OK', 'Mains noise', 'Noisy', 'No signal', 'At the limit']);
+    // Good, two warnings, two faults — and each says in a sentence what it means.
+    expect(rows.map((r) => r[0])).toEqual(['good', 'warn', 'warn', 'crit', 'crit']);
+    for (const row of rows) expect(row[2].length, row[1]).toBeGreaterThan(15);
+    expect(CODE).toContain("cells[1].title = status ? said(status[3]) : '';");
+    expect([rust('QUALITY_OK'), rust('QUALITY_MAINS'), rust('QUALITY_NOISY'), rust('QUALITY_FLAT'), rust('QUALITY_RAILED')]).toEqual([
+      0, 1, 2, 3, 4,
+    ]);
+  });
+});
+
+describe('the signal page names what the app names, in the app\'s order', () => {
+  it('the outputs are the node\'s 22, group by group', () => {
+    const text = table('OUTPUT_GROUPS');
+    const ids = [...text.matchAll(/\{ id: '(\w+)'/g)].map((m) => m[1]);
+    expect(ids).toEqual(GALEA_GROUPS.map((g) => g.id));
+    const perGroup = text.split(/\{ id: '\w+'/).slice(1).map((body) =>
+      [...body.matchAll(/\[(?:T\()?'([^']+)'\)?, /g)].map((m) => m[1]),
+    );
+    expect(perGroup).toEqual(GALEA_GROUPS.map((g) => g.outputs.map((o) => GALEA_OUTPUT_LABELS[o])));
+    // …which, read straight through, is a VALUES frame's order.
+    expect(perGroup.flat()).toEqual(GALEA_OUTPUTS.map((o) => GALEA_OUTPUT_LABELS[o]));
+  });
+
+  it('the six settings and each one\'s options are the menu\'s, in vocabulary order', () => {
+    const rows = [...table('SETTINGS').matchAll(/\{ label: T\('([^']+)'\), options: \[([^\]]+)\] \}/g)].map((m) => ({
+      label: m[1],
+      options: strings(m[2]),
+    }));
+    expect(rows.map((r) => r.label)).toEqual(['EEG filter', 'EEG region', 'EMG filter', 'Mains', 'Smoothing', 'Range']);
+    expect(rows.map((r) => r.options.length)).toEqual(GALEA_SETTING_FIELDS.map((f) => GALEA_SETTING_OPTIONS[f].length));
+    // The menu's own label tables, each written in its vocabulary's key order.
+    const menuLabels = (name: string): string[] => {
+      const m = new RegExp(String.raw`const ${name}: [^=]*= \{([\s\S]*?)\};`).exec(MENU);
+      expect(m, name).not.toBeNull();
+      return [...m![1].matchAll(/: '([^']+)'/g)].map((x) => x[1]);
+    };
+    const menuKeys = (name: string): string[] => {
+      const m = new RegExp(String.raw`const ${name}: [^=]*= \{([\s\S]*?)\};`).exec(MENU);
+      return [...m![1].matchAll(/(?:'([^']+)'|(\w+)): '/g)].map((x) => x[1] ?? x[2]);
+    };
+    const tables = ['EEG_FILTER_LABELS', 'EEG_REGION_LABELS', 'EMG_MODE_LABELS', 'MAINS_LABELS', 'SMOOTHING_LABELS', 'RANGE_LABELS'];
+    tables.forEach((name, i) => {
+      // The menu's table is in vocabulary order…
+      expect(menuKeys(name), name).toEqual([...GALEA_SETTING_OPTIONS[GALEA_SETTING_FIELDS[i]]]);
+      // …and the page's options are the same words in the same places. "Light"
+      // is the one the page (like the menu's Latvian) keys as "Light smoothing".
+      expect(rows[i].options, name).toEqual(menuLabels(name).map((label) => (label === 'Light' ? 'Light smoothing' : label)));
+    });
+    expect(CODE).toContain("const SHOWN_AS = new Map([[T('Light smoothing'), LANG === 'lv' ? 'Viegla' : 'Light']]);");
+    // The mains frequencies the trace notes print are the vocabulary's.
+    const hz = /const MAINS_HZ = \[([\d, ]+)\];/.exec(CODE);
+    expect(hz![1].split(',').map((x) => Number(x.trim()))).toEqual(GALEA_MAINS.map((m) => (m === 'off' ? 0 : Number(m))));
+    // The named places the script branches on are those settings' places.
+    expect(num('SET_EEG_FILTER')).toBe(GALEA_SETTING_FIELDS.indexOf('eegFilter'));
+    expect(num('SET_EEG_REGION')).toBe(GALEA_SETTING_FIELDS.indexOf('eegRegion'));
+    expect(num('SET_EMG_MODE')).toBe(GALEA_SETTING_FIELDS.indexOf('emgMode'));
+    expect(num('SET_MAINS')).toBe(GALEA_SETTING_FIELDS.indexOf('mains'));
+    expect(num('SET_RANGE')).toBe(GALEA_SETTING_FIELDS.indexOf('range'));
+  });
+
+  it('a request is two bytes — a setting\'s place and an option\'s place — and nothing else leaves the page', () => {
+    expect(CODE).toMatch(/fetch\('set', \{\s*method: 'POST',\s*cache: 'no-store',\s*headers: \{ 'Content-Type': 'application\/octet-stream' \},\s*body: new Uint8Array\(\[field, value\]\),/);
+    expect(CODE.match(/\bfetch\(/g)).toHaveLength(2);
+    expect(CODE).toMatch(/fetch\('stream'/);
+    // The page holds no address of its own and no way to name one.
+    expect(PAGE_JS).not.toMatch(/https?:\/\/|\bws:\/\/|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
+    expect(PAGE_HTML).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe('the signal page\'s Latvian', () => {
+  const tableText = PAGE_JS.slice(lvStart, lvEnd);
+  const json = /const LV = (\{[\s\S]*\});/.exec(tableText);
+  const LV: Record<string, string> = json ? JSON.parse(json[1]) : {};
+  /** Every string the script shows: `t('…')` now, `T('…')` through a table. */
+  const used = new Set([...CODE.matchAll(/\b[tT]\(\s*'((?:\\.|[^'\\])*)'/g)].map((m) => m[1].replace(/\\'/g, "'")));
+  /** Same word in both languages. */
+  const shared = new Set(['OK']);
+
+  it('is a strict JSON table: no code can hide in it', () => {
+    expect(json).not.toBeNull();
+    expect(Object.keys(LV).length).toBeGreaterThan(60);
+    for (const [key, value] of Object.entries(LV)) {
+      expect(typeof value, key).toBe('string');
+      expect(value.trim(), key).not.toBe('');
+    }
+  });
+
+  it('every string the page shows has an entry, and every entry is shown', () => {
+    expect(used.size).toBeGreaterThan(60);
+    expect([...used].filter((text) => !shared.has(text) && !(text in LV))).toEqual([]);
+    expect(Object.keys(LV).filter((key) => !used.has(key))).toEqual([]);
+    // A string is always a literal: the script never passes t() a variable.
+    expect(CODE).not.toMatch(/\bt\(\s*[^')\s]/);
+  });
+
+  it('where the app already says a thing, the page says it the same way', () => {
+    // lv.json holds several string tables; the same English may sit in more
+    // than one (a socket's "Alpha", a setting's "Range"), so any of them counts.
+    const tables = Object.values(lv as Record<string, unknown>).filter(
+      (section): section is Record<string, unknown> => typeof section === 'object' && section !== null,
+    );
+    const different: string[] = [];
+    let sharedWithApp = 0;
+    for (const [key, value] of Object.entries(LV)) {
+      const app = tables.map((section) => section[key]).filter((v): v is string => typeof v === 'string');
+      if (app.length === 0) continue;
+      sharedWithApp += 1;
+      if (!app.includes(value)) different.push(`${key}: page "${value}", app "${app.join('" / "')}"`);
+    }
+    expect(different).toEqual([]);
+    expect(sharedWithApp).toBeGreaterThan(25);
+  });
+
+  it('a placeholder survives translation', () => {
+    for (const [key, value] of Object.entries(LV)) {
+      for (const slot of key.match(/\{\w+\}/g) ?? []) expect(value, key).toContain(slot);
+    }
+  });
+});

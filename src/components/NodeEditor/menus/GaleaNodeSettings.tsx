@@ -20,6 +20,7 @@ import {
   galeaDrawnOutputs,
   readGaleaSettings,
   readGaleaShown,
+  withGaleaChoice as withChoice,
   type GaleaGroupId,
   type GaleaOutput,
 } from '@/utils/galeaOutputs';
@@ -33,7 +34,7 @@ import {
   getGaleaSource,
   getGaleaStatus,
   isGaleaActive,
-  openGaleaMonitor,
+  openGaleaView,
   setGaleaIp,
   setGaleaMains,
   setGaleaSource,
@@ -72,9 +73,12 @@ import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyl
  *
  * Nothing here can START a stream: a change only reconfigures (or, for Source
  * and IP, redirects) one that the arm light already started. "Signals…" opens
- * the signal window (Modals/GaleaMonitorModal.tsx), which only watches the
- * running stream: it is drawn where a stream is possible at all (the desktop
- * app, never a study session), and with nothing streaming it shows nothing.
+ * the signal page in the web browser (`openGaleaView`; src-tauri/src/
+ * galea_view.rs serves it on this computer only): every sensor's trace, each
+ * electrode's health and the filters below, which the page can change too. It
+ * is drawn where a stream is possible at all (the desktop app, never a study
+ * session), and with nothing streaming the page says so and waits. The menu
+ * stays open under it: the page is another window, and covers nothing here.
  *
  * "N of M ▾" is a disclosure, not a new control: it opens that group's
  * outputs as ordinary checkbox rows under its line, one group at a time. A
@@ -123,15 +127,6 @@ const lineStyle: CSSProperties = { ...rowStyle, justifyContent: 'flex-start' };
 const groupLabelStyle: CSSProperties = { ...labelStyle, minWidth: 40 };
 const selectStyle: CSSProperties = { minWidth: 0 };
 const discloseStyle: CSSProperties = { ...fieldStyle, width: 'auto', cursor: 'pointer', whiteSpace: 'nowrap' };
-
-/** `values` with one choice written: the default is the key DELETED. A fresh
- *  object; the input is never mutated. */
-function withChoice(values: Values, key: string, value: string, defaultValue: string): Values {
-  const next: Values = { ...values };
-  if (value === defaultValue) delete next[key];
-  else next[key] = value;
-  return next;
-}
 
 /**
  * Show or hide one output socket. Hiding a WIRED one removes its wires in the
@@ -212,7 +207,6 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
   const language = useAppStore((s) => s.language);
   const node = useAppStore((s) => s.nodes.find((n) => n.id === nodeId));
   const updateNodeData = useAppStore((s) => s.updateNodeData);
-  const closeContextMenu = useAppStore((s) => s.closeContextMenu);
   // The wired output sockets, as one value-comparable string (GaleaNode's rule).
   const wiredKey = useAppStore((s) => {
     let key = '';
@@ -233,6 +227,8 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
   const [openGroup, setOpenGroup] = useState<GaleaGroupId | null>(null);
   // The field's own text while it is being typed; null = show the session's.
   const [ipDraft, setIpDraft] = useState<string | null>(null);
+  // The browser did not open the signal page (shown until the next try).
+  const [viewFailed, setViewFailed] = useState(false);
 
   if (!node) return null;
   const values = getNodeValues(node) as Values;
@@ -330,15 +326,19 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
             type="button"
             className="nodrag"
             style={discloseStyle}
-            title={t('Watch every sensor’s signal and how well each electrode sits. Opening it connects to nothing', language)}
+            title={t('Opens a page in your web browser with every sensor’s signal, how well each electrode sits, and these filters. Opening it connects to nothing', language)}
             onClick={() => {
-              // The window covers the app, so the menu under it closes — but
-              // only once the window really opened.
-              if (openGaleaMonitor()) closeContextMenu();
+              setViewFailed(false);
+              void openGaleaView(language).then((opened) => setViewFailed(!opened));
             }}
           >
             {t('Signals…', language)}
           </button>
+          {viewFailed && (
+            <span style={hintStyle} role="status">
+              {t('The signal page could not be opened in a web browser.', language)}
+            </span>
+          )}
         </div>
       )}
 

@@ -39,7 +39,6 @@ import { buildPreviewShaderModule } from '@/engine/tslToPreviewHTML';
 import { RUST_TRANSPORT_CODES } from '@/llm/transport/tauriTransport';
 import { CHAT_TIMEOUTS, LIST_TIMEOUTS, type TransportTimeouts } from '@/llm/transport/fetchTransport';
 import * as galea from './galeaOutputs';
-import * as monitor from './galeaMonitor';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SRC = join(ROOT, 'src');
@@ -874,7 +873,9 @@ describe('the Galea bridge (galea.rs)', () => {
       expect(registered.get(cmd), cmd).toBe('galea');
       expect(galeaRs, cmd).toMatch(new RegExp(String.raw`#\[tauri::command\]\s*pub\s+async\s+fn\s+${cmd}\b`));
     }
-    // Exactly these three: a fourth command would be a second way in.
+    // Exactly these three here: a fourth command in this file would be a
+    // second way into the stream. (The signal page's one command lives in
+    // galea_view.rs and is held below.)
     expect([...shipped.matchAll(/#\[tauri::command\]/g)]).toHaveLength(3);
     expect(mainRs).toMatch(/^mod galea;$/m);
     expect(mainRs).toContain('.manage(galea::GaleaState::default())');
@@ -930,7 +931,10 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(rustStrings('MAINS')).toEqual([...galea.GALEA_MAINS]);
     expect(rustStrings('SMOOTHINGS')).toEqual([...galea.GALEA_SMOOTHINGS]);
     expect(rustStrings('RANGES')).toEqual([...galea.GALEA_RANGES]);
-    expect(rustStrings('MONITORS')).toEqual([...galea.GALEA_MONITORS]);
+    // The popup's on/off flag is gone from both sides: a signal page is
+    // watched for by Rust itself (`Hub::watched`), never asked for by a config.
+    expect(galeaRs).not.toMatch(/\bMONITORS\b|\benum Monitoring\b/);
+    expect(Object.keys(galea)).not.toContain('GALEA_MONITORS');
   });
 
   it('the config fields the webview sends are the ones Rust reads, camelCase', () => {
@@ -939,7 +943,7 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(args![1]).toContain('rename_all = "camelCase"');
     const fields = [...args![2].matchAll(/^\s*(\w+): String,/gm)].map((m) => m[1]);
     const camel = fields.map((f) => f.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())).sort();
-    const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50', monitor: 'off' };
+    const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50' };
     expect(camel).toEqual(Object.keys(sample).sort());
     // Every one is decoded through its enum; none is used as text.
     const decode = /fn decode\(args: &ConfigArgs\) -> Self \{([\s\S]*?)\n    \}/.exec(galeaRs);
@@ -951,17 +955,14 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(rustConst('FRAME_STATE', 'u8')).toBe(ipc.GALEA_FRAME_STATE);
     expect(rustConst('FRAME_VALUES', 'u8')).toBe(ipc.GALEA_FRAME_VALUES);
     expect(rustConst('FRAME_END', 'u8')).toBe(ipc.GALEA_FRAME_END);
-    expect(rustConst('FRAME_SIGNALS', 'u8')).toBe(ipc.GALEA_FRAME_SIGNALS);
-    expect(rustConst('FRAME_QUALITY', 'u8')).toBe(ipc.GALEA_FRAME_QUALITY);
-    expect(
-      new Set([
-        ipc.GALEA_FRAME_STATE,
-        ipc.GALEA_FRAME_VALUES,
-        ipc.GALEA_FRAME_END,
-        ipc.GALEA_FRAME_SIGNALS,
-        ipc.GALEA_FRAME_QUALITY,
-      ]).size,
-    ).toBe(5);
+    expect(rustConst('FRAME_SETTING', 'u8')).toBe(ipc.GALEA_FRAME_SETTING);
+    const channelTags = [ipc.GALEA_FRAME_STATE, ipc.GALEA_FRAME_VALUES, ipc.GALEA_FRAME_END, ipc.GALEA_FRAME_SETTING];
+    expect(new Set(channelTags).size).toBe(4);
+    // The signal page's own frames carry other tags, so one can never be read
+    // as a channel frame (or the other way round).
+    for (const name of ['FRAME_SIGNALS', 'FRAME_QUALITY', 'FRAME_RAW', 'FRAME_CONFIG', 'FRAME_IDLE']) {
+      expect(channelTags, name).not.toContain(rustConst(name, 'u8'));
+    }
     expect(rustConst('STATE_SEARCHING', 'u8')).toBe(ipc.GALEA_STATE_SEARCHING);
     expect(rustConst('STATE_CONNECTING', 'u8')).toBe(ipc.GALEA_STATE_CONNECTING);
     expect(rustConst('STATE_STREAMING', 'u8')).toBe(ipc.GALEA_STATE_STREAMING);
@@ -1012,40 +1013,93 @@ describe('the Galea bridge (galea.rs)', () => {
   });
 
   /**
-   * The signal window (Modals/GaleaMonitorModal.tsx) reads two more frames.
-   * They are the stream's own, on the stream's own channel: the window is a
-   * SETTING the three commands already carry, never a command of its own, and
-   * its frames exist only while a stream that was started by the light runs.
+   * The signal page (galea_view.rs: a page in the web browser, served on this
+   * computer only — the owner's 2026-12-12 amendment of "to the main webview
+   * only") is handed the stream's frames and five of its own, and may ask for
+   * ONE thing: one filter setting, which crosses to the webview as a SETTING
+   * frame. Everything else about it stays on the Rust side.
    */
-  it('the signal window\'s frames have one shape on both sides, and are sent only while it is open', () => {
-    expect(rustConst('EXG_COUNT', 'usize')).toBe(ipc.GALEA_EXG_COUNT);
-    expect(rustConst('TRACE_COUNT', 'usize')).toBe(ipc.GALEA_TRACE_COUNT);
-    expect(rustConst('QUALITY_FIELDS', 'usize')).toBe(ipc.GALEA_QUALITY_FIELDS);
-    expect(rustConst('QUALITY_OK', 'u8')).toBe(ipc.GALEA_QUALITY_OK);
-    expect(rustConst('QUALITY_MAINS', 'u8')).toBe(ipc.GALEA_QUALITY_MAINS);
-    expect(rustConst('QUALITY_NOISY', 'u8')).toBe(ipc.GALEA_QUALITY_NOISY);
-    expect(rustConst('QUALITY_FLAT', 'u8')).toBe(ipc.GALEA_QUALITY_FLAT);
-    expect(rustConst('QUALITY_RAILED', 'u8')).toBe(ipc.GALEA_QUALITY_RAILED);
-    // The sizes the session takes are the ones Rust builds — and each stays
-    // under the 1 KiB below which Tauri delivers channel messages in order.
-    expect(galeaRs).toContain('const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;');
-    expect(galeaRs).toContain('const QUALITY_FRAME_BYTES: usize = 1 + EXG_COUNT * QUALITY_FIELDS * 4;');
-    expect(galeaRs).toContain('const _: () = assert!(SIGNALS_FRAME_BYTES < 1024 && QUALITY_FRAME_BYTES < 1024);');
+  it('what the signal page asks for crosses as a SETTING frame, read against the same lists', () => {
+    // The six settings and their sizes: Rust's vocabularies, the app's order.
+    const sizes = /const SETTING_SIZES: \[u8; 6\] = \[([\s\S]*?)\];/.exec(galeaRs);
+    expect(sizes).not.toBeNull();
+    const lists = [...sizes![1].matchAll(/(\w+)\.len\(\) as u8/g)].map((m) => m[1]);
+    expect(lists).toEqual(['EEG_FILTERS', 'EEG_REGIONS', 'EMG_MODES', 'MAINS', 'SMOOTHINGS', 'RANGES']);
+    expect(lists.map((name) => rustStrings(name))).toEqual(
+      galea.GALEA_SETTING_FIELDS.map((field) => [...galea.GALEA_SETTING_OPTIONS[field]]),
+    );
+    // The CONFIG frame lists them in that order too.
+    const indices = /fn indices\(self\) -> \[u8; SETTING_SIZES\.len\(\)\] \{\s*\[([\s\S]*?)\]\s*\}/.exec(galeaRs);
+    expect(indices).not.toBeNull();
+    const camel = [...indices![1].matchAll(/self\.(\w+) as u8/g)].map((m) =>
+      m[1].replace(/_(\w)/g, (_, c: string) => c.toUpperCase()),
+    );
+    expect(camel).toEqual([...galea.GALEA_SETTING_FIELDS]);
+    // A request is three bytes on the channel, and the session takes three.
+    expect(shipped).toMatch(/fn setting_frame\(field: u8, value: u8\) -> Vec<u8> \{\s*vec!\[FRAME_SETTING, field, value\]\s*\}/);
     const session = readFileSync(join(ROOT, 'src', 'utils', 'galeaSession.ts'), 'utf8');
-    expect(session).toContain('const SIGNALS_FRAME_BYTES = 1 + 4 * 2 * GALEA_TRACE_COUNT;');
-    expect(session).toContain('const QUALITY_FRAME_BYTES = 1 + 4 * GALEA_QUALITY_FIELDS * GALEA_EXG_COUNT;');
-    // The traces the window names are the ones a SIGNALS frame carries.
-    expect(monitor.GALEA_TRACE_NAMES).toHaveLength(ipc.GALEA_TRACE_COUNT);
-    expect(rustConst('TRACE_PPG', 'usize')).toBe(monitor.GALEA_TRACE_NAMES.indexOf('PPG'));
-    expect(rustConst('TRACE_EDA', 'usize')).toBe(monitor.GALEA_TRACE_NAMES.indexOf('EDA'));
-    expect(rustConst('TRACE_GYRO', 'usize')).toBe(monitor.GALEA_TRACE_NAMES.indexOf('Gyro'));
-    // A monitor exists only for a configuration that asks for one, and both
-    // frames are built only from it: no monitor, no frame.
-    expect(shipped).toMatch(/fn monitor_for\(config: Config\) -> Option<Box<Monitor>> \{\s*\(config\.monitor == Monitoring::On\)\.then\(/);
-    expect([...shipped.matchAll(/signals_frame\(/g)]).toHaveLength(2); // the builder and its one caller
-    expect([...shipped.matchAll(/quality_frame\(/g)]).toHaveLength(2);
-    expect(shipped).toMatch(/if let Some\(monitor\) = &mut self\.pipeline\.monitor \{\s*emitter\.send\(signals_frame\(&monitor\.take_signals\(\)\)\);/);
-    expect(shipped).toMatch(/\.and_then\(\|monitor\| monitor\.take_quality\(\)\);\s*if let Some\(quality\) = quality \{\s*emitter\.send\(quality_frame\(&quality\)\);/);
+    expect(session).toContain('const SETTING_FRAME_BYTES = 3;');
+    // It is built in ONE place, from the hub's queue, and goes to the channel
+    // alone — Rust changes no setting itself: the webview holds the node.
+    expect([...shipped.matchAll(/setting_frame\(/g)]).toHaveLength(2); // the builder and its one caller
+    expect(shipped).toMatch(
+      /for \[field, value\] in tap\.hub\.take_settings\(tap\.session\) \{\s*if self\.alive && !\(self\.sink\)\(setting_frame\(field, value\)\) \{/,
+    );
+  });
+
+  it('the page\'s own frames go to the page alone, and only while one is watching', () => {
+    // `show` publishes to the hub and never touches the channel's sink.
+    const show = /fn show\(&mut self, frame: Vec<u8>\) \{([\s\S]*?)\n    \}/.exec(shipped);
+    expect(show).not.toBeNull();
+    expect(show![1]).toContain('tap.hub.publish(tap.session, &frame);');
+    expect(show![1]).not.toContain('sink');
+    for (const builder of ['signals_frame', 'raw_frame', 'quality_frame']) {
+      const uses = [...shipped.matchAll(new RegExp(String.raw`\b${builder}\(`, 'g'))];
+      expect(uses, builder).toHaveLength(2); // the builder and its one caller
+      expect(shipped, builder).toMatch(new RegExp(String.raw`emitter\.show\(${builder}\(`));
+    }
+    // CONFIG is published by the emitter's `config`, to the hub alone.
+    expect([...shipped.matchAll(/\bconfig_frame\(/g)]).toHaveLength(2);
+    expect(shipped).toMatch(/tap\.hub\s*\.publish\(tap\.session, &config_frame\(tap\.source, config\)\);/);
+    // The monitor that fills them exists only while a page is connected.
+    expect(shipped).toContain('self.pipeline.watch(emitter.watched());');
+    expect(shipped).toMatch(/fn watched\(&self\) -> bool \{\s*self\.tap\.as_ref\(\)\.is_some_and\(\|tap\| tap\.hub\.watched\(\)\)\s*\}/);
+    // Each stays under the 1 KiB the channel frames keep to as well.
+    expect(galeaRs).toContain('const _: () = assert!(SIGNALS_FRAME_BYTES < 1024 && QUALITY_FRAME_BYTES < 1024);');
+  });
+
+  it('opening the page is a fourth command, in galea_view.rs, that can start nothing', () => {
+    const viewRs = readTauri('src/galea_view.rs');
+    const viewTests = viewRs.indexOf('\n#[cfg(test)]\nmod tests');
+    expect(viewTests).toBeGreaterThan(-1);
+    const viewShipped = rustCode(viewRs.slice(0, viewTests));
+    expect(registeredCommands().get(ipc.GALEA_VIEW)).toBe('galea_view');
+    expect(viewRs).toMatch(new RegExp(String.raw`#\[tauri::command\]\s*pub\s+async\s+fn\s+${ipc.GALEA_VIEW}\b`));
+    expect([...viewShipped.matchAll(/#\[tauri::command\]/g)]).toHaveLength(1);
+    expect(mainRs).toMatch(/^mod galea_view;$/m);
+    expect(mainRs).toContain('.manage(galea_view::ViewState::default())');
+    const at = viewRs.indexOf(`pub async fn ${ipc.GALEA_VIEW}(`);
+    const body = viewRs.slice(at, viewRs.indexOf('\n}\n', at));
+    // Main webview only, first thing; it takes a language and nothing else.
+    expect(body).toMatch(/lang: String,\s*\) -> Result<\(\), String> \{\s*if webview\.label\(\) != MAIN_WEBVIEW \{\s*return Err\(FORBIDDEN\.to_string\(\)\);/);
+    expect([...body.slice(0, body.indexOf(') -> Result')).matchAll(/^\s+(\w+): /gm)].map((m) => m[1])).toEqual([
+      'webview',
+      'galea',
+      'view',
+      'lang',
+    ]);
+    // Its only answers are the two fixed codes: the address never crosses.
+    const errs = [...body.matchAll(/Err\(([^)]*)\)/g)].map((m) => m[1]);
+    expect(errs.length).toBeGreaterThanOrEqual(2);
+    for (const e of errs) expect(['FORBIDDEN.to_string(', 'FAILED.to_string(']).toContain(e);
+    expect(body.match(/\bOk\(/g)).toHaveLength(1);
+    expect(body).toContain('Ok(())');
+    // The whole module names no way to start, stop or redirect a stream, and
+    // opens no socket to a device.
+    expect(viewShipped).not.toMatch(/\.start\(|\bJob::|\bUdpSocket\b|\bgalea_start\b|\bparse_device_ip\b|\bDEVICE_PORT\b|\.shutdown\(\)|\.stop\(\d|\.configure\(/);
+    // It listens on this computer only, on a port the system picks.
+    expect(viewShipped).toMatch(/Ipv4Addr::LOCALHOST/);
+    expect(viewShipped).not.toMatch(/0\.0\.0\.0|UNSPECIFIED/);
   });
 
   it('the destination is a hand-parsed private IPv4 on the one port; loopback only under cfg(test)', () => {
@@ -1077,7 +1131,9 @@ describe('the Galea bridge (galea.rs)', () => {
 
   it('adds no crate: std, serde, tauri and the LAN-address crate the bench already uses', () => {
     const roots = new Set([...shipped.matchAll(/^use (\w+)/gm)].map((m) => m[1]));
-    expect([...roots].sort()).toEqual(['serde', 'std', 'tauri']);
+    // `crate` is its own signal-page module (galea_view.rs), and nothing else.
+    expect([...roots].sort()).toEqual(['crate', 'serde', 'std', 'tauri']);
+    expect([...shipped.matchAll(/^use crate::(\w+)/gm)].map((m) => m[1])).toEqual(['galea_view']);
     const paths = new Set([...shipped.matchAll(/\b([a-z_]+)::[a-z_]+\(/g)].map((m) => m[1]));
     const crates = [...cargoToml.matchAll(/^([a-z][a-z0-9_-]*)\s*=/gm)].map((m) => m[1].replace(/-/g, '_'));
     for (const name of paths) {
@@ -1086,6 +1142,20 @@ describe('the Galea bridge (galea.rs)', () => {
     }
     expect(readTauri('src/bench_server.rs')).toContain('local_ip_address::');
     expect(cargoToml).toMatch(/^local-ip-address\s*=/m);
+    // The signal page's server is std plus the one HTTP crate the bench
+    // server already ships with (tiny_http), written out in full at each use.
+    const viewRs = readTauri('src/galea_view.rs');
+    const viewShipped = rustCode(viewRs.slice(0, viewRs.indexOf('\n#[cfg(test)]\nmod tests')));
+    expect([...new Set([...viewShipped.matchAll(/^use (\w+)/gm)].map((m) => m[1]))].sort()).toEqual(['crate', 'std']);
+    expect([...viewShipped.matchAll(/^use crate::(\w+)/gm)].map((m) => m[1])).toEqual(['galea']);
+    const viewPaths = new Set([...viewShipped.matchAll(/\b([a-z_]+)::[A-Za-z_]+/g)].map((m) => m[1]));
+    for (const name of viewPaths) {
+      // `tauri::` is the command's own signature and its `State`.
+      if (name === 'tiny_http' || name === 'tauri') continue;
+      expect(crates.includes(name), name).toBe(false);
+    }
+    expect(readTauri('src/bench_server.rs')).toContain('tiny_http::');
+    expect(cargoToml).toMatch(/^tiny_http\s*=/m);
     // No signal-processing or socket crate crept in.
     expect(cargoToml).not.toMatch(/^(rustfft|realfft|biquad|brainflow|socket2|tokio|mio|ssdp[a-z-]*)\b/m);
   });

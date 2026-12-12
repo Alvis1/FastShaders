@@ -6,9 +6,11 @@ import {
   getGaleaStatus,
   isGaleaActive,
   readGaleaValues,
+  setGaleaSettingSink,
   subscribeGalea,
   type GaleaStatus,
 } from '@/utils/galeaSession';
+import { applyGaleaViewSetting } from '@/utils/galeaViewEdit';
 import { GALEA_OUTPUTS, galeaOutputOf, type GaleaDocSettings } from '@/utils/galeaOutputs';
 
 /**
@@ -55,7 +57,9 @@ export function galeaPumpValue(raw: number, unit: boolean): number {
  * This hook can never START a stream: `armGalea` is not imported here. It
  * reconfigures a running one when the node's settings change, zeroes the
  * uniforms when the stream stops, and disarms when the graph no longer holds
- * the node.
+ * the node. It is also where the signal page's filter requests meet the graph:
+ * the session hands each one to `applyGaleaViewSetting`, which edits the node
+ * as its menu does — and the effect below then reconfigures the stream.
  */
 export function useGaleaPump(opts: {
   iframeRef: React.RefObject<HTMLIFrameElement | null>;
@@ -89,6 +93,14 @@ export function useGaleaPump(opts: {
     unitRef.current = settings.range === 'unit';
     configureGalea(settings);
   }, [settings]);
+
+  // The signal page's filter requests are written by the store-aware half
+  // (the session module imports no store). Registered for as long as the
+  // preview is mounted, which is as long as a settings change reaches a stream.
+  useEffect(() => {
+    setGaleaSettingSink(applyGaleaViewSetting);
+    return () => setGaleaSettingSink(null);
+  }, []);
 
   // The pump: only while values are arriving.
   const live = status === 'on';

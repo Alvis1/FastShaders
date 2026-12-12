@@ -126,6 +126,10 @@ export const GALEA_START = 'galea_start';
 export const GALEA_CONFIGURE = 'galea_configure';
 /** `{ session }`: stop that session (the device is sent its stop command). */
 export const GALEA_STOP = 'galea_stop';
+/** `{ lang }`: open the signal page in the web browser (galea_view.rs). Rust
+ *  serves it on this computer only and opens the browser itself; the webview
+ *  is never told the address. Starts no stream. */
+export const GALEA_VIEW = 'galea_view';
 
 /**
  * Channel frames of `galea_start`: every message is raw bytes whose first byte
@@ -135,31 +139,17 @@ export const GALEA_STOP = 'galea_stop';
  * - VALUES: `[tag, 22 × f32 LE]`, 89 bytes, in `GALEA_OUTPUTS` order, about
  *   60 a second while streaming.
  * - END: `[tag, reason]`, exactly one, always last.
- * - SIGNALS: `[tag, 27 × (low f32 LE, high f32 LE)]`, 217 bytes, behind each
- *   VALUES frame; QUALITY: `[tag, 24 × 5 × f32 LE]`, 481 bytes, about once a
- *   second. Both ONLY while the signal window is open (the config's
- *   `monitor`), and both read by `utils/galeaMonitor.ts`.
- * All are under 1 KiB, so Tauri delivers them in order.
+ * - SETTING: `[tag, setting, option]`, 3 bytes: the signal page asked for one
+ *   filter setting — a place in `GALEA_SETTING_FIELDS` and a place in that
+ *   setting's vocabulary. Only while streaming.
+ * All are under 1 KiB, so Tauri delivers them in order. Tags 4 to 8 are the
+ * signal page's own frames and never cross IPC (galea_view/view.js reads them,
+ * held to galea.rs by galeaViewPage.test.ts).
  */
 export const GALEA_FRAME_STATE = 1;
 export const GALEA_FRAME_VALUES = 2;
 export const GALEA_FRAME_END = 3;
-export const GALEA_FRAME_SIGNALS = 4;
-export const GALEA_FRAME_QUALITY = 5;
-
-/** = Rust `EXG_COUNT`, `TRACE_COUNT`, `QUALITY_FIELDS`: the shape of the two
- *  signal-window frames (24 EXG channels; they and three slow rows are the 27
- *  traces; five numbers of health per EXG channel). */
-export const GALEA_EXG_COUNT = 24;
-export const GALEA_TRACE_COUNT = 27;
-export const GALEA_QUALITY_FIELDS = 5;
-
-/** = Rust `QUALITY_*`: a channel's status, the first number of its five. */
-export const GALEA_QUALITY_OK = 0;
-export const GALEA_QUALITY_MAINS = 1;
-export const GALEA_QUALITY_NOISY = 2;
-export const GALEA_QUALITY_FLAT = 3;
-export const GALEA_QUALITY_RAILED = 4;
+export const GALEA_FRAME_SETTING = 9;
 
 /** = Rust `STATE_*`: the second byte of a STATE frame. */
 export const GALEA_STATE_SEARCHING = 1;
