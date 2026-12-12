@@ -53,6 +53,15 @@
 //! - `[FRAME_END, reason]`: exactly one per session, always last. A session
 //!   that streamed sends one all-zero VALUES frame before it, and before a
 //!   fall into `STATE_SILENT`.
+//! - `[FRAME_SIGNALS, 27 × (low: f32 LE, high: f32 LE)]` (217 bytes) behind
+//!   each VALUES frame, and `[FRAME_QUALITY, 24 × 5 × f32 LE]` (481 bytes)
+//!   behind a STATE frame about once a second: ONLY while the webview's
+//!   signal window is open (the `monitor` setting, which `galea_configure`
+//!   carries like any other — opening that window starts nothing). SIGNALS
+//!   is each trace's filtered range since the frame before, in the order of
+//!   `TRACE_COUNT`'s comment; QUALITY is per EXG channel its status
+//!   (`QUALITY_*`), offset, raw spread and filtered spread in µV, and the
+//!   mains share (-1 when the mains choice is off). See `Monitor`.
 //!
 //! Every frame is under 1 KiB, so the webview receives them in order (larger
 //! channel messages are fetched asynchronously).
@@ -162,6 +171,8 @@ const MAX_PACKETS_PER_DATAGRAM: usize = 25;
 const FRAME_STATE: u8 = 1;
 const FRAME_VALUES: u8 = 2;
 const FRAME_END: u8 = 3;
+const FRAME_SIGNALS: u8 = 4;
+const FRAME_QUALITY: u8 = 5;
 
 const STATE_SEARCHING: u8 = 1;
 const STATE_CONNECTING: u8 = 2;
@@ -188,9 +199,34 @@ const EMG_MODES: [&str; 2] = ["envelope", "onoff"];
 const MAINS: [&str; 3] = ["50", "60", "off"];
 const SMOOTHINGS: [&str; 4] = ["off", "light", "medium", "heavy"];
 const RANGES: [&str; 2] = ["unit", "raw"];
+const MONITORS: [&str; 2] = ["off", "on"];
 
 const OUTPUT_COUNT: usize = OUTPUTS.len();
 const VALUES_FRAME_BYTES: usize = 1 + OUTPUT_COUNT * 4;
+
+/// The EXG channels of one packet.
+const EXG_COUNT: usize = 24;
+/// The traces of a SIGNALS frame, in order: the 24 EXG channels as the packet
+/// carries them, then the pulse wave, the skin conductance and the head's
+/// rotation rate.
+const TRACE_COUNT: usize = 27;
+const TRACE_PPG: usize = 24;
+const TRACE_EDA: usize = 25;
+const TRACE_GYRO: usize = 26;
+const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;
+/// The numbers a QUALITY frame holds per EXG channel: status, offset, raw
+/// spread, filtered spread, mains share.
+const QUALITY_FIELDS: usize = 5;
+const QUALITY_FRAME_BYTES: usize = 1 + EXG_COUNT * QUALITY_FIELDS * 4;
+// Both stay under the size a channel delivers in order (see the header).
+const _: () = assert!(SIGNALS_FRAME_BYTES < 1024 && QUALITY_FRAME_BYTES < 1024);
+
+/// A channel's status in a QUALITY frame (sent as a number, like the rest).
+const QUALITY_OK: u8 = 0;
+const QUALITY_MAINS: u8 = 1;
+const QUALITY_NOISY: u8 = 2;
+const QUALITY_FLAT: u8 = 3;
+const QUALITY_RAILED: u8 = 4;
 
 // Indices into `OUTPUTS` (a test holds them to the names).
 const OUT_BAND0: usize = 0;
@@ -359,6 +395,23 @@ impl Range {
     }
 }
 
+/// Whether the webview's signal window is open: only then are the SIGNALS and
+/// QUALITY frames built and sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Monitoring {
+    Off,
+    On,
+}
+
+impl Monitoring {
+    fn decode(text: &str) -> Self {
+        match index_of(&MONITORS, text) {
+            1 => Monitoring::On,
+            _ => Monitoring::Off,
+        }
+    }
+}
+
 /// The settings as the webview sends them: one vocabulary string each.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -375,6 +428,8 @@ pub struct ConfigArgs {
     smoothing: String,
     #[serde(default)]
     range: String,
+    #[serde(default)]
+    monitor: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,6 +440,7 @@ struct Config {
     mains: Mains,
     smoothing: Smoothing,
     range: Range,
+    monitor: Monitoring,
 }
 
 impl Config {
@@ -396,6 +452,7 @@ impl Config {
             mains: Mains::decode(&args.mains),
             smoothing: Smoothing::decode(&args.smoothing),
             range: Range::decode(&args.range),
+            monitor: Monitoring::decode(&args.monitor),
         }
     }
 }
@@ -491,6 +548,8 @@ const EOG_CHANNELS: [usize; 2] = [EOG_H_CHANNEL, EOG_V_CHANNEL];
 /// F1 F2 C3 C4 P3 P4 O1 O2 Cz Pz.
 const EEG_FIRST_CHANNEL: usize = 8;
 const EEG_COUNT: usize = 10;
+/// X1–X6.
+const EXTRA_FIRST_CHANNEL: usize = 18;
 
 /// The data every fifth packet carries (50 Hz). The fields no output reads
 /// are parsed all the same: the layout is one fact, and a test holds it.
@@ -697,6 +756,14 @@ impl Biquad {
             [1.0, -2.0 * cos, 1.0],
             [1.0 + alpha, -2.0 * cos, 1.0 - alpha],
         )
+    }
+
+    /// A narrow band about `f0` that passes `f0` itself unchanged.
+    fn bandpass(fs: f64, f0: f64, q: f64) -> Self {
+        let w0 = 2.0 * PI * f0 / fs;
+        let (sin, cos) = w0.sin_cos();
+        let alpha = sin / (2.0 * q);
+        Biquad::from_parts([alpha, 0.0, -alpha], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
     }
 
     fn step(&mut self, x: f64) -> f64 {
@@ -1104,6 +1171,8 @@ const ONOFF_OFF_SAMPLES: u32 = 15;
 struct EmgChannel {
     notch: [Biquad; 2],
     band: [Biquad; 2],
+    /// The last band-passed sample, µV (the signal monitor draws it).
+    filtered: f64,
     squares: [f64; RMS_SAMPLES],
     head: usize,
     sum: f64,
@@ -1119,6 +1188,7 @@ impl EmgChannel {
         EmgChannel {
             notch: [mains_notch(mains, 1.0), mains_notch(mains, 2.0)],
             band: band_pair(FS, 20.0, 120.0),
+            filtered: 0.0,
             squares: [0.0; RMS_SAMPLES],
             head: 0,
             sum: 0.0,
@@ -1132,6 +1202,7 @@ impl EmgChannel {
 
     fn push(&mut self, uv: f64) {
         let x = run_chain(&mut self.band, run_chain(&mut self.notch, uv));
+        self.filtered = x;
         let square = x * x;
         self.sum += square - self.squares[self.head];
         self.squares[self.head] = square;
@@ -1405,6 +1476,270 @@ impl Pulse {
 }
 
 // ---------------------------------------------------------------------------
+// The signal monitor
+// ---------------------------------------------------------------------------
+
+/// The amplifier's full scale on EXG channel `k`, in microvolts.
+fn rail_uv(k: usize) -> f64 {
+    4.5 / GAINS[k] * 1_000_000.0
+}
+
+/// A channel whose mean sits beyond this share of the full scale is railed:
+/// usually an electrode with no skin contact.
+const RAILED_SHARE: f64 = 0.9;
+/// A channel that moves less than this in a block is flat: switched off.
+const FLAT_SPAN_UV: f64 = 0.5;
+/// An EEG channel whose filtered spread is above this is noisy.
+const NOISY_EEG_UV: f64 = 150.0;
+/// Mains hum is a channel's status once it is more than this share of what
+/// the channel carries above `BODY_HZ`.
+const HUM_SHARE: f64 = 0.5;
+/// The width of the band about the mains frequency that counts as hum.
+const HUM_BAND_HZ: f64 = 4.0;
+const BODY_HZ: f64 = 2.0;
+/// The EOG traces are drawn without their electrode offset.
+const EOG_VIEW_HZ: f64 = 0.3;
+/// The fewest samples a QUALITY frame is made from (half a second).
+const QUALITY_MIN_SAMPLES: u32 = 125;
+
+/// One EXG channel's sums over the block a QUALITY frame reports.
+#[derive(Clone, Copy, Debug, Default)]
+struct Health {
+    count: u32,
+    /// The block's first raw and filtered sample. The sums are kept about
+    /// them: an electrode offset of 300 mV would otherwise eat the digits of
+    /// a 10 µV spread.
+    raw_base: f64,
+    filtered_base: f64,
+    raw_sum: f64,
+    raw_squares: f64,
+    raw_low: f64,
+    raw_high: f64,
+    filtered_sum: f64,
+    filtered_squares: f64,
+    body_squares: f64,
+    hum_squares: f64,
+}
+
+impl Health {
+    fn push(&mut self, raw: f64, filtered: f64, body: f64, hum: f64) {
+        if self.count == 0 {
+            self.raw_base = raw;
+            self.filtered_base = filtered;
+            self.raw_low = raw;
+            self.raw_high = raw;
+        }
+        self.count += 1;
+        let r = raw - self.raw_base;
+        let f = filtered - self.filtered_base;
+        self.raw_sum += r;
+        self.raw_squares += r * r;
+        self.raw_low = self.raw_low.min(raw);
+        self.raw_high = self.raw_high.max(raw);
+        self.filtered_sum += f;
+        self.filtered_squares += f * f;
+        self.body_squares += body * body;
+        self.hum_squares += hum * hum;
+    }
+
+    /// `[status, offset µV, raw spread µV, filtered spread µV, mains share]`.
+    /// The share is -1 when no mains frequency is chosen. The rules are the
+    /// usual ones for a dry-electrode headset, in this order: railed, flat,
+    /// noisy (EEG only), mains (never the EOG pair, whose band ends at
+    /// 10 Hz), else ok.
+    fn report(&self, k: usize, hum_measured: bool) -> [f32; QUALITY_FIELDS] {
+        let n = f64::from(self.count.max(1));
+        let spread = |sum: f64, squares: f64| (squares / n - (sum / n).powi(2)).max(0.0).sqrt();
+        let offset = self.raw_base + self.raw_sum / n;
+        let raw_spread = spread(self.raw_sum, self.raw_squares);
+        let filtered_spread = spread(self.filtered_sum, self.filtered_squares);
+        let share = if !hum_measured {
+            -1.0
+        } else if self.body_squares > 1e-9 {
+            (self.hum_squares / self.body_squares).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let is_eeg = (EEG_FIRST_CHANNEL..EEG_FIRST_CHANNEL + EEG_COUNT).contains(&k);
+        let status = if offset.abs() > RAILED_SHARE * rail_uv(k) {
+            QUALITY_RAILED
+        } else if self.raw_high - self.raw_low < FLAT_SPAN_UV {
+            QUALITY_FLAT
+        } else if is_eeg && filtered_spread > NOISY_EEG_UV {
+            QUALITY_NOISY
+        } else if share > HUM_SHARE && !EOG_CHANNELS.contains(&k) {
+            QUALITY_MAINS
+        } else {
+            QUALITY_OK
+        };
+        [
+            f32::from(status),
+            offset as f32,
+            raw_spread as f32,
+            filtered_spread as f32,
+            share as f32,
+        ]
+    }
+}
+
+/// What the webview's signal window draws. It exists only while that window
+/// is open (`Config::monitor`), reads what the pipeline computes anyway and
+/// feeds nothing back: no output moves because someone is watching.
+#[derive(Clone, Debug)]
+struct Monitor {
+    /// False when the mains choice is "off": there is no hum band to measure.
+    hum_measured: bool,
+    /// True until the first sample after a start or a break in the stream.
+    fresh: bool,
+    eog_fresh: [bool; 2],
+    /// Per trace: the smallest and the largest value since the last SIGNALS
+    /// frame, and the last value.
+    low: [f64; TRACE_COUNT],
+    high: [f64; TRACE_COUNT],
+    last: [f64; TRACE_COUNT],
+    /// X1–X6 feed no output, so nothing else filters them: the mains notches
+    /// and the EMG band.
+    extra: [[Biquad; 4]; 6],
+    /// The EOG outputs keep their offset; their traces lose it here.
+    eog_view: [Biquad; 2],
+    /// Per EXG channel: what it carries above `BODY_HZ`, and the hum in that.
+    body: [Biquad; EXG_COUNT],
+    hum: [Biquad; EXG_COUNT],
+    health: [Health; EXG_COUNT],
+}
+
+impl Monitor {
+    fn new(mains: Mains) -> Self {
+        let [high, low] = band_pair(FS, 20.0, 120.0);
+        let hum = match mains.hz() {
+            Some(hz) => Biquad::bandpass(FS, hz, hz / HUM_BAND_HZ),
+            None => Biquad::IDENTITY,
+        };
+        Monitor {
+            hum_measured: mains.hz().is_some(),
+            fresh: true,
+            eog_fresh: [true; 2],
+            low: [f64::INFINITY; TRACE_COUNT],
+            high: [f64::NEG_INFINITY; TRACE_COUNT],
+            last: [0.0; TRACE_COUNT],
+            extra: [[mains_notch(mains, 1.0), mains_notch(mains, 2.0), high, low]; 6],
+            eog_view: [Biquad::highpass(FS, EOG_VIEW_HZ, FRAC_1_SQRT_2); 2],
+            body: [Biquad::highpass(FS, BODY_HZ, FRAC_1_SQRT_2); EXG_COUNT],
+            hum: [hum; EXG_COUNT],
+            health: [Health::default(); EXG_COUNT],
+        }
+    }
+
+    /// Settle the monitor's own filters on one sample, as `Pipeline::settle`
+    /// settles the outputs'.
+    fn settle(&mut self, exg: &[f64; EXG_COUNT]) {
+        for (chain, raw) in self.extra.iter_mut().zip(&exg[EXTRA_FIRST_CHANNEL..]) {
+            prime_chain(chain, *raw);
+        }
+        for (k, raw) in exg.iter().enumerate() {
+            self.body[k].prime(*raw);
+            self.hum[k].prime(*raw);
+        }
+        self.eog_fresh = [true; 2];
+        self.fresh = false;
+    }
+
+    fn track(&mut self, trace: usize, value: f64) {
+        let value = if value.is_finite() { value } else { 0.0 };
+        self.low[trace] = self.low[trace].min(value);
+        self.high[trace] = self.high[trace].max(value);
+        self.last[trace] = value;
+    }
+
+    /// One EXG sample: as the packet carried it, and as its group's filter
+    /// left it.
+    fn exg(&mut self, k: usize, raw: f64, filtered: f64) {
+        let filtered = if filtered.is_finite() { filtered } else { 0.0 };
+        self.track(k, filtered);
+        let body = self.body[k].step(raw);
+        let hum = if self.hum_measured {
+            self.hum[k].step(raw)
+        } else {
+            0.0
+        };
+        self.health[k].push(raw, filtered, body, hum);
+    }
+
+    /// An EOG sample: `value` is the outputs' 10 Hz low-pass, offset and all.
+    fn eog(&mut self, i: usize, k: usize, raw: f64, value: f64) {
+        let view = if self.eog_fresh[i] {
+            self.eog_fresh[i] = false;
+            self.eog_view[i].prime(value)
+        } else {
+            self.eog_view[i].step(value)
+        };
+        self.exg(k, raw, view);
+    }
+
+    fn extras(&mut self, exg: &[f64; EXG_COUNT]) {
+        let mut filtered = [0.0; 6];
+        for ((chain, out), raw) in self
+            .extra
+            .iter_mut()
+            .zip(&mut filtered)
+            .zip(&exg[EXTRA_FIRST_CHANNEL..])
+        {
+            *out = run_chain(chain, *raw);
+        }
+        for (j, value) in filtered.into_iter().enumerate() {
+            let k = EXTRA_FIRST_CHANNEL + j;
+            self.exg(k, exg[k], value);
+        }
+    }
+
+    fn aux(&mut self, pulse: f64, eda_us: f64, gyro_dps: f64) {
+        self.track(TRACE_PPG, pulse);
+        self.track(TRACE_EDA, eda_us);
+        self.track(TRACE_GYRO, gyro_dps);
+    }
+
+    /// The SIGNALS numbers (per trace its low, then its high) and a fresh
+    /// start for the next frame. A trace with no sample since the last frame
+    /// holds its last value.
+    fn take_signals(&mut self) -> [f32; TRACE_COUNT * 2] {
+        let mut out = [0.0f32; TRACE_COUNT * 2];
+        for trace in 0..TRACE_COUNT {
+            let (low, high) = if self.low[trace] <= self.high[trace] {
+                (self.low[trace], self.high[trace])
+            } else {
+                (self.last[trace], self.last[trace])
+            };
+            out[2 * trace] = low as f32;
+            out[2 * trace + 1] = high as f32;
+            self.low[trace] = f64::INFINITY;
+            self.high[trace] = f64::NEG_INFINITY;
+        }
+        out
+    }
+
+    /// The QUALITY numbers for the block since the last call, or nothing
+    /// while the block is too short to judge a channel by.
+    fn take_quality(&mut self) -> Option<[f32; EXG_COUNT * QUALITY_FIELDS]> {
+        if self.health[0].count < QUALITY_MIN_SAMPLES {
+            return None;
+        }
+        let hum_measured = self.hum_measured;
+        let mut out = [0.0f32; EXG_COUNT * QUALITY_FIELDS];
+        for (k, health) in self.health.iter_mut().enumerate() {
+            out[k * QUALITY_FIELDS..][..QUALITY_FIELDS]
+                .copy_from_slice(&health.report(k, hum_measured));
+            *health = Health::default();
+        }
+        Some(out)
+    }
+}
+
+/// The monitor a configuration asks for.
+fn monitor_for(config: Config) -> Option<Box<Monitor>> {
+    (config.monitor == Monitoring::On).then(|| Box::new(Monitor::new(config.mains)))
+}
+
+// ---------------------------------------------------------------------------
 // The pipeline
 // ---------------------------------------------------------------------------
 
@@ -1430,6 +1765,8 @@ struct Pipeline {
     aux_seen: u64,
     smooth: [OneEuro; OUTPUT_COUNT],
     last_output: Option<f64>,
+    /// The signal window's tap; `None` while that window is closed.
+    monitor: Option<Box<Monitor>>,
 }
 
 impl Pipeline {
@@ -1453,6 +1790,7 @@ impl Pipeline {
             aux_seen: 0,
             smooth: [OneEuro::default(); OUTPUT_COUNT],
             last_output: None,
+            monitor: monitor_for(config),
         }
     }
 
@@ -1463,8 +1801,13 @@ impl Pipeline {
 
     /// Apply new settings. Only a change of mains touches filter state (the
     /// notches are redesigned and settled on the last sample); everything
-    /// else is read where the outputs are made.
+    /// else is read where the outputs are made. The signal monitor is made
+    /// when its window opens, dropped when it closes, and made again when
+    /// the mains moves (its hum band is designed for one).
     fn set_config(&mut self, config: Config) {
+        if config.monitor != self.config.monitor || config.mains != self.config.mains {
+            self.monitor = monitor_for(config);
+        }
         if config.mains != self.config.mains {
             for (i, channel) in self.eeg.iter_mut().enumerate() {
                 channel.notch = mains_notch(config.mains, 1.0);
@@ -1494,6 +1837,7 @@ impl Pipeline {
         self.eda.primed = false;
         self.pulse = Pulse::new();
         self.last_aux = None;
+        self.monitor = monitor_for(self.config);
     }
 
     /// Settle every EXG chain on one sample, as if it had always been that
@@ -1531,6 +1875,11 @@ impl Pipeline {
             self.settle(&exg);
         }
         self.last_raw = exg;
+        if let Some(monitor) = &mut self.monitor {
+            if monitor.fresh {
+                monitor.settle(&exg);
+            }
+        }
         let track = self.samples % (FS as u64 / TRACK_HZ as u64) == 0;
 
         // EOG first: its band-passed copies are the blink filter's references.
@@ -1542,6 +1891,9 @@ impl Pipeline {
             channel.value = channel.lowpass.step(x);
             if track {
                 channel.tracker.push(channel.value);
+            }
+            if let Some(monitor) = &mut self.monitor {
+                monitor.eog(i, k, exg[k], channel.value);
             }
         }
         self.blink.push(self.eog[1].value, t);
@@ -1566,6 +1918,10 @@ impl Pipeline {
                 }
                 None => band,
             };
+            if let Some(monitor) = &mut self.monitor {
+                let k = EEG_FIRST_CHANNEL + i;
+                monitor.exg(k, exg[k], signal);
+            }
             for (power, bank) in channel.power.iter_mut().zip(channel.bands.iter_mut()) {
                 let y = run_chain(bank, signal);
                 *power += smooth * (y * y - *power);
@@ -1580,6 +1936,12 @@ impl Pipeline {
             if track {
                 channel.tracker.push(channel.envelope);
             }
+            if let Some(monitor) = &mut self.monitor {
+                monitor.exg(k, exg[k], channel.filtered);
+            }
+        }
+        if let Some(monitor) = &mut self.monitor {
+            monitor.extras(&exg);
         }
 
         if let Some(aux) = &packet.aux {
@@ -1605,6 +1967,9 @@ impl Pipeline {
         let magnitude = (x * x + y * y + z * z).sqrt();
         if magnitude.is_finite() {
             self.motion_dps = magnitude;
+        }
+        if let Some(monitor) = &mut self.monitor {
+            monitor.aux(self.pulse.y[2], self.eda.level, self.motion_dps);
         }
     }
 
@@ -1875,6 +2240,29 @@ fn end_frame(reason: u8) -> Vec<u8> {
     vec![FRAME_END, reason]
 }
 
+/// A tag and `numbers` as f32 LE. What is no number crosses as 0.
+fn numbers_frame(tag: u8, numbers: &[f32]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(1 + numbers.len() * 4);
+    frame.push(tag);
+    for value in numbers {
+        let value = if value.is_finite() { *value } else { 0.0 };
+        frame.extend_from_slice(&value.to_le_bytes());
+    }
+    frame
+}
+
+fn signals_frame(ranges: &[f32; TRACE_COUNT * 2]) -> Vec<u8> {
+    let frame = numbers_frame(FRAME_SIGNALS, ranges);
+    debug_assert_eq!(frame.len(), SIGNALS_FRAME_BYTES);
+    frame
+}
+
+fn quality_frame(fields: &[f32; EXG_COUNT * QUALITY_FIELDS]) -> Vec<u8> {
+    let frame = numbers_frame(FRAME_QUALITY, fields);
+    debug_assert_eq!(frame.len(), QUALITY_FRAME_BYTES);
+    frame
+}
+
 /// Where frames go: the webview's channel, or a test's list. False means the
 /// receiver is gone.
 type Sink = Box<dyn FnMut(Vec<u8>) -> bool + Send>;
@@ -2090,7 +2478,9 @@ impl Stream {
     }
 
     /// Send what is due: a VALUES frame every `FRAME_INTERVAL` while
-    /// `streaming`, a STATE frame every second.
+    /// `streaming`, a STATE frame every second — and, while the signal
+    /// window is open, a SIGNALS frame behind each VALUES and a QUALITY frame
+    /// behind each STATE.
     fn emit(&mut self, state: u8, streaming: bool, now: Instant, emitter: &mut Emitter) {
         if streaming && now >= self.next_frame {
             let lead = self.last_packet.map_or(0.0, |at| {
@@ -2101,6 +2491,9 @@ impl Stream {
             let values = self.pipeline.outputs(self.pipeline.time() + lead);
             emitter.send(values_frame(&values));
             self.last_values = values;
+            if let Some(monitor) = &mut self.pipeline.monitor {
+                emitter.send(signals_frame(&monitor.take_signals()));
+            }
             // On time: keep the beat. Late: the next one is a whole interval
             // from now, not straight away.
             let next = self.next_frame + FRAME_INTERVAL;
@@ -2122,6 +2515,16 @@ impl Stream {
             self.counted = 0;
             self.counted_since = now;
             emitter.state(state, self.pps, self.pipeline.battery);
+            if streaming {
+                let quality = self
+                    .pipeline
+                    .monitor
+                    .as_mut()
+                    .and_then(|monitor| monitor.take_quality());
+                if let Some(quality) = quality {
+                    emitter.send(quality_frame(&quality));
+                }
+            }
             self.next_state = now + STATE_INTERVAL;
             self.state_ticks += 1;
             if streaming && self.state_ticks % TRACE_EVERY_TICKS == 0 {
@@ -3076,7 +3479,16 @@ mod tests {
             (DEVICE_PORT, PACKET_BYTES, MAX_PACKETS_PER_DATAGRAM),
             (2390, 114, 25)
         );
-        assert_eq!([FRAME_STATE, FRAME_VALUES, FRAME_END], [1, 2, 3]);
+        assert_eq!(
+            [
+                FRAME_STATE,
+                FRAME_VALUES,
+                FRAME_END,
+                FRAME_SIGNALS,
+                FRAME_QUALITY
+            ],
+            [1, 2, 3, 4, 5]
+        );
         assert_eq!(
             [
                 STATE_SEARCHING,
@@ -3098,6 +3510,20 @@ mod tests {
             [0, 1, 2, 3, 4, 5]
         );
         assert_eq!((OUTPUT_COUNT, VALUES_FRAME_BYTES), (22, 89));
+        assert_eq!((EXG_COUNT, TRACE_COUNT, QUALITY_FIELDS), (24, 27, 5));
+        assert_eq!((SIGNALS_FRAME_BYTES, QUALITY_FRAME_BYTES), (217, 481));
+        assert_eq!((TRACE_PPG, TRACE_EDA, TRACE_GYRO), (24, 25, 26));
+        assert_eq!(
+            [
+                QUALITY_OK,
+                QUALITY_MAINS,
+                QUALITY_NOISY,
+                QUALITY_FLAT,
+                QUALITY_RAILED
+            ],
+            [0, 1, 2, 3, 4]
+        );
+        assert_eq!(MONITORS, ["off", "on"]);
         assert_eq!(SOURCES, ["galea", "simulated"]);
         assert_eq!(EEG_FILTERS, ["band-blink", "band"]);
         assert_eq!(
@@ -3177,6 +3603,10 @@ mod tests {
             ]
         );
         assert_eq!(RANGES.map(Range::decode), [Range::Unit, Range::Raw]);
+        assert_eq!(
+            MONITORS.map(Monitoring::decode),
+            [Monitoring::Off, Monitoring::On]
+        );
         // Anything else is the first entry, never an error and never a
         // near miss.
         for junk in [
@@ -3196,6 +3626,7 @@ mod tests {
             assert_eq!(Mains::decode(junk), Mains::Hz50);
             assert_eq!(Smoothing::decode(junk), Smoothing::Off);
             assert_eq!(Range::decode(junk), Range::Unit);
+            assert_eq!(Monitoring::decode(junk), Monitoring::Off);
         }
         assert_eq!(
             [Mains::Hz50.hz(), Mains::Hz60.hz(), Mains::Off.hz()],
@@ -3210,7 +3641,7 @@ mod tests {
     #[test]
     fn the_settings_arrive_as_camel_case_strings() {
         let args: ConfigArgs = serde_json::from_str(
-            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw"}"#,
+            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","monitor":"on"}"#,
         )
         .unwrap();
         assert_eq!(
@@ -3222,6 +3653,7 @@ mod tests {
                 mains: Mains::Hz60,
                 smoothing: Smoothing::Heavy,
                 range: Range::Raw,
+                monitor: Monitoring::On,
             }
         );
         let defaults = Config {
@@ -3231,6 +3663,7 @@ mod tests {
             mains: Mains::Hz50,
             smoothing: Smoothing::Off,
             range: Range::Unit,
+            monitor: Monitoring::Off,
         };
         assert_eq!(Config::default(), defaults);
         // A missing key, an unknown key and another spelling of a key all
@@ -3239,6 +3672,8 @@ mod tests {
             "{}",
             r#"{"eeg_filter":"band","Range":"raw","extra":1}"#,
             r#"{"mains":"55","smoothing":"Heavy"}"#,
+            r#"{"monitor":"On"}"#,
+            r#"{"monitor":"1"}"#,
         ] {
             let args: ConfigArgs = serde_json::from_str(text).unwrap();
             assert_eq!(Config::decode(&args), defaults, "{text}");
@@ -3246,6 +3681,7 @@ mod tests {
         // A value that is no string is refused outright.
         assert!(serde_json::from_str::<ConfigArgs>(r#"{"mains":50}"#).is_err());
         assert!(serde_json::from_str::<ConfigArgs>(r#"{"range":null}"#).is_err());
+        assert!(serde_json::from_str::<ConfigArgs>(r#"{"monitor":true}"#).is_err());
     }
 
     #[test]
@@ -4332,6 +4768,8 @@ mod tests {
             mains: Mains::Hz50,
             smoothing: Smoothing::Heavy,
             range: Range::Raw,
+            // The signal window opening is a setting like the rest.
+            monitor: Monitoring::On,
         });
         assert_eq!(pipeline.eeg[3].power, power);
         assert_eq!(
@@ -4752,6 +5190,275 @@ mod tests {
         emitter.zeros();
         emitter.send(end_frame(END_STOPPED));
         assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    // ---- the signal monitor ----------------------------------------------------------
+
+    /// A configuration with the signal window open.
+    fn watching(edit: impl FnOnce(&mut Config)) -> Config {
+        config(|c| {
+            c.monitor = Monitoring::On;
+            edit(c);
+        })
+    }
+
+    fn signals(frame: &[u8]) -> [(f32, f32); TRACE_COUNT] {
+        assert_eq!(
+            (frame.len(), frame[0]),
+            (SIGNALS_FRAME_BYTES, FRAME_SIGNALS)
+        );
+        std::array::from_fn(|i| (f32_at(frame, 1 + 8 * i), f32_at(frame, 5 + 8 * i)))
+    }
+
+    fn quality(frame: &[u8]) -> [[f32; QUALITY_FIELDS]; EXG_COUNT] {
+        assert_eq!(
+            (frame.len(), frame[0]),
+            (QUALITY_FRAME_BYTES, FRAME_QUALITY)
+        );
+        std::array::from_fn(|k| {
+            std::array::from_fn(|field| f32_at(frame, 1 + 4 * (k * QUALITY_FIELDS + field)))
+        })
+    }
+
+    fn tags(frames: &Arc<Mutex<Vec<Vec<u8>>>>) -> Vec<u8> {
+        frames.lock().unwrap().iter().map(|f| f[0]).collect()
+    }
+
+    #[test]
+    fn the_monitor_exists_only_while_its_window_is_open_and_moves_no_output() {
+        let mut plain = Pipeline::new(Config::default());
+        let mut watched = Pipeline::new(watching(|_| {}));
+        assert!(plain.monitor.is_none());
+        assert!(watched.monitor.is_some());
+        // Ten seconds of the same signal through both: every output agrees
+        // to the bit, so watching changes nothing a shader reads.
+        let mut a = Simulator::new();
+        let mut b = Simulator::new();
+        for batch in 0..500 {
+            for packet in parse_datagram(&a.datagram(5)).unwrap() {
+                plain.push_packet(&packet);
+            }
+            for packet in parse_datagram(&b.datagram(5)).unwrap() {
+                watched.push_packet(&packet);
+            }
+            if batch % 50 == 49 {
+                let now = plain.time();
+                assert_eq!(plain.outputs(now), watched.outputs(now), "batch {batch}");
+            }
+        }
+        // Opened and closed mid-stream, by the setting alone.
+        plain.set_config(watching(|_| {}));
+        assert!(plain.monitor.is_some());
+        plain.set_config(Config::default());
+        assert!(plain.monitor.is_none());
+        // Another mains frequency is another hum band; "off" measures none.
+        assert!(watched.monitor.as_ref().unwrap().hum_measured);
+        watched.set_config(watching(|c| c.mains = Mains::Off));
+        assert!(!watched.monitor.as_ref().unwrap().hum_measured);
+        // A break in the stream starts the traces afresh.
+        watched.rejoin();
+        assert!(watched.monitor.as_ref().unwrap().fresh);
+    }
+
+    #[test]
+    fn a_trace_is_its_filtered_range_since_the_last_frame() {
+        let mut pipeline = Pipeline::new(watching(|_| {}));
+        // C3 carries 20 µV of 10 Hz on a 40 mV electrode offset; every other
+        // channel sits still at its own offset.
+        let k = EEG_FIRST_CHANNEL + 2;
+        let make = |_: u64, t: f64| {
+            exg_packet(|channel| {
+                if channel == k {
+                    40_000.0 + 20.0 * tone(10.0, t)
+                } else {
+                    300.0 * channel as f64
+                }
+            })
+        };
+        drive(&mut pipeline, 5.0, make);
+        pipeline.monitor.as_mut().unwrap().take_signals();
+        // One whole period: the range is the wave's, the offset gone.
+        drive(&mut pipeline, 0.1, make);
+        let ranges = pipeline.monitor.as_mut().unwrap().take_signals();
+        close(f64::from(ranges[2 * k]), -20.0, 2.5);
+        close(f64::from(ranges[2 * k + 1]), 20.0, 2.5);
+        for trace in 0..TRACE_COUNT {
+            let (low, high) = (ranges[2 * trace], ranges[2 * trace + 1]);
+            assert!(
+                low.is_finite() && high.is_finite() && low <= high,
+                "{trace}"
+            );
+            if trace != k {
+                // A still channel is a flat line at zero, whatever its offset.
+                assert!(
+                    low.abs() < 1e-3 && high.abs() < 1e-3,
+                    "{trace}: {low} {high}"
+                );
+            }
+        }
+        // The slow rows: one auxiliary sample is that row's whole range, and
+        // a frame with no new sample holds it.
+        let mut packet = make(0, pipeline.time());
+        packet.aux = Some(aux(4.0, 1000.0, [3.0, 4.0, 0.0]));
+        pipeline.push_packet(&packet);
+        let first = pipeline.monitor.as_mut().unwrap().take_signals();
+        assert_eq!(first[2 * TRACE_GYRO..][..2], [5.0, 5.0]);
+        assert_eq!(first[2 * TRACE_EDA..][..2], [4.0, 4.0]);
+        assert_eq!(first[2 * TRACE_PPG..][..2], [0.0, 0.0]);
+        let held = pipeline.monitor.as_mut().unwrap().take_signals();
+        assert_eq!(held[2 * TRACE_PPG..], first[2 * TRACE_PPG..]);
+    }
+
+    #[test]
+    fn a_channel_s_status_is_railed_flat_noisy_mains_or_ok() {
+        const RAILED: usize = 0; // EMG 1, gain 4
+        const FLAT: usize = 1; // EMG 2
+        const HUM_EOG: usize = EOG_H_CHANNEL;
+        const NOISY: usize = EEG_FIRST_CHANNEL + 2; // C3
+        const HUM: usize = EEG_FIRST_CHANNEL + 3; // C4
+        const FINE: usize = EEG_FIRST_CHANNEL + 4; // P3
+        let make = |_: u64, t: f64| {
+            exg_packet(|channel| match channel {
+                RAILED => 1_100_000.0 + 5.0 * tone(30.0, t),
+                FLAT => 300.0,
+                HUM_EOG => -1500.0 + 100.0 * tone(50.0, t) + 2.0 * tone(3.0, t),
+                NOISY => 400.0 * tone(10.0, t),
+                HUM => 1000.0 + 100.0 * tone(50.0, t) + 2.0 * tone(10.0, t),
+                FINE => 2000.0 + 10.0 * tone(10.0, t) + 5.0 * tone(23.0, t),
+                _ => 50.0 * tone(7.0, t),
+            })
+        };
+        let mut pipeline = Pipeline::new(watching(|_| {}));
+        // Too short a block is no judgement.
+        drive(&mut pipeline, 0.4, make);
+        assert!(pipeline.monitor.as_mut().unwrap().take_quality().is_none());
+        drive(&mut pipeline, 3.0, make);
+        assert!(pipeline.monitor.as_mut().unwrap().take_quality().is_some());
+        assert!(pipeline.monitor.as_mut().unwrap().take_quality().is_none());
+        drive(&mut pipeline, 1.0, make);
+        let report = pipeline.monitor.as_mut().unwrap().take_quality().unwrap();
+        let row = |k: usize| &report[k * QUALITY_FIELDS..][..QUALITY_FIELDS];
+        let status = |k: usize| row(k)[0] as u8;
+        assert_eq!(status(RAILED), QUALITY_RAILED);
+        assert_eq!(status(FLAT), QUALITY_FLAT);
+        assert_eq!(status(NOISY), QUALITY_NOISY);
+        assert_eq!(status(HUM), QUALITY_MAINS);
+        // The eye channels' band ends at 10 Hz: hum is never their status.
+        assert_eq!(status(HUM_EOG), QUALITY_OK);
+        assert_eq!(status(FINE), QUALITY_OK);
+        // The numbers: offset, raw spread, filtered spread, mains share.
+        let [_, offset, raw, filtered, share] = *row(FINE) else {
+            unreachable!()
+        };
+        close(f64::from(offset), 2000.0, 1.0);
+        close(f64::from(raw), (50.0f64 + 12.5).sqrt(), 0.5);
+        close(f64::from(filtered), (50.0f64 + 12.5).sqrt(), 0.8);
+        assert!((0.0..0.1).contains(&share), "{share}");
+        close(f64::from(row(RAILED)[1]), 1_100_000.0, 1.0);
+        close(f64::from(row(RAILED)[2]), 5.0 / 2.0f64.sqrt(), 0.2);
+        assert_eq!(row(FLAT)[1..3], [300.0, 0.0]);
+        assert!(row(FLAT)[3] < 1e-6);
+        assert!(row(HUM)[4] > 0.9 && row(HUM_EOG)[4] > 0.9);
+        // The notch took the hum out of what the outputs read.
+        assert!(row(HUM)[3] < 5.0, "{}", row(HUM)[3]);
+        assert!(row(NOISY)[3] > NOISY_EEG_UV as f32);
+
+        // With no mains frequency chosen there is no share and no hum status.
+        pipeline.set_config(watching(|c| c.mains = Mains::Off));
+        drive(&mut pipeline, 2.0, make);
+        let report = pipeline.monitor.as_mut().unwrap().take_quality().unwrap();
+        for k in 0..EXG_COUNT {
+            assert_eq!(report[k * QUALITY_FIELDS + 4], -1.0, "{k}");
+            assert_ne!(report[k * QUALITY_FIELDS] as u8, QUALITY_MAINS, "{k}");
+        }
+        // The full scale follows the gain.
+        assert_eq!((rail_uv(0), rail_uv(8)), (1_125_000.0, 375_000.0));
+    }
+
+    #[test]
+    fn the_monitor_frames_are_a_tag_and_fixed_width_numbers() {
+        let mut ranges = [0.0f32; TRACE_COUNT * 2];
+        for (i, value) in ranges.iter_mut().enumerate() {
+            *value = i as f32 - 20.5;
+        }
+        ranges[7] = f32::NAN;
+        ranges[8] = f32::NEG_INFINITY;
+        let frame = signals_frame(&ranges);
+        let read = signals(&frame);
+        assert_eq!(read[0], (-20.5, -19.5));
+        assert_eq!(read[TRACE_COUNT - 1], (31.5, 32.5));
+        // Nothing that is no number crosses.
+        assert_eq!((read[3].1, read[4].0, read[4].1), (0.0, 0.0, -11.5));
+
+        let mut fields = [0.0f32; EXG_COUNT * QUALITY_FIELDS];
+        fields[0] = f32::from(QUALITY_RAILED);
+        fields[4] = -1.0;
+        fields[EXG_COUNT * QUALITY_FIELDS - 1] = 0.25;
+        fields[6] = f32::INFINITY;
+        let read = quality(&quality_frame(&fields));
+        assert_eq!(read[0], [4.0, 0.0, 0.0, 0.0, -1.0]);
+        assert_eq!(read[1], [0.0; QUALITY_FIELDS]);
+        assert_eq!(read[EXG_COUNT - 1][QUALITY_FIELDS - 1], 0.25);
+    }
+
+    #[test]
+    fn the_monitor_frames_follow_values_and_state_only_while_watched() {
+        let control = Control::new(Config::default());
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut stream = Stream::new(&control, start);
+        let mut simulator = Simulator::new();
+        let (mut emitter, frames) = collecting();
+
+        // The window closed: a second of data sends VALUES and STATE alone.
+        for batch in 0..50 {
+            stream.datagram(&simulator.datagram(5), at(20 * batch));
+        }
+        stream.emit(STATE_STREAMING, true, at(1000), &mut emitter);
+        assert_eq!(tags(&frames), [FRAME_VALUES, FRAME_STATE]);
+
+        // It opens: the setting arrives like any other, and starts nothing.
+        control.set_config(watching(|_| {}));
+        stream.sync(&control);
+        for batch in 50..100 {
+            stream.datagram(&simulator.datagram(5), at(20 * batch));
+        }
+        stream.emit(STATE_STREAMING, true, at(2000), &mut emitter);
+        assert_eq!(
+            tags(&frames)[2..],
+            [FRAME_VALUES, FRAME_SIGNALS, FRAME_STATE, FRAME_QUALITY]
+        );
+        {
+            let sent = frames.lock().unwrap();
+            for (low, high) in signals(&sent[3]) {
+                assert!(low.is_finite() && high.is_finite() && low <= high);
+            }
+            let report = quality(&sent[5]);
+            for row in report {
+                assert!((0.0..=4.0).contains(&row[0]) && row[0].fract() == 0.0);
+                assert!(row.iter().all(|v| v.is_finite()));
+            }
+            // The simulated EEG is a rhythm on a large offset, under mains
+            // hum that is put there on purpose and is larger than it: the
+            // status says so, and the filtered spread shows the notch at work.
+            let pz = report[EEG_FIRST_CHANNEL + EEG_COUNT - 1];
+            assert_eq!(pz[0] as u8, QUALITY_MAINS);
+            assert!(pz[1].abs() > 1000.0 && pz[4] > HUM_SHARE as f32);
+            assert!(pz[3] > 1.0 && pz[3] < pz[2], "{pz:?}");
+        }
+
+        // Connected but silent: its state, and no trace.
+        stream.emit(STATE_SILENT, false, at(3100), &mut emitter);
+        assert_eq!(tags(&frames)[6..], [FRAME_STATE]);
+
+        // It closes: the next second is VALUES and STATE alone again.
+        control.set_config(Config::default());
+        stream.sync(&control);
+        for batch in 160..210 {
+            stream.datagram(&simulator.datagram(5), at(20 * batch));
+        }
+        stream.emit(STATE_STREAMING, true, at(4200), &mut emitter);
+        assert_eq!(tags(&frames)[7..], [FRAME_VALUES, FRAME_STATE]);
     }
 
     // ---- the stream's bookkeeping ----------------------------------------------------

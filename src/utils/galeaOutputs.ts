@@ -132,6 +132,12 @@ export type GaleaSmoothing = (typeof GALEA_SMOOTHINGS)[number];
 export const GALEA_RANGES = ['unit', 'raw'] as const;
 export type GaleaRange = (typeof GALEA_RANGES)[number];
 
+/** Whether the signal window is open: only then does the bridge build and
+ *  send the traces and the sensor health (utils/galeaMonitor.ts). SESSION
+ *  state, like Source — never on the node. */
+export const GALEA_MONITORS = ['off', 'on'] as const;
+export type GaleaMonitoring = (typeof GALEA_MONITORS)[number];
+
 /**
  * Decode one stored choice. EXACT string match or the default — never a
  * coercion: a `values` entry is adversarial (`{"toString":1}` throws inside
@@ -176,15 +182,17 @@ export function readGaleaSettings(values: ValueMap): GaleaDocSettings {
   };
 }
 
-/** What the desktop bridge is handed: the document's settings plus this
- *  machine's mains choice. Strings only, each from a vocabulary above. */
+/** What the desktop bridge is handed: the document's settings, this machine's
+ *  mains choice, and whether the signal window is open. Strings only, each
+ *  from a vocabulary above. */
 export interface GaleaConfig extends GaleaDocSettings {
   mains: GaleaMains;
+  monitor: GaleaMonitoring;
 }
 
 /** A cheap value-comparable key of a config, for effect deps and no-op bails. */
 export function galeaConfigKey(c: GaleaConfig): string {
-  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range].join('|');
+  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range, c.monitor].join('|');
 }
 
 /**

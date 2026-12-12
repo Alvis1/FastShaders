@@ -137,7 +137,7 @@ describe('the setting vocabularies', () => {
   });
 
   it('galeaConfigKey moves with every setting and with nothing else', () => {
-    const base = { ...readGaleaSettings({}), mains: '50' as const };
+    const base = { ...readGaleaSettings({}), mains: '50' as const, monitor: 'off' as const };
     const keys = new Set([galeaConfigKey(base)]);
     const variants = [
       { ...base, eegFilter: 'band' as const },
@@ -146,9 +146,11 @@ describe('the setting vocabularies', () => {
       { ...base, mains: '60' as const },
       { ...base, smoothing: 'light' as const },
       { ...base, range: 'raw' as const },
+      // The signal window opening or closing is a change the stream is told of.
+      { ...base, monitor: 'on' as const },
     ];
     for (const v of variants) keys.add(galeaConfigKey(v));
-    expect(keys.size).toBe(7);
+    expect(keys.size).toBe(8);
     expect(galeaConfigKey({ ...base })).toBe(galeaConfigKey(base));
   });
 });

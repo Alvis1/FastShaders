@@ -135,11 +135,31 @@ export const GALEA_STOP = 'galea_stop';
  * - VALUES: `[tag, 22 × f32 LE]`, 89 bytes, in `GALEA_OUTPUTS` order, about
  *   60 a second while streaming.
  * - END: `[tag, reason]`, exactly one, always last.
+ * - SIGNALS: `[tag, 27 × (low f32 LE, high f32 LE)]`, 217 bytes, behind each
+ *   VALUES frame; QUALITY: `[tag, 24 × 5 × f32 LE]`, 481 bytes, about once a
+ *   second. Both ONLY while the signal window is open (the config's
+ *   `monitor`), and both read by `utils/galeaMonitor.ts`.
  * All are under 1 KiB, so Tauri delivers them in order.
  */
 export const GALEA_FRAME_STATE = 1;
 export const GALEA_FRAME_VALUES = 2;
 export const GALEA_FRAME_END = 3;
+export const GALEA_FRAME_SIGNALS = 4;
+export const GALEA_FRAME_QUALITY = 5;
+
+/** = Rust `EXG_COUNT`, `TRACE_COUNT`, `QUALITY_FIELDS`: the shape of the two
+ *  signal-window frames (24 EXG channels; they and three slow rows are the 27
+ *  traces; five numbers of health per EXG channel). */
+export const GALEA_EXG_COUNT = 24;
+export const GALEA_TRACE_COUNT = 27;
+export const GALEA_QUALITY_FIELDS = 5;
+
+/** = Rust `QUALITY_*`: a channel's status, the first number of its five. */
+export const GALEA_QUALITY_OK = 0;
+export const GALEA_QUALITY_MAINS = 1;
+export const GALEA_QUALITY_NOISY = 2;
+export const GALEA_QUALITY_FLAT = 3;
+export const GALEA_QUALITY_RAILED = 4;
 
 /** = Rust `STATE_*`: the second byte of a STATE frame. */
 export const GALEA_STATE_SEARCHING = 1;

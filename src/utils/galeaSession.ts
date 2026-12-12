@@ -23,18 +23,32 @@ import {
   GALEA_END_NOT_FOUND,
   GALEA_END_NOT_READY,
   GALEA_END_STOPPED,
+  GALEA_EXG_COUNT,
   GALEA_FRAME_END,
+  GALEA_FRAME_QUALITY,
+  GALEA_FRAME_SIGNALS,
   GALEA_FRAME_STATE,
   GALEA_FRAME_VALUES,
+  GALEA_QUALITY_FIELDS,
   GALEA_START,
   GALEA_STATE_CONNECTING,
   GALEA_STATE_SEARCHING,
   GALEA_STATE_SILENT,
   GALEA_STATE_STREAMING,
   GALEA_STOP,
+  GALEA_TRACE_COUNT,
   desktopBytes,
 } from './desktopIpc';
 import { isGaleaAddress } from './galeaAddress';
+import {
+  breakGaleaTraces,
+  galeaMonitorOpen,
+  ingestGaleaOutputs,
+  ingestGaleaQuality,
+  ingestGaleaSignals,
+  resetGaleaMonitorForTest,
+  setGaleaMonitorOpen,
+} from './galeaMonitor';
 import {
   GALEA_MAINS,
   GALEA_OUTPUTS,
@@ -138,6 +152,11 @@ const END_STATUS: ReadonlyMap<number, GaleaStatus> = new Map([
 
 const STATE_FRAME_BYTES = 10;
 const VALUES_FRAME_BYTES = 1 + 4 * GALEA_OUTPUTS.length;
+/** The signal window's two frames (galea.rs `SIGNALS_FRAME_BYTES`,
+ *  `QUALITY_FRAME_BYTES`): a low and a high per trace, five numbers per EXG
+ *  channel. */
+const SIGNALS_FRAME_BYTES = 1 + 4 * 2 * GALEA_TRACE_COUNT;
+const QUALITY_FRAME_BYTES = 1 + 4 * GALEA_QUALITY_FIELDS * GALEA_EXG_COUNT;
 /** The longest text the IP field keeps: a dotted quad is 15, and anything
  *  longer is refused by the parser anyway. A cap, so a paste is not unbounded. */
 export const GALEA_IP_MAX_LENGTH = 40;
@@ -238,8 +257,11 @@ export function readGaleaValues(): Float32Array {
   return values;
 }
 
+/** Nothing is streaming (any more): the outputs read zero, and every line in
+ *  the signal window ends here. */
 function zeroValues(): void {
   values.fill(0);
+  breakGaleaTraces();
 }
 
 function onFrame(session: number, message: unknown): void {
@@ -275,6 +297,19 @@ function onFrame(session: number, message: unknown): void {
         const v = view.getFloat32(1 + 4 * i, true);
         values[i] = Number.isFinite(v) ? v : 0;
       }
+      ingestGaleaOutputs(values);
+      return;
+    }
+    // The signal window's frames. Rust sends them only while the window is
+    // open; one that arrives after it closed finds no traces to write.
+    case GALEA_FRAME_SIGNALS: {
+      if (bytes.length !== SIGNALS_FRAME_BYTES || status !== 'on') return;
+      ingestGaleaSignals(view, 1);
+      return;
+    }
+    case GALEA_FRAME_QUALITY: {
+      if (bytes.length !== QUALITY_FRAME_BYTES || status !== 'on') return;
+      ingestGaleaQuality(view, 1);
       return;
     }
     case GALEA_FRAME_END: {
@@ -291,7 +326,7 @@ function onFrame(session: number, message: unknown): void {
 }
 
 function currentConfig(doc: GaleaDocSettings): GaleaConfig {
-  return { ...doc, mains: getGaleaMains() };
+  return { ...doc, mains: getGaleaMains(), monitor: galeaMonitorOpen() ? 'on' : 'off' };
 }
 
 /** Ask Rust for a new session with the current source, address and settings. A
@@ -421,6 +456,28 @@ export function configureGalea(doc: GaleaDocSettings): void {
   bridge.configure({ session: running, config }).catch(() => {});
 }
 
+/**
+ * Open the signal window (components/Modals/GaleaMonitorModal.tsx): a look at
+ * what the RUNNING stream carries. It is a setting like any other — a running
+ * stream is told to send its traces as well, and with none running nothing is
+ * sent at all: opening the window never starts a connection, and the window
+ * holds no control that does. Refused where the build cannot stream and in a
+ * study session, like the stream itself.
+ */
+export function openGaleaMonitor(): boolean {
+  if (!galeaAvailable()) return false;
+  setGaleaMonitorOpen(true);
+  if (lastDoc !== null) configureGalea(lastDoc);
+  return true;
+}
+
+/** Close the signal window: its traces are let go, and a running stream goes
+ *  back to sending the outputs alone. */
+export function closeGaleaMonitor(): void {
+  setGaleaMonitorOpen(false);
+  if (lastDoc !== null) configureGalea(lastDoc);
+}
+
 /** Tests only: swap the Tauri bridge for a fake (and, optionally, the study
  *  flag) and put the session back to its boot state. Pass null to restore the
  *  real bridge and the real flag. The session counter is NOT reset: a token is
@@ -441,4 +498,5 @@ export function resetGaleaSessionForTest(
   info = NO_INFO;
   zeroValues();
   listeners.clear();
+  resetGaleaMonitorForTest();
 }

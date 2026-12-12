@@ -19,6 +19,7 @@ import { COST_SCALED_TYPES, estimateNodeSize } from '@/engine/layoutEngine';
 import { makeNode } from '@/test-utils';
 import { GALEA_HEADER_H, GALEA_W, galeaBodyHeight } from './galeaGeometry';
 import { GALEA_GROUPS, GALEA_OUTPUTS, GALEA_OUTPUT_LABELS } from '@/utils/galeaOutputs';
+import { GALEA_TRACE_GROUPS } from '@/utils/galeaMonitor';
 import { freshNodeCost } from '@/utils/nodeCost';
 import { bakeClassOf } from '@/utils/bakePlan';
 import { previewableOutputs, resolveNodePreview } from '@/utils/nodePreview';
@@ -266,6 +267,82 @@ describe('the settings menu and the web notice are mounted', () => {
   });
 });
 
+/**
+ * "Signals…" in the node's menu opens a window on the running stream: every
+ * output, every sensor's trace and each channel's health. It watches; the
+ * consent model (only the light starts a stream) is held in
+ * utils/galeaSession.test.ts. Here: where it is drawn and what kind of dialog
+ * it is.
+ */
+describe('the signal window', () => {
+  const menu = codeOf(read('components', 'NodeEditor', 'menus', 'GaleaNodeSettings.tsx'));
+  const launcher = codeOf(read('components', 'Layout', 'GaleaMonitorLauncher.tsx'));
+  const modal = codeOf(read('components', 'Modals', 'GaleaMonitorModal.tsx'));
+
+  it('its button is drawn only where a stream is possible: the desktop app, never a study session', () => {
+    const at = menu.indexOf("t('Signals…', language)");
+    expect(at).toBeGreaterThan(-1);
+    // The nearest gate above the button is `canStream`, which is galeaAvailable().
+    const gate = menu.lastIndexOf('{canStream && (', at);
+    expect(gate).toBeGreaterThan(-1);
+    // …and the button is INSIDE that block: one <div>, one <button>, the label.
+    expect(menu.slice(gate)).toMatch(
+      /^\{canStream && \(\s*<div style=\{\{ \.\.\.lineStyle, paddingTop: 0 \}\}>\s*<button\b[^<]*?>\s*\{t\('Signals…', language\)\}\s*<\/button>\s*<\/div>\s*\)\}/,
+    );
+    expect(menu).toContain('const canStream = galeaAvailable();');
+    expect(read('utils', 'galeaSession.ts')).toMatch(
+      /export function openGaleaMonitor\(\): boolean \{\s*if \(!galeaAvailable\(\)\) return false;/,
+    );
+  });
+
+  it('is an overlay of the app, loaded only when it opens', () => {
+    const layout = read('components', 'Layout', 'AppLayout.tsx');
+    const overlays = layout.slice(layout.indexOf('const OVERLAYS'), layout.indexOf('export function AppLayout'));
+    expect(overlays).toContain('<GaleaMonitorLauncher />');
+    // The window is a chunk of its own: nothing imports it statically.
+    expect(launcher).toMatch(/lazyOr<DialogProps>\(\s*\(\) => import\('@\/components\/Modals\/GaleaMonitorModal'\)/);
+    expect(launcher).not.toMatch(/^import [^;]*GaleaMonitorModal'/m);
+    expect(launcher).toMatch(/if \(!open\) return null;/);
+    expect(launcher).toContain('<GaleaMonitorModal onClose={closeGaleaMonitor} />');
+  });
+
+  it('both the window and its fallback are real modal dialogs: inert outside, every key but Tab swallowed, Escape closes', () => {
+    for (const [name, code] of [['window', modal], ['fallback', launcher]] as const) {
+      expect(code, name).toContain('<div ref={inertOutside} className="csv-import-modal__backdrop" onClick={onClose}>');
+      expect(code, name).toMatch(/role="dialog"\s+aria-modal/);
+      // Capture phase (the third argument), for as long as it is mounted.
+      expect(code, name).toMatch(
+        /useModalKeys\(true, \(e\) => \{\s*if \(e\.key === 'Escape'\) \{\s*e\.stopPropagation\(\);\s*onClose\(\);\s*return;\s*\}\s*if \(e\.key !== 'Tab'\) e\.stopPropagation\(\);\s*\}, true\);/,
+      );
+    }
+  });
+
+  it('holds no control that connects, and says where the light is when nothing streams', () => {
+    // Two buttons: Pause and Close.
+    expect(modal.match(/<button\b/g)).toHaveLength(2);
+    expect(modal).toContain('onClick={() => setGaleaMonitorPaused(!paused)}');
+    expect(modal).not.toMatch(/<input\b|<select\b|<a\b/);
+    expect(modal).toMatch(/\{!active && \(\s*<div className="csv-import-modal__message">\s*\{t\('Nothing is streaming\. Close this window and press the light on the Galea node\.', language\)\}/);
+  });
+
+  it('draws numbers only: no text of the device\'s, no markup from a frame', () => {
+    expect(modal).not.toMatch(/dangerouslySetInnerHTML|innerHTML|TextDecoder|fromCharCode/);
+    // The one imperative text write is a number this app formatted.
+    const writes = [...modal.matchAll(/\.textContent = (\w+);/g)].map((m) => m[1]);
+    expect(writes).toEqual(['next']);
+    expect(modal).toMatch(/next = formatGaleaNumber\(/);
+    expect(modal).toMatch(/next = formatGaleaScale\(/);
+  });
+
+  it('paints on its own frame loop, which ends with the window', () => {
+    expect(modal.match(/requestAnimationFrame\(/g)).toHaveLength(2); // the first frame and the next
+    expect(modal).toContain('cancelAnimationFrame(raf);');
+    expect(modal).toContain('observer?.disconnect();');
+    // Never a React state write per frame.
+    expect(modal).not.toMatch(/useState|flushSync/);
+  });
+});
+
 describe('Latvian', () => {
   const ui = lv.ui as Record<string, string>;
   const ports = lv.ports as Record<string, string>;
@@ -277,6 +354,8 @@ describe('Latvian', () => {
       ['components', 'NodeEditor', 'nodes', 'GaleaNodeButton.tsx'],
       ['components', 'NodeEditor', 'nodes', 'GaleaNode.tsx'],
       ['components', 'Modals', 'GaleaDesktopModal.tsx'],
+      ['components', 'Modals', 'GaleaMonitorModal.tsx'],
+      ['components', 'Layout', 'GaleaMonitorLauncher.tsx'],
       ['utils', 'galeaStatusMessage.ts'],
     ];
     const keys = new Set<string>();
@@ -284,17 +363,28 @@ describe('Latvian', () => {
       const text = read(...rel);
       for (const m of text.matchAll(/\bt\(\s*'((?:\\.|[^'\\])*)'/g)) keys.add(m[1].replace(/\\'/g, "'"));
       // Option labels reach t() through a table: collect the tables' values.
-      for (const m of text.matchAll(/_LABELS: [^=]*= \{([\s\S]*?)\};/g)) {
+      for (const m of text.matchAll(/_(?:LABELS|HINTS): [^=]*= \{([\s\S]*?)\};/g)) {
         for (const v of m[1].matchAll(/: '((?:\\.|[^'\\])*)'/g)) keys.add(v[1]);
       }
       for (const m of text.matchAll(/FIXED_FILTER: [^=]*= \{([\s\S]*?)\};/g)) {
         for (const v of m[1].matchAll(/: '((?:\\.|[^'\\])*)'/g)) keys.add(v[1]);
       }
     }
-    expect(keys.size).toBeGreaterThan(40);
+    // The signal window's own words are among them: the five channel statuses.
+    for (const status of ['Mains noise', 'Noisy', 'No signal', 'At the limit']) expect(keys.has(status), status).toBe(true);
+    expect(keys.size).toBeGreaterThan(70);
     // Same word in both languages, or a unit/abbreviation that is not a word.
     const untranslated = [...keys].filter((k) => !shared.has(k) && !/^[\d.–\s]+Hz$|^0–1$/.test(k) && !ui[k]);
     expect(untranslated).toEqual([]);
+  });
+
+  it('the signal window\'s row titles are abbreviations, frequencies or words with an entry', () => {
+    for (const group of GALEA_TRACE_GROUPS) {
+      for (const text of [group.label, group.filter]) {
+        if (text === '' || /^[A-Z]{3}$|^X1–X6$|^[\d.–\s]+Hz$/.test(text)) continue;
+        expect(ui[text], text).toBeTruthy();
+      }
+    }
   });
 
   it('"Light" smoothing does not reuse the lamp\'s translation', () => {

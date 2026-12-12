@@ -39,6 +39,7 @@ import { buildPreviewShaderModule } from '@/engine/tslToPreviewHTML';
 import { RUST_TRANSPORT_CODES } from '@/llm/transport/tauriTransport';
 import { CHAT_TIMEOUTS, LIST_TIMEOUTS, type TransportTimeouts } from '@/llm/transport/fetchTransport';
 import * as galea from './galeaOutputs';
+import * as monitor from './galeaMonitor';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SRC = join(ROOT, 'src');
@@ -929,6 +930,7 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(rustStrings('MAINS')).toEqual([...galea.GALEA_MAINS]);
     expect(rustStrings('SMOOTHINGS')).toEqual([...galea.GALEA_SMOOTHINGS]);
     expect(rustStrings('RANGES')).toEqual([...galea.GALEA_RANGES]);
+    expect(rustStrings('MONITORS')).toEqual([...galea.GALEA_MONITORS]);
   });
 
   it('the config fields the webview sends are the ones Rust reads, camelCase', () => {
@@ -937,7 +939,7 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(args![1]).toContain('rename_all = "camelCase"');
     const fields = [...args![2].matchAll(/^\s*(\w+): String,/gm)].map((m) => m[1]);
     const camel = fields.map((f) => f.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())).sort();
-    const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50' };
+    const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50', monitor: 'off' };
     expect(camel).toEqual(Object.keys(sample).sort());
     // Every one is decoded through its enum; none is used as text.
     const decode = /fn decode\(args: &ConfigArgs\) -> Self \{([\s\S]*?)\n    \}/.exec(galeaRs);
@@ -949,7 +951,17 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(rustConst('FRAME_STATE', 'u8')).toBe(ipc.GALEA_FRAME_STATE);
     expect(rustConst('FRAME_VALUES', 'u8')).toBe(ipc.GALEA_FRAME_VALUES);
     expect(rustConst('FRAME_END', 'u8')).toBe(ipc.GALEA_FRAME_END);
-    expect(new Set([ipc.GALEA_FRAME_STATE, ipc.GALEA_FRAME_VALUES, ipc.GALEA_FRAME_END]).size).toBe(3);
+    expect(rustConst('FRAME_SIGNALS', 'u8')).toBe(ipc.GALEA_FRAME_SIGNALS);
+    expect(rustConst('FRAME_QUALITY', 'u8')).toBe(ipc.GALEA_FRAME_QUALITY);
+    expect(
+      new Set([
+        ipc.GALEA_FRAME_STATE,
+        ipc.GALEA_FRAME_VALUES,
+        ipc.GALEA_FRAME_END,
+        ipc.GALEA_FRAME_SIGNALS,
+        ipc.GALEA_FRAME_QUALITY,
+      ]).size,
+    ).toBe(5);
     expect(rustConst('STATE_SEARCHING', 'u8')).toBe(ipc.GALEA_STATE_SEARCHING);
     expect(rustConst('STATE_CONNECTING', 'u8')).toBe(ipc.GALEA_STATE_CONNECTING);
     expect(rustConst('STATE_STREAMING', 'u8')).toBe(ipc.GALEA_STATE_STREAMING);
@@ -997,6 +1009,43 @@ describe('the Galea bridge (galea.rs)', () => {
     }
     expect(galeaRs).toContain('const FORBIDDEN: &str = "E_FORBIDDEN";');
     expect(galeaRs).toContain('const FAILED: &str = "E_FAILED";');
+  });
+
+  /**
+   * The signal window (Modals/GaleaMonitorModal.tsx) reads two more frames.
+   * They are the stream's own, on the stream's own channel: the window is a
+   * SETTING the three commands already carry, never a command of its own, and
+   * its frames exist only while a stream that was started by the light runs.
+   */
+  it('the signal window\'s frames have one shape on both sides, and are sent only while it is open', () => {
+    expect(rustConst('EXG_COUNT', 'usize')).toBe(ipc.GALEA_EXG_COUNT);
+    expect(rustConst('TRACE_COUNT', 'usize')).toBe(ipc.GALEA_TRACE_COUNT);
+    expect(rustConst('QUALITY_FIELDS', 'usize')).toBe(ipc.GALEA_QUALITY_FIELDS);
+    expect(rustConst('QUALITY_OK', 'u8')).toBe(ipc.GALEA_QUALITY_OK);
+    expect(rustConst('QUALITY_MAINS', 'u8')).toBe(ipc.GALEA_QUALITY_MAINS);
+    expect(rustConst('QUALITY_NOISY', 'u8')).toBe(ipc.GALEA_QUALITY_NOISY);
+    expect(rustConst('QUALITY_FLAT', 'u8')).toBe(ipc.GALEA_QUALITY_FLAT);
+    expect(rustConst('QUALITY_RAILED', 'u8')).toBe(ipc.GALEA_QUALITY_RAILED);
+    // The sizes the session takes are the ones Rust builds — and each stays
+    // under the 1 KiB below which Tauri delivers channel messages in order.
+    expect(galeaRs).toContain('const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;');
+    expect(galeaRs).toContain('const QUALITY_FRAME_BYTES: usize = 1 + EXG_COUNT * QUALITY_FIELDS * 4;');
+    expect(galeaRs).toContain('const _: () = assert!(SIGNALS_FRAME_BYTES < 1024 && QUALITY_FRAME_BYTES < 1024);');
+    const session = readFileSync(join(ROOT, 'src', 'utils', 'galeaSession.ts'), 'utf8');
+    expect(session).toContain('const SIGNALS_FRAME_BYTES = 1 + 4 * 2 * GALEA_TRACE_COUNT;');
+    expect(session).toContain('const QUALITY_FRAME_BYTES = 1 + 4 * GALEA_QUALITY_FIELDS * GALEA_EXG_COUNT;');
+    // The traces the window names are the ones a SIGNALS frame carries.
+    expect(monitor.GALEA_TRACE_NAMES).toHaveLength(ipc.GALEA_TRACE_COUNT);
+    expect(rustConst('TRACE_PPG', 'usize')).toBe(monitor.GALEA_TRACE_NAMES.indexOf('PPG'));
+    expect(rustConst('TRACE_EDA', 'usize')).toBe(monitor.GALEA_TRACE_NAMES.indexOf('EDA'));
+    expect(rustConst('TRACE_GYRO', 'usize')).toBe(monitor.GALEA_TRACE_NAMES.indexOf('Gyro'));
+    // A monitor exists only for a configuration that asks for one, and both
+    // frames are built only from it: no monitor, no frame.
+    expect(shipped).toMatch(/fn monitor_for\(config: Config\) -> Option<Box<Monitor>> \{\s*\(config\.monitor == Monitoring::On\)\.then\(/);
+    expect([...shipped.matchAll(/signals_frame\(/g)]).toHaveLength(2); // the builder and its one caller
+    expect([...shipped.matchAll(/quality_frame\(/g)]).toHaveLength(2);
+    expect(shipped).toMatch(/if let Some\(monitor\) = &mut self\.pipeline\.monitor \{\s*emitter\.send\(signals_frame\(&monitor\.take_signals\(\)\)\);/);
+    expect(shipped).toMatch(/\.and_then\(\|monitor\| monitor\.take_quality\(\)\);\s*if let Some\(quality\) = quality \{\s*emitter\.send\(quality_frame\(&quality\)\);/);
   });
 
   it('the destination is a hand-parsed private IPv4 on the one port; loopback only under cfg(test)', () => {

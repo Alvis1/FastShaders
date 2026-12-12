@@ -33,6 +33,7 @@ import {
   getGaleaSource,
   getGaleaStatus,
   isGaleaActive,
+  openGaleaMonitor,
   setGaleaIp,
   setGaleaMains,
   setGaleaSource,
@@ -46,7 +47,7 @@ import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyl
  * The Galea node's settings, as compact as the choices allow:
  *
  *   Source [Galea ▾]  IP [            ]        (desktop app only)
- *   Streaming · 250 packets/s · battery 82 %
+ *   Streaming · 250 packets/s · battery 82 %     [Signals…]
  *   EEG    [2 of 6 ▾] [1–40 Hz + blink removal ▾] [All ▾]
  *   EMG    [1 of 7 ▾] [20–120 Hz envelope ▾]
  *   EOG    [0 of 3 ▾]  10 Hz low-pass
@@ -70,7 +71,10 @@ import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyl
  *   machine's preference (utils/galeaPrefs.ts), not the document's either.
  *
  * Nothing here can START a stream: a change only reconfigures (or, for Source
- * and IP, redirects) one that the arm light already started.
+ * and IP, redirects) one that the arm light already started. "Signals…" opens
+ * the signal window (Modals/GaleaMonitorModal.tsx), which only watches the
+ * running stream: it is drawn where a stream is possible at all (the desktop
+ * app, never a study session), and with nothing streaming it shows nothing.
  *
  * "N of M ▾" is a disclosure, not a new control: it opens that group's
  * outputs as ordinary checkbox rows under its line, one group at a time. A
@@ -208,6 +212,7 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
   const language = useAppStore((s) => s.language);
   const node = useAppStore((s) => s.nodes.find((n) => n.id === nodeId));
   const updateNodeData = useAppStore((s) => s.updateNodeData);
+  const closeContextMenu = useAppStore((s) => s.closeContextMenu);
   // The wired output sockets, as one value-comparable string (GaleaNode's rule).
   const wiredKey = useAppStore((s) => {
     let key = '';
@@ -318,6 +323,24 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
       <div style={{ ...rowStyle, ...hintStyle, paddingTop: 0 }} role="status">
         {statusLine()}
       </div>
+
+      {canStream && (
+        <div style={{ ...lineStyle, paddingTop: 0 }}>
+          <button
+            type="button"
+            className="nodrag"
+            style={discloseStyle}
+            title={t('Watch every sensor’s signal and how well each electrode sits. Opening it connects to nothing', language)}
+            onClick={() => {
+              // The window covers the app, so the menu under it closes — but
+              // only once the window really opened.
+              if (openGaleaMonitor()) closeContextMenu();
+            }}
+          >
+            {t('Signals…', language)}
+          </button>
+        </div>
+      )}
 
       {GALEA_GROUPS.map((group) => {
         const count = group.outputs.filter((o) => drawn.has(o)).length;
