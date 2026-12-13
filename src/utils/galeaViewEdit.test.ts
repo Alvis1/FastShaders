@@ -1,8 +1,9 @@
 /**
  * The signal page's one way into the graph (utils/galeaViewEdit.ts): one of
  * the Galea node's five document settings, its shown sockets, the sensors its
- * outputs are made from, or a group's band, written as the settings menu writes
- * them. Driven against the real store.
+ * outputs are made from, a group's band, or the compensation of electrode
+ * channels, written as the settings menu writes them. Driven against the real
+ * store.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { applyGaleaViewAsk } from './galeaViewEdit';
@@ -229,6 +230,89 @@ describe('applyGaleaViewAsk: a band', () => {
       ['motion', 10, 40],
     ] as Array<[GaleaBandGroup, number, number]>) {
       band(group, low, high);
+    }
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+    expect(useAppStore.getState().past).toHaveLength(0);
+  });
+});
+
+describe('applyGaleaViewAsk: compensation', () => {
+  const F1 = 1 << 8;
+  const F2 = 1 << 9;
+  const comp = (channels: number, ...terms: Array<[number, number]>) =>
+    applyGaleaViewAsk({ kind: 'compensation', channels, terms });
+
+  beforeEach(() => {
+    useAppStore.setState({
+      nodes: [makeNode('g1', GALEA_NODE_TYPE, { outputs: 'alpha,emg' }), makeNode('m1', 'multiply')],
+      edges: [makeEdge('g1', 'alpha', 'm1', 'a')],
+      past: [],
+      future: [],
+      ...HISTORY_IDLE,
+    });
+  });
+
+  it('writes the rows of every channel asked for as ONE undo entry, and touches no socket or wire', () => {
+    const edges = useAppStore.getState().edges;
+    // −32 % of EOG V and +10 % of C3, into F1 and F2 at once.
+    comp(F1 | F2, [5, -32], [10, 10]);
+    expect(galeaValues()).toEqual({
+      outputs: 'alpha,emg',
+      compensation: 'f1:eog_v:-32,f1:c3:10,f2:eog_v:-32,f2:c3:10',
+    });
+    expect(readGaleaSettings(galeaValues()).compensation).toEqual([
+      [8, 5, -32],
+      [8, 10, 10],
+      [9, 5, -32],
+      [9, 10, 10],
+    ]);
+    expect(useAppStore.getState().edges).toBe(edges);
+    expect(useAppStore.getState().past).toHaveLength(1);
+    useAppStore.getState().undo();
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+  });
+
+  it('a channel asked for gets exactly those rows, but one of itself; the others keep theirs', () => {
+    comp(F1, [5, -32]);
+    comp(F2, [24, -100]);
+    // The EEG mean into every EEG channel: F1 gets the mean, and F1 into F1 is no row.
+    comp(F1 | (1 << 10), [8, 20], [24, -100]);
+    expect(galeaValues().compensation).toBe('f1:avg:-100,f2:avg:-100,c3:f1:20,c3:avg:-100');
+  });
+
+  it('no rows clears those channels, and none left is the key deleted', () => {
+    comp(F1 | F2, [24, -100]);
+    comp(F1);
+    expect(galeaValues().compensation).toBe('f2:avg:-100');
+    comp(F2);
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+    expect(useAppStore.getState().past).toHaveLength(3);
+  });
+
+  it('asking again for what the node holds leaves no undo entry', () => {
+    comp(F1, [5, -32]);
+    comp(F1, [5, -32]);
+    comp(F2);
+    expect(useAppStore.getState().past).toHaveLength(1);
+  });
+
+  it('a request that is no request writes nothing', () => {
+    for (const [channels, terms] of [
+      [0, [[5, -32]]],
+      [1 << 18, [[5, -32]]], // X1 feeds no output
+      [1 << 24, [[5, -32]]], // the pulse wave is not an electrode
+      [NaN, [[5, -32]]],
+      [F1, [[5, 0]]],
+      [F1, [[5, 201]]],
+      [F1, [[5, -201]]],
+      [F1, [[5, 1.5]]],
+      [F1, [[25, 10]]],
+      [F1, [[-1, 10]]],
+      [F1, [[10, 10], [5, 10]]], // sources must rise
+      [F1, [[5, 10], [5, 20]]], // never one twice
+      [F1, [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5]]], // five rows
+    ] as Array<[number, Array<[number, number]>]>) {
+      comp(channels, ...terms);
     }
     expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
     expect(useAppStore.getState().past).toHaveLength(0);

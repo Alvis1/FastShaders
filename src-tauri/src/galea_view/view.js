@@ -155,7 +155,37 @@ const LV = {
   "X1–X6 feed no output, so there is nothing to switch.": "Ieejas X1–X6 nedod datus nevienai izejai, tāpēc šeit nav ko pārslēgt.",
   "Use all or none of this group’s sensors.": "Izmantot visus vai nevienu no šīs grupas sensoriem.",
   "{n} of {m} sensors are used": "Izmanto {n} no {m} sensoriem",
-  "None of the sensors this output is made from is used, so it reads 0.": "Netiek izmantots neviens no sensoriem, no kuriem veido šo izeju, tāpēc tā rāda 0."
+  "None of the sensors this output is made from is used, so it reads 0.": "Netiek izmantots neviens no sensoriem, no kuriem veido šo izeju, tāpēc tā rāda 0.",
+  "EEG avg": "EEG vid.",
+  "Write it as {s} − 30% EOG V + 10% C3": "Rakstiet tā: {s} − 30% EOG V + 10% C3",
+  "The left side can only be {s}.": "Kreisajā pusē var būt tikai {s}.",
+  "Name the signal after its share, as 30% EOG V.": "Aiz daļas uzrakstiet signāla nosaukumu, piemēram, 30% EOG V.",
+  "“{x}” is not a signal. Write a sensor’s name as the list shows it, or EEG avg.": "“{x}” nav signāls. Rakstiet sensora nosaukumu tā, kā to rāda saraksts, vai EEG vid.",
+  "{s} cannot take a share of itself.": "{s} nevar ņemt daļu pats no sevis.",
+  "{x} is there twice.": "{x} ir uzrakstīts divreiz.",
+  "Whole percents only, as 32%.": "Tikai veseli procenti, piemēram, 32%.",
+  "0 % does nothing: leave it out.": "0 % neko nemaina: izlaidiet to.",
+  "At most 200 % a signal.": "Ne vairāk kā 200 % no katra signāla.",
+  "At most 4 signals.": "Ne vairāk kā 4 signāli.",
+  "Compensation": "Kompensācija",
+  "A share of other signals added or taken away before any filter, to take out what leaks into this sensor. A change made here changes the node in FastShaders.": "Citu signālu daļa, ko pieskaita vai atņem pirms jebkura filtra, lai noņemtu to, kas no tiem iekļūst šajā sensorā. Ja to maina šeit, mainās arī mezgls programmā FastShaders.",
+  "The same rows as one line, as F1 − 30% EOG V + 10% C3. Enter applies it.": "Tās pašas rindas kā viena formula, piemēram, F1 − 30% EOG V + 10% C3. Nospiediet Enter, lai to piemērotu.",
+  "As a formula": "Kā formula",
+  "+ Add a signal": "+ Pievienot signālu",
+  "Average reference": "Vidējā atsauce",
+  "Clear": "Notīrīt",
+  "Add a row: 10 % of another signal taken away. Then set the share.": "Pievienot rindu, kas atņem 10 % cita signāla. Pēc tam iestatiet daļu.",
+  "Take away the mean of the EEG sensors in use: what all of them pick up.": "Atņemt izmantoto EEG sensoru vidējo: to, ko uztver visi sensori.",
+  "Give every used sensor of this group these rows. A sensor never takes a share of itself.": "Iestatīt šīs rindas visiem izmantotajiem šīs grupas sensoriem. Sensors nekad neņem daļu pats no sevis.",
+  "Remove this sensor’s compensation.": "Noņemt šī sensora kompensāciju.",
+  "Share, %": "Daļa, %",
+  "Minus takes away, plus adds: −200 % to +200 %, whole percents.": "Mīnuss atņem, pluss pieskaita: no −200 % līdz +200 %, veselos procentos.",
+  "Signal": "Signāls",
+  "Remove this row": "Noņemt šo rindu",
+  "From −200 % to +200 %, whole percents.": "No −200 % līdz +200 %, veselos procentos.",
+  "Grey line: the trace without compensation.": "Pelēkā līnija: līkne bez kompensācijas.",
+  "Blink removal runs on this sensor as well.": "Šim sensoram darbojas arī mirkšķu noņemšana.",
+  "Same for all {g}": "Tāpat visiem {g} sensoriem"
 };
 /* LV-END */
 const said = (text) => (LANG === 'lv' && Object.prototype.hasOwnProperty.call(LV, text) ? LV[text] : text);
@@ -167,8 +197,10 @@ const T = (text) => text;
 // ------------------------------------------------------------------ the wire
 // Tags and sizes: galea.rs `FRAME_*` (the app's contract test holds both).
 const FRAME_STATE = 1, FRAME_VALUES = 2, FRAME_END = 3, FRAME_SIGNALS = 4, FRAME_QUALITY = 5,
-  FRAME_RAW = 6, FRAME_CONFIG = 7, FRAME_IDLE = 8;
+  FRAME_RAW = 6, FRAME_CONFIG = 7, FRAME_IDLE = 8, FRAME_BEFORE = 10;
 const OUTPUT_COUNT = 22, TRACE_COUNT = 27, EXG_COUNT = 24, QUALITY_FIELDS = 5;
+/** The compensation rows one channel may have: galea.rs `COMP_MAX_ROWS`. */
+const COMP_MAX_ROWS = 4;
 const FRAME_BYTES = new Map([
   [FRAME_STATE, 10],
   [FRAME_VALUES, 1 + 4 * OUTPUT_COUNT],
@@ -176,9 +208,11 @@ const FRAME_BYTES = new Map([
   [FRAME_SIGNALS, 1 + 8 * TRACE_COUNT],
   [FRAME_QUALITY, 1 + 4 * QUALITY_FIELDS * EXG_COUNT],
   [FRAME_RAW, 1 + 8 * EXG_COUNT],
-  // The source, the six settings, three masks and five bands.
-  [FRAME_CONFIG, 40],
+  // The source, the six settings, three masks, five bands, then every
+  // electrode channel's four compensation slots of three bytes.
+  [FRAME_CONFIG, 40 + EXG_COUNT * COMP_MAX_ROWS * 3],
   [FRAME_IDLE, 1],
+  [FRAME_BEFORE, 1 + 8 * EXG_COUNT],
 ]);
 const STATE_SEARCHING = 1, STATE_CONNECTING = 2, STATE_STREAMING = 3, STATE_SILENT = 4;
 /** Every output's bit in a mask: bit i is the i-th value of a VALUES frame. */
@@ -193,6 +227,19 @@ const ASK_SENSORS = 17;
  *  edge in tenths of a hertz, two bytes each, low byte first; 0, 0 is the
  *  group's own band. */
 const ASK_BAND = 18;
+/** The first byte of a request for compensation: galea.rs `ASK_COMP`. The
+ *  channels it is for follow (a mask, four bytes, low byte first), then how
+ *  many rows, then each row: its source and its weight in whole percent, two
+ *  bytes, low byte first, signed. Every channel in the mask gets those rows. */
+const ASK_COMP = 19;
+/** The channels compensation may change: the 18 electrode channels an output
+ *  is made from (galea.rs `COMP_TARGET_MASK`). */
+const COMP_TARGET_MASK = 0x3ffff;
+/** The sources after the 24 electrode channels: the mean of the EEG channels
+ *  the outputs are made from (galea.rs `COMP_AVG`). */
+const COMP_AVG = 24;
+/** The largest weight, in percent either way: galea.rs `COMP_MAX_PERCENT`. */
+const COMP_MAX_PERCENT = 200;
 /** The groups with a band, in a band request's and a CONFIG frame's order,
  *  each one's own band and its highest upper edge, all in tenths of a hertz
  *  (galea.rs `BAND_GROUPS`, `BAND_PRESETS`, `BAND_TOPS`). */
@@ -356,6 +403,9 @@ const sig = {
   high: new Float32Array(TRACE_COUNT * COLS).fill(NaN),
   rawLow: new Float32Array(EXG_COUNT * COLS).fill(NaN),
   rawHigh: new Float32Array(EXG_COUNT * COLS).fill(NaN),
+  // A compensated channel's Filtered trace without its compensation.
+  beforeLow: new Float32Array(EXG_COUNT * COLS).fill(NaN),
+  beforeHigh: new Float32Array(EXG_COUNT * COLS).fill(NaN),
   head: 0,
   gap: true,
 };
@@ -377,6 +427,7 @@ const view = {
   wired: 0,             // the outputs that carry a wire, a mask
   sensorsOff: 0,        // the sensors the outputs are not made from, a mask
   bands: BAND_GROUPS.map(() => [0, 0]), // each group's band in tenths of a hertz; [0, 0] its own
+  comp: Array.from({ length: EXG_COUNT }, () => []), // each channel's [source, percent] rows
   quality: null,        // per EXG channel [status, offset, raw, filtered, share]
   raw: false,
   paused: false,
@@ -396,6 +447,8 @@ function signalGap() {
     if (trace < EXG_COUNT) {
       sig.rawLow[trace * COLS + sig.head] = NaN;
       sig.rawHigh[trace * COLS + sig.head] = NaN;
+      sig.beforeLow[trace * COLS + sig.head] = NaN;
+      sig.beforeHigh[trace * COLS + sig.head] = NaN;
     }
   }
   sig.head = (sig.head + 1) % COLS;
@@ -454,6 +507,8 @@ function onFrame(tag, data) {
         if (trace < EXG_COUNT) {
           sig.rawLow[trace * COLS + sig.head] = NaN;
           sig.rawHigh[trace * COLS + sig.head] = NaN;
+          sig.beforeLow[trace * COLS + sig.head] = NaN;
+          sig.beforeHigh[trace * COLS + sig.head] = NaN;
         }
       }
       sig.head = (sig.head + 1) % COLS;
@@ -468,6 +523,18 @@ function onFrame(tag, data) {
       for (let k = 0; k < EXG_COUNT; k++) {
         sig.rawLow[k * COLS + at] = finite(data.getFloat32(1 + 8 * k, true));
         sig.rawHigh[k * COLS + at] = finite(data.getFloat32(5 + 8 * k, true));
+      }
+      stale = true;
+      break;
+    }
+    case FRAME_BEFORE: {
+      // As RAW: the column the SIGNALS frame before it wrote. Sent only while
+      // some channel is compensated; one without compensation reads 0, 0.
+      if (view.paused || sig.gap) break;
+      const at = column(sig.head, 0);
+      for (let k = 0; k < EXG_COUNT; k++) {
+        sig.beforeLow[k * COLS + at] = finite(data.getFloat32(1 + 8 * k, true));
+        sig.beforeHigh[k * COLS + at] = finite(data.getFloat32(5 + 8 * k, true));
       }
       stale = true;
       break;
@@ -496,6 +563,17 @@ function onFrame(tag, data) {
       view.bands = BAND_GROUPS.map((_, g) => {
         const band = [data.getUint16(14 + SETTINGS.length + 4 * g, true), data.getUint16(16 + SETTINGS.length + 4 * g, true)];
         return validBand(g, band) && !sameBand(band, BAND_PRESETS[g]) ? band : [0, 0];
+      });
+      // Each channel's four slots: a source and a weight, or 255 when empty.
+      // A slot that is no row this channel may have is left out.
+      view.comp = Array.from({ length: EXG_COUNT }, (_, k) => {
+        const rows = [];
+        for (let slot = 0; slot < COMP_MAX_ROWS; slot++) {
+          const at = 40 + 3 * (k * COMP_MAX_ROWS + slot);
+          const source = data.getUint8(at), percent = data.getInt16(at + 1, true);
+          if (compChannel(k) && source <= COMP_AVG && source !== k && validPercent(percent)) rows.push([source, percent]);
+        }
+        return rows;
       });
       view.session = true;
       view.config = config;
@@ -571,10 +649,11 @@ setInterval(() => {
 
 /** Ask FastShaders to change the node: a filter `[field, value]`, the
  *  sockets `[ASK_SOCKETS, mask in three bytes]`, the sensors
- *  `[ASK_SENSORS, mask of the sensors left out in four bytes]` or a band
- *  `[ASK_BAND, group, two edges in two bytes each]`. Whole numbers of a fixed
- *  length, nothing else. The page shows the change once the app's CONFIG
- *  frame confirms it. */
+ *  `[ASK_SENSORS, mask of the sensors left out in four bytes]`, a band
+ *  `[ASK_BAND, group, two edges in two bytes each]` or a compensation
+ *  `[ASK_COMP, mask in four bytes, n, n × (source, weight in two bytes)]`.
+ *  Whole numbers whose first bytes fix the length, nothing else. The page
+ *  shows the change once the app's CONFIG frame confirms it. */
 let asked = 0;
 async function ask(bytes) {
   const mine = ++asked;
@@ -766,6 +845,8 @@ class Plot {
     this.row = row;
     this.w = 0;
     this.h = 0;
+    /** A scale of its own; a row's plot draws at the row's. */
+    this.scale = null;
     plots.set(canvas, this);
     plotSizes.observe(canvas);
     canvas.addEventListener('mousemove', (event) => {
@@ -801,25 +882,30 @@ class Plot {
       c.moveTo(x, 0); c.lineTo(x, H);
     }
     c.stroke();
-    const scale = row.scale;
+    const scale = this.scale || row.scale;
     if (scale) {
       const lo = scale.lo, span = scale.hi - scale.lo, y0 = 1, yh = H - 2;
       const yOf = (v) => { const y = y0 + (1 - (v - lo) / span) * yh; return y < y0 ? y0 : y > y0 + yh ? y0 + yh : y; };
-      c.strokeStyle = K[row.group.color]; c.lineWidth = H < 22 ? 1 : 1.5; c.lineJoin = 'round';
-      c.beginPath();
-      let pen = false, last = 0;
-      for (let k = count - 1; k >= 0; k--) {
-        const at = base + column(sig.head, k), a = lows[at], b = highs[at];
-        if (!(a === a) || !(b === b)) { pen = false; continue; }
-        const x = (1 - k / count) * W, ya = yOf(a), yb = yOf(b);
-        // A column is a range: the line runs through both its ends, the
-        // nearer one first.
-        const first = !pen || Math.abs(ya - last) <= Math.abs(yb - last) ? ya : yb, second = first === ya ? yb : ya;
-        if (pen) c.lineTo(x, first); else { c.moveTo(x, first); pen = true; }
-        if (second !== first) c.lineTo(x, second);
-        last = second;
-      }
-      c.stroke();
+      const trace = (los, his, color, width) => {
+        c.strokeStyle = color; c.lineWidth = width; c.lineJoin = 'round';
+        c.beginPath();
+        let pen = false, last = 0;
+        for (let k = count - 1; k >= 0; k--) {
+          const at = base + column(sig.head, k), a = los[at], b = his[at];
+          if (!(a === a) || !(b === b)) { pen = false; continue; }
+          const x = (1 - k / count) * W, ya = yOf(a), yb = yOf(b);
+          // A column is a range: the line runs through both its ends, the
+          // nearer one first.
+          const first = !pen || Math.abs(ya - last) <= Math.abs(yb - last) ? ya : yb, second = first === ya ? yb : ya;
+          if (pen) c.lineTo(x, first); else { c.moveTo(x, first); pen = true; }
+          if (second !== first) c.lineTo(x, second);
+          last = second;
+        }
+        c.stroke();
+      };
+      // The larger trace of a compensated sensor: grey without it, behind.
+      if (this === big && beforeShown(row)) trace(sig.beforeLow, sig.beforeHigh, K.ink2, 1);
+      trace(lows, highs, K[row.group.color], H < 22 ? 1 : 1.5);
     }
     if (hover && hover.plot === this) {
       const x = Math.round(hover.x) + 0.5;
@@ -851,9 +937,13 @@ function showTip() {
   tip.style.transform = 'translate(' + Math.round(left) + 'px,' + Math.round(top) + 'px)';
 }
 
+/** Whether a sensor's larger trace draws its line without compensation. */
+function beforeShown(row) {
+  return !view.raw && !!view.config && compChannel(row.trace) && view.comp[row.trace].length > 0;
+}
+
 /** A row's scale in words: `±17.1 µV`, or the range it is drawn over. */
-function scaleText(row) {
-  const scale = row.scale;
+function scaleText(row, scale = row.scale) {
   if (!scale) return '';
   const suffix = row.group.unit ? ' ' + row.group.unit : '';
   return (scale.half !== undefined ? '±' + fmt(scale.half) : fmt(scale.lo) + '–' + fmt(scale.hi)) + suffix;
@@ -1005,6 +1095,9 @@ function buildRow(band, trace) {
     sensorsTicked(band);
   });
   const name = el('span', 'name', row.name), canvas = el('canvas');
+  // A compensated sensor: how many rows, after its name.
+  row.compEl = el('span', 'cmark');
+  name.append(row.compEl);
   name.title = t('Numbers and a larger trace');
   name.tabIndex = 0;
   name.setAttribute('role', 'button');
@@ -1283,14 +1376,12 @@ const fitter = new ResizeObserver(fit);
 fitter.observe(main);
 bands.forEach((band) => fitter.observe(band.head));
 
-/** Twice a second: each row's scale, from what is on screen. */
-function rescale() {
+/** A trace's scale over what is on screen of `pairs` (low and high arrays). */
+function scaleOver(group, base, pairs) {
   const count = view.win * FRAME_HZ;
-  for (const row of rows) {
-    const group = row.group, raw = view.raw && group.exg;
-    const lows = raw ? sig.rawLow : sig.low, highs = raw ? sig.rawHigh : sig.high, base = row.trace * COLS;
-    let lo = Infinity, hi = -Infinity;
-    const sizes = [];
+  let lo = Infinity, hi = -Infinity;
+  const sizes = [];
+  for (const [lows, highs] of pairs) {
     for (let k = 0; k < count; k += 2) {
       const at = base + column(sig.head, k), a = lows[at], b = highs[at];
       if (!(a === a) || !(b === b)) continue;
@@ -1298,18 +1389,29 @@ function rescale() {
       if (b > hi) hi = b;
       sizes.push(Math.max(Math.abs(a), Math.abs(b)));
     }
-    if (!sizes.length) row.scale = null;
-    else if (group.mode === 'centred') {
-      sizes.sort((x, y) => x - y);
-      const half = Math.max(group.min, 1.6 * sizes[Math.floor(sizes.length * 0.98)]);
-      row.scale = { lo: -half, hi: half, half };
-    } else {
-      const pad = Math.max((hi - lo) * 0.12, group.min / 2 - (hi - lo) / 2);
-      row.scale = group.mode === 'zero' ? { lo: 0, hi: Math.max(hi + pad, group.min) } : { lo: lo - pad, hi: hi + pad };
-    }
+  }
+  if (!sizes.length) return null;
+  if (group.mode === 'centred') {
+    sizes.sort((x, y) => x - y);
+    const half = Math.max(group.min, 1.6 * sizes[Math.floor(sizes.length * 0.98)]);
+    return { lo: -half, hi: half, half };
+  }
+  const pad = Math.max((hi - lo) * 0.12, group.min / 2 - (hi - lo) / 2);
+  return group.mode === 'zero' ? { lo: 0, hi: Math.max(hi + pad, group.min) } : { lo: lo - pad, hi: hi + pad };
+}
+
+/** Twice a second: each row's scale, from what is on screen. The larger
+ *  trace of a compensated sensor takes in its grey line too. */
+function rescale() {
+  for (const row of rows) {
+    const raw = view.raw && row.group.exg;
+    row.scale = scaleOver(row.group, row.trace * COLS, [raw ? [sig.rawLow, sig.rawHigh] : [sig.low, sig.high]]);
     row.scaleEl.textContent = scaleText(row);
   }
-  bigScale.textContent = picked ? scaleText(picked) : '';
+  big.scale = picked && beforeShown(picked)
+    ? scaleOver(picked.group, picked.trace * COLS, [[sig.low, sig.high], [sig.beforeLow, sig.beforeHigh]])
+    : null;
+  bigScale.textContent = picked ? scaleText(picked, big.scale || picked.scale) : '';
   stale = true;
 }
 setInterval(rescale, 500);
@@ -1381,6 +1483,330 @@ bigRow.append(bigCanvas, bigScale);
 insp.append(inspHead, closeBtn, bigRow);
 const big = new Plot(bigCanvas, null);
 
+// ------------------------------------------------------------------ compensation
+// A share of other signals added to or taken from an electrode channel before
+// any filter, to take out what leaks into it (an eye movement on F1, the
+// reference on every EEG electrode). Rows, or the same rows as one formula
+// line. Each change is one request, so one undo step in FastShaders.
+
+/** Whether trace `k` is a channel compensation may change. */
+function compChannel(k) {
+  return k >= 0 && k < EXG_COUNT && (COMP_TARGET_MASK & (1 << k)) !== 0;
+}
+/** A weight a row may have: a whole percent, not 0, at most 200 either way. */
+function validPercent(p) {
+  return Number.isInteger(p) && p !== 0 && Math.abs(p) <= COMP_MAX_PERCENT;
+}
+function sourceName(s) {
+  return s === COMP_AVG ? t('EEG avg') : NAMES[s];
+}
+/** A channel's rows as one line: `F1 − 32% EOG V + 10% C3`. */
+function formulaText(k, list) {
+  return NAMES[k] + list.map(([s, p]) => (p < 0 ? ' − ' : ' + ') + Math.abs(p) + '% ' + sourceName(s)).join('');
+}
+/** A name as a formula may write it: letters and digits only, any case, so
+ *  `EOG V`, `eog_v` and `EOGV` are one. */
+const nameKey = (text) => text.toLowerCase().replace(/[\s_.]/g, '');
+const SOURCE_KEYS = new Map();
+NAMES.slice(0, EXG_COUNT).forEach((name, s) => SOURCE_KEYS.set(nameKey(name), s));
+for (const word of ['EEG avg', 'avg', 'EEG average', 'average', 'EEG mean', 'mean', 'EEG vidējais', 'vidējais', t('EEG avg')]) {
+  SOURCE_KEYS.set(nameKey(word), COMP_AVG);
+}
+const TERM = /^(?:(\d{1,4}(?:\.\d{1,4})?)\s*(%)?\s*\*?\s*)?(.+)$/;
+
+/**
+ * A formula line read into channel `k`'s rows, or what to write instead. The
+ * line is only ever read here: what is asked for is the rows, as numbers.
+ * Takes `F1 - 30% EOG V`, `F1 - 0.3*EOGV`, `F1 = F1 − 0.3·EOG V`, `- 30% EOG V`
+ * and a comma for the decimal point.
+ */
+function parseFormula(text, k) {
+  const me = NAMES[k];
+  const syntax = { error: t('Write it as {s} − 30% EOG V + 10% C3').replace('{s}', me) };
+  let line = text.replace(/[−–—]/g, '-').replace(/[·×⋅]/g, '*').replace(/(\d),(\d)/g, '$1.$2').trim();
+  const sides = line.split('=');
+  if (sides.length > 2) return syntax;
+  if (sides.length === 2) {
+    if (nameKey(sides[0]) !== nameKey(me)) return { error: t('The left side can only be {s}.').replace('{s}', me) };
+    line = sides[1].trim();
+    if (nameKey(line.split(/[+-]/)[0]) !== nameKey(me)) return syntax;
+  }
+  const terms = [];
+  for (let at = 0; at < line.length;) {
+    let sign = 0;
+    if (line[at] === '+' || line[at] === '-') {
+      sign = line[at] === '-' ? -1 : 1;
+      at++;
+    }
+    let end = at;
+    while (end < line.length && line[end] !== '+' && line[end] !== '-') end++;
+    const body = line.slice(at, end).trim();
+    if (!body) return syntax;
+    terms.push({ sign, body });
+    at = end;
+  }
+  const list = [];
+  for (const [i, term] of terms.entries()) {
+    if (/^[\d.]+\s*%?$/.test(term.body)) return { error: t('Name the signal after its share, as 30% EOG V.') };
+    const m = TERM.exec(term.body);
+    if (!m) return syntax;
+    const name = m[3].trim(), source = SOURCE_KEYS.get(nameKey(name));
+    // The sensor itself, first and as it is: the line as it is written.
+    if (i === 0 && !term.sign && !m[1] && nameKey(name) === nameKey(me)) continue;
+    if (i === 0 && !term.sign && !m[1] && source !== undefined) return { error: t('The left side can only be {s}.').replace('{s}', me) };
+    if (source === undefined) return { error: t('“{x}” is not a signal. Write a sensor’s name as the list shows it, or EEG avg.').replace('{x}', name) };
+    if (source === k) return { error: t('{s} cannot take a share of itself.').replace('{s}', me) };
+    if (list.some((row) => row[0] === source)) return { error: t('{x} is there twice.').replace('{x}', sourceName(source)) };
+    let p = m[1] === undefined ? 100 : Number(m[1]) * (m[2] ? 1 : 100);
+    if (Math.abs(p - Math.round(p)) > 1e-6) return { error: t('Whole percents only, as 32%.') };
+    p = Math.round(p) * (term.sign || 1);
+    if (p === 0) return { error: t('0 % does nothing: leave it out.') };
+    if (Math.abs(p) > COMP_MAX_PERCENT) return { error: t('At most 200 % a signal.') };
+    list.push([source, p]);
+  }
+  if (list.length > COMP_MAX_ROWS) return { error: t('At most 4 signals.') };
+  return { rows: list.sort((a, b) => a[0] - b[0]) };
+}
+
+/** Ask for every channel in `mask` to get exactly `list`'s rows (a channel
+ *  never takes a share of itself: Rust leaves that row out). One request. */
+function askComp(mask, list) {
+  const sorted = [...list].sort((a, b) => a[0] - b[0]);
+  if (!mask || (mask & ~COMP_TARGET_MASK) !== 0 || sorted.length > COMP_MAX_ROWS) return;
+  for (const [i, [source, percent]] of sorted.entries()) {
+    if (source > COMP_AVG || !validPercent(percent) || (i && sorted[i - 1][0] === source)) return;
+  }
+  const bytes = [ASK_COMP, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255, (mask >>> 24) & 255, sorted.length];
+  for (const [source, percent] of sorted) bytes.push(source, percent & 255, (percent >> 8) & 255);
+  ask(bytes);
+}
+
+const compBox = el('div', 'comp'), compHead = el('div', 'chead');
+const compTitle = el('b', null, t('Compensation'));
+compTitle.title = t('A share of other signals added or taken away before any filter, to take out what leaks into this sensor. A change made here changes the node in FastShaders.');
+const compNote = el('span', 'dim'), compMsg = el('span', 'msg');
+compMsg.setAttribute('role', 'status');
+compHead.append(compTitle, compNote, compMsg);
+const compRows = el('div', 'crows');
+const formLine = el('div', 'cform'), formula = el('input'), formMsg = el('span', 'msg');
+formula.type = 'text';
+formula.id = 'formula';
+formula.maxLength = 120;
+formula.autocomplete = 'off';
+formula.spellcheck = false;
+formula.title = t('The same rows as one line, as F1 − 30% EOG V + 10% C3. Enter applies it.');
+formMsg.setAttribute('role', 'status');
+const formLabel = el('label', null, t('As a formula'));
+formLabel.htmlFor = 'formula';
+formLine.append(formLabel, formula, formMsg);
+const compBtns = el('div', 'cbtns');
+const addBtn = el('button', null, t('+ Add a signal')), avgBtn = el('button', null, t('Average reference'));
+const allBtn = el('button'), clearBtn = el('button', null, t('Clear'));
+addBtn.title = t('Add a row: 10 % of another signal taken away. Then set the share.');
+avgBtn.title = t('Take away the mean of the EEG sensors in use: what all of them pick up.');
+allBtn.title = t('Give every used sensor of this group these rows. A sensor never takes a share of itself.');
+clearBtn.title = t('Remove this sensor’s compensation.');
+compBtns.append(addBtn, avgBtn, allBtn, clearBtn);
+compBox.append(compHead, compRows, formLine, compBtns);
+insp.append(compBox);
+
+/** What the picked channel's controls show: `lines` are the rows' controls,
+ *  `shape` the channel and how many rows they were built for, `typed` the
+ *  formula holding text not yet read. */
+const comp = { lines: [], shape: '', typed: false };
+
+/** The picked channel's rows in force, and its bit. */
+const compOf = () => (picked && view.config ? view.comp[picked.trace] : []);
+const compBit = () => 1 << picked.trace;
+
+/** Channel `k`'s rows in force with row `i` set to `[source, percent]`. */
+function askRow(i, source, percent) {
+  const list = compOf().map((row) => [...row]);
+  list[i] = [source, percent];
+  askComp(compBit(), list);
+}
+
+/** A weight as typed: `-32`, `−32 %`, `+5`; null for anything else. */
+function readPercent(text) {
+  const m = /^\s*([+\-−]?)\s*(\d{1,3})\s*%?\s*$/.exec(text);
+  return m ? (m[1] && m[1] !== '+' ? -1 : 1) * Number(m[2]) : null;
+}
+const signed = (p) => (p < 0 ? '−' : '+') + Math.abs(p);
+
+/** One row's controls: its weight typed or dragged, its source, ×. */
+function buildCompLine() {
+  const line = { typing: false, dragging: false, timer: 0, optKey: '' };
+  line.el = el('div', 'crow');
+  line.num = el('input');
+  line.num.type = 'text';
+  line.num.maxLength = 6;
+  line.num.autocomplete = 'off';
+  line.num.setAttribute('aria-label', t('Share, %'));
+  line.num.title = t('Minus takes away, plus adds: −200 % to +200 %, whole percents.');
+  line.source = el('select');
+  line.source.setAttribute('aria-label', t('Signal'));
+  line.slider = el('input');
+  line.slider.type = 'range';
+  line.slider.min = String(-COMP_MAX_PERCENT);
+  line.slider.max = String(COMP_MAX_PERCENT);
+  line.slider.step = '1';
+  line.slider.setAttribute('aria-label', t('Share, %'));
+  line.del = el('button', 'reset', '×');
+  line.del.title = t('Remove this row');
+  line.del.setAttribute('aria-label', t('Remove this row'));
+  const index = () => comp.lines.indexOf(line);
+  const commit = (p) => {
+    const i = index(), row = compOf()[i];
+    if (!row) return;
+    if (!validPercent(p)) {
+      compMsg.textContent = p === 0 ? t('0 % does nothing: leave it out.') : t('From −200 % to +200 %, whole percents.');
+      line.num.classList.add('bad');
+      return;
+    }
+    compMsg.textContent = '';
+    line.num.classList.remove('bad');
+    if (p !== row[1]) askRow(i, row[0], p);
+  };
+  line.num.addEventListener('input', () => { line.typing = true; });
+  line.num.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { line.typing = false; commit(readPercent(line.num.value)); }
+    else if (event.key === 'Escape') { event.stopPropagation(); line.typing = false; showComp(); }
+  });
+  line.num.addEventListener('focusout', () => { if (line.typing) { line.typing = false; commit(readPercent(line.num.value)); } });
+  // The slider shows its share as it moves, and asks once it is let go: one
+  // undo step per drag, and the keys' run of steps is one too.
+  line.slider.addEventListener('input', () => {
+    line.dragging = true;
+    line.num.value = signed(Number(line.slider.value));
+  });
+  line.slider.addEventListener('change', () => {
+    clearTimeout(line.timer);
+    line.timer = setTimeout(() => {
+      line.dragging = false;
+      const p = Number(line.slider.value);
+      if (p === 0) { compMsg.textContent = t('0 % does nothing: leave it out.'); showComp(); return; }
+      commit(p);
+    }, 300);
+  });
+  line.source.addEventListener('change', () => {
+    const i = index(), row = compOf()[i];
+    if (row) askRow(i, Number(line.source.value), row[1]);
+  });
+  line.del.addEventListener('click', () => {
+    const i = index();
+    askComp(compBit(), compOf().filter((_, j) => j !== i));
+  });
+  line.el.append(line.num, el('span', 'dim', '%'), line.source, line.slider, line.del);
+  return line;
+}
+
+/** Row `i` of channel `k` from `list`, unless it is being typed or dragged. */
+function fillCompLine(line, k, list, i, live) {
+  const [source, percent] = list[i];
+  // A source no other row has: each signal once.
+  const taken = new Set(list.filter((_, j) => j !== i).map((row) => row[0]));
+  const free = [];
+  for (let s = 0; s <= COMP_AVG; s++) if (s !== k && !taken.has(s)) free.push(s);
+  const key = free.join(',');
+  if (key !== line.optKey) {
+    line.optKey = key;
+    line.source.textContent = '';
+    for (const s of free) line.source.append(new Option(sourceName(s), String(s)));
+  }
+  line.source.value = String(source);
+  if (!line.typing && !line.dragging) {
+    line.num.value = signed(percent);
+    line.num.classList.remove('bad');
+    line.slider.value = String(percent);
+  }
+  line.num.disabled = line.source.disabled = line.slider.disabled = line.del.disabled = !live;
+}
+
+/** The ± mark on each compensated sensor's row, and the picked sensor's
+ *  compensation, from the last CONFIG frame. */
+function showComp() {
+  for (const row of rows) {
+    const list = view.config && compChannel(row.trace) ? view.comp[row.trace] : [];
+    row.compEl.textContent = list.length ? '±' + list.length : '';
+    row.compEl.title = list.length ? formulaText(row.trace, list) : '';
+  }
+  const on = !!picked && compChannel(picked.trace);
+  compBox.hidden = !on;
+  if (!on) return;
+  const k = picked.trace, list = compOf(), live = !!view.config && view.linked;
+  const shape = k + ':' + list.length;
+  if (shape !== comp.shape) {
+    comp.shape = shape;
+    comp.lines = list.map(() => buildCompLine());
+    compRows.textContent = '';
+    for (const line of comp.lines) compRows.append(line.el);
+  }
+  comp.lines.forEach((line, i) => fillCompLine(line, k, list, i, live));
+  if (!comp.typed) {
+    formula.value = formulaText(k, list);
+    formula.classList.remove('bad');
+    formMsg.textContent = '';
+  }
+  formula.disabled = !live;
+  const notes = [];
+  if (list.length && !view.raw) notes.push(t('Grey line: the trace without compensation.'));
+  // F1 and F2 are the blink filter's: it runs on what this leaves.
+  if ((k === 8 || k === 9) && view.config && view.config[1 + SET_EEG_FILTER] === 0) notes.push(t('Blink removal runs on this sensor as well.'));
+  compNote.textContent = notes.join(' ');
+  const eeg = picked.group.id === 'eeg';
+  const avg = list.find((row) => row[0] === COMP_AVG);
+  avgBtn.hidden = !eeg;
+  avgBtn.disabled = !live || (!!avg && avg[1] === -100) || (!avg && list.length >= COMP_MAX_ROWS);
+  addBtn.disabled = !live || list.length >= COMP_MAX_ROWS;
+  clearBtn.disabled = !live || !list.length;
+  allBtn.textContent = t('Same for all {g}').replace('{g}', picked.group.id.toUpperCase());
+  allBtn.disabled = !live || groupMask().toString(2).replace(/0/g, '').length < 2;
+}
+
+/** The used sensors of the picked sensor's group, and the picked one. */
+function groupMask() {
+  let mask = compBit();
+  for (const row of picked.band.rows) if (compChannel(row.trace) && row.use.checked) mask |= 1 << row.trace;
+  return mask;
+}
+
+/** The first of the likely sources no row has yet: the eyes, then for an EEG
+ *  sensor the EEG mean, then any other channel. */
+function nextSource(k, list) {
+  const taken = new Set(list.map((row) => row[0]));
+  const order = [5, 4];
+  if (picked.group.id === 'eeg') order.push(COMP_AVG);
+  for (let s = 0; s <= COMP_AVG; s++) order.push(s);
+  return order.find((s) => s !== k && !taken.has(s));
+}
+
+addBtn.addEventListener('click', () => {
+  const list = compOf();
+  if (list.length >= COMP_MAX_ROWS) return;
+  askComp(compBit(), [...list, [nextSource(picked.trace, list), -10]]);
+});
+avgBtn.addEventListener('click', () => askComp(compBit(), [...compOf().filter((row) => row[0] !== COMP_AVG), [COMP_AVG, -100]]));
+allBtn.addEventListener('click', () => askComp(groupMask(), compOf()));
+clearBtn.addEventListener('click', () => askComp(compBit(), []));
+
+/** The formula line read and asked for, or kept as typed with what to write. */
+function applyFormula() {
+  if (!comp.typed || !picked) return;
+  const read = parseFormula(formula.value, picked.trace);
+  formula.classList.toggle('bad', !!read.error);
+  formMsg.textContent = read.error || '';
+  if (read.error) return;
+  comp.typed = false;
+  if (formulaText(picked.trace, read.rows) === formulaText(picked.trace, compOf())) showComp();
+  else askComp(compBit(), read.rows);
+}
+formula.addEventListener('input', () => { comp.typed = true; });
+formula.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') applyFormula();
+  else if (event.key === 'Escape') { event.stopPropagation(); comp.typed = false; showComp(); }
+});
+formula.addEventListener('focusout', applyFormula);
+
 /** The details of the picked sensor, from the last health frame. */
 function showPicked() {
   const row = picked;
@@ -1416,6 +1842,9 @@ function pick(row) {
     row.nameEl.setAttribute('aria-pressed', 'true');
     showPicked();
   }
+  big.scale = null;
+  comp.typed = false;
+  showComp();
   bigScale.textContent = row ? scaleText(row) : '';
   if (hover && hover.plot === big) hover = null;
   stale = true;
@@ -1574,6 +2003,7 @@ function showConfig() {
   }
   showSockets(live);
   showSensors(live);
+  showComp();
   for (const band of bands) {
     const note = traceNote(band.group);
     band.note.textContent = note;

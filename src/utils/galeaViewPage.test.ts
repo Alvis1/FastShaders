@@ -7,7 +7,9 @@
  *
  *   - galea.rs: every frame's tag and size, the states, the trace layout and
  *     the channel statuses — the page cuts the stream by these sizes, so one
- *     wrong number turns every later frame into noise;
+ *     wrong number turns every later frame into noise — and the checks a
+ *     band or a compensation row passes before the page asks for it (the
+ *     page's formula reader is RUN here, on good lines and wrong ones);
  *   - utils/galeaOutputs.ts and the node's settings menu: the outputs in
  *     their order, and the six settings with their options in vocabulary
  *     order — a request is INDICES and bit places, so a list out of order
@@ -30,12 +32,17 @@ import { join } from 'node:path';
 import * as ipc from './desktopIpc';
 import {
   GALEA_ASK_BAND,
+  GALEA_ASK_COMP,
   GALEA_ASK_SENSORS,
   GALEA_ASK_SOCKETS,
   GALEA_BAND_GROUPS,
   GALEA_BAND_MIN_WIDTH,
   GALEA_BAND_PRESETS,
   GALEA_BAND_TOPS,
+  GALEA_COMP_AVG,
+  GALEA_COMP_MAX_PERCENT,
+  GALEA_COMP_MAX_ROWS,
+  GALEA_COMP_TARGET_MASK,
   GALEA_GROUPS,
   GALEA_MAINS,
   GALEA_OUTPUTS,
@@ -87,9 +94,10 @@ function evaluate(expr: string): number {
 
 /** A `const NAME: type = <products and sums>;` of galea.rs, evaluated. */
 function rust(name: string): number {
-  const m = new RegExp(String.raw`const ${name}: \w+ = ([^;]+);`).exec(GALEA_RS);
+  const m = new RegExp(String.raw`const ${name}: \w+ =\s+([^;]+);`).exec(GALEA_RS);
   expect(m, `galea.rs declares ${name}`).not.toBeNull();
-  const expr = m![1].trim();
+  // A cast (`EXG_COUNT as u8`) changes no number this test reads.
+  const expr = m![1].trim().replace(/\s+as\s+\w+/g, '');
   if (/^\d+$/.test(expr)) return Number(expr);
   return expr.split('+').reduce((sum, term) => {
     return (
@@ -120,7 +128,7 @@ const strings = (text: string): string[] => [...text.matchAll(/'((?:\\.|[^'\\])*
 
 describe('the signal page reads the frames galea.rs builds', () => {
   it('every frame tag is Rust\'s, and the three the webview also gets are the app\'s', () => {
-    for (const name of ['STATE', 'VALUES', 'END', 'SIGNALS', 'QUALITY', 'RAW', 'CONFIG', 'IDLE']) {
+    for (const name of ['STATE', 'VALUES', 'END', 'SIGNALS', 'QUALITY', 'RAW', 'CONFIG', 'IDLE', 'BEFORE']) {
       expect(num(`FRAME_${name}`), name).toBe(rust(`FRAME_${name}`));
     }
     expect(num('FRAME_STATE')).toBe(ipc.GALEA_FRAME_STATE);
@@ -140,12 +148,13 @@ describe('the signal page reads the frames galea.rs builds', () => {
     expect(num('QUALITY_FIELDS')).toBe(rust('QUALITY_FIELDS'));
     const sizes = new Map<string, number>();
     for (const m of table('FRAME_BYTES').matchAll(/\[FRAME_(\w+), ([^\]]+)\]/g)) sizes.set(m[1], evaluate(m[2]));
-    expect([...sizes.keys()].sort()).toEqual(['CONFIG', 'END', 'IDLE', 'QUALITY', 'RAW', 'SIGNALS', 'STATE', 'VALUES']);
+    expect([...sizes.keys()].sort()).toEqual(['BEFORE', 'CONFIG', 'END', 'IDLE', 'QUALITY', 'RAW', 'SIGNALS', 'STATE', 'VALUES']);
     expect(sizes.get('VALUES')).toBe(rust('VALUES_FRAME_BYTES'));
     expect(sizes.get('SIGNALS')).toBe(rust('SIGNALS_FRAME_BYTES'));
     expect(sizes.get('QUALITY')).toBe(rust('QUALITY_FRAME_BYTES'));
     expect(sizes.get('RAW')).toBe(rust('RAW_FRAME_BYTES'));
     expect(sizes.get('CONFIG')).toBe(rust('CONFIG_FRAME_BYTES'));
+    expect(sizes.get('BEFORE')).toBe(rust('BEFORE_FRAME_BYTES'));
     // The three with no named size in Rust: pinned where Rust builds them.
     expect(sizes.get('STATE')).toBe(10);
     expect(GALEA_RS).toContain('let mut frame = Vec::with_capacity(10);');
@@ -280,6 +289,13 @@ describe('the signal page names what the app names, in the app\'s order', () => 
     expect(CODE).toContain('for (const row of rows) if (row.choosable && !row.use.checked) off |= 1 << row.trace;');
     expect(CODE).toContain(`const SENSOR_MASK = 0x${GALEA_SENSOR_MASK.toString(16)};`);
     expect(CODE).toContain('row.choosable = (SENSOR_MASK & (1 << trace)) !== 0;');
+    // …and a compensation: the channels' bits, how many rows, and each row's
+    // source and percent, built in ONE place.
+    expect(CODE).toContain('const bytes = [ASK_COMP, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255, (mask >>> 24) & 255, sorted.length];');
+    expect(CODE).toContain('for (const [source, percent] of sorted) bytes.push(source, percent & 255, (percent >> 8) & 255);');
+    expect(CODE.match(/\bask\(bytes\);/g)).toHaveLength(1);
+    expect(num('ASK_COMP')).toBe(GALEA_ASK_COMP);
+    expect(num('ASK_COMP')).toBe(rust('ASK_COMP'));
     expect(CODE).toMatch(/fetch\('stream'/);
     // The page holds no address of its own and no way to name one.
     expect(PAGE_JS).not.toMatch(/https?:\/\/|\bws:\/\/|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
@@ -328,14 +344,17 @@ describe('the signal page is one band per signal group', () => {
     for (const [, band] of where) expect(bands.map((b) => b.id)).toContain(band);
     // One <select> per setting, built once from the list; a band takes the
     // ones placed in it and the bar takes every other one. The third is the
-    // band control of a group whose only filter is its band (EOG, EDA, Pulse).
-    expect(CODE.match(/el\('select'\)/g)).toHaveLength(3);
+    // band control of a group whose only filter is its band (EOG, EDA, Pulse),
+    // the fourth a compensation row's signal.
+    expect(CODE.match(/el\('select'\)/g)).toHaveLength(4);
+    expect(CODE).toContain("line.source = el('select');");
     expect(CODE).toContain('const selects = SETTINGS.map((setting, field) => {');
     expect(CODE).toContain('if (SETTING_BAND.get(field) !== group.id) return;');
     expect(CODE).toContain('const streamSettings = SETTINGS.map((_, field) => field).filter((field) => !SETTING_BAND.has(field));');
     // …and every one asks through the same two bytes.
     expect(CODE).toMatch(/if \(Number\.isInteger\(value\) && value >= 0 && value < setting\.options\.length\) ask\(\[field, value\]\);/);
-    expect(CODE.match(/\bask\(/g)).toHaveLength(5);
+    // The function, its four requests above, and the compensation's.
+    expect(CODE.match(/\bask\(/g)).toHaveLength(6);
   });
 
   it('each output has ONE socket tick, a band one for all of them, and a wired one is locked on', () => {
@@ -409,6 +428,7 @@ describe('the signal page is one band per signal group', () => {
     for (const name of [
       'setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen', 'showSockets', 'countSockets', 'showConfig',
       'showSensors', 'countSensors', 'showUnused', 'setOff', 'showBand', 'openBand', 'buildBand', 'bandWords', 'filterWords',
+      'showComp', 'fillCompLine', 'parseFormula', 'formulaText', 'beforeShown', 'groupMask', 'nextSource', 'readPercent',
     ]) {
       const at = CODE.indexOf(`function ${name}(`);
       expect(at, name).toBeGreaterThan(-1);
@@ -505,6 +525,120 @@ describe('the signal page chooses a band per group', () => {
     expect(CODE).toContain('band.asked = !own;');
     expect(CODE).toMatch(/function showBand\(band, live\) \{\s*const g = band\.bandAt, chosen = [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*if \(chosen && band\.asked\) band\.asked = band\.editing = false;/);
     expect(CODE).toContain('band.bandBox.hidden = !(chosen || band.editing);');
+  });
+});
+
+/**
+ * Since 2026-12-13 (step 5 of the page's design) an EEG, EOG or EMG sensor
+ * may take a share of other signals before any filter: rows of a source and
+ * a whole percent, typed, dragged, or written as one formula line. The page
+ * checks a row as Rust does before it asks, and reads the rows in force from
+ * the CONFIG frame.
+ */
+describe('the signal page sets a compensation', () => {
+  const names = strings(table('NAMES'));
+  const at = (name: string) => {
+    expect(names, name).toContain(name);
+    return names.indexOf(name);
+  };
+  /** The page's own formula reader, run: the script's text from
+   *  `compChannel` to `askComp`, with its numbers and its names. */
+  const reader = (() => {
+    const from = CODE.indexOf('function compChannel(');
+    const to = CODE.indexOf('function askComp(');
+    expect(from).toBeGreaterThan(-1);
+    expect(to).toBeGreaterThan(from);
+    const make = new Function(
+      't', 'NAMES', 'EXG_COUNT', 'COMP_TARGET_MASK', 'COMP_AVG', 'COMP_MAX_PERCENT', 'COMP_MAX_ROWS',
+      `${CODE.slice(from, to)}\nreturn { parseFormula, formulaText };`,
+    );
+    return make(
+      (text: string) => text, names, num('EXG_COUNT'), GALEA_COMP_TARGET_MASK,
+      num('COMP_AVG'), num('COMP_MAX_PERCENT'), num('COMP_MAX_ROWS'),
+    ) as {
+      parseFormula: (text: string, k: number) => { rows?: [number, number][]; error?: string };
+      formulaText: (k: number, rows: [number, number][]) => string;
+    };
+  })();
+  const F1 = at('F1'), EOG_V = at('EOG V'), C3 = at('C3'), X1 = at('X1');
+
+  it('its numbers are the app\'s and Rust\'s, and a row is checked as Rust checks it', () => {
+    expect(num('COMP_MAX_ROWS')).toBe(GALEA_COMP_MAX_ROWS);
+    expect(num('COMP_MAX_ROWS')).toBe(rust('COMP_MAX_ROWS'));
+    expect(num('COMP_MAX_PERCENT')).toBe(GALEA_COMP_MAX_PERCENT);
+    expect(num('COMP_MAX_PERCENT')).toBe(rust('COMP_MAX_PERCENT'));
+    expect(num('COMP_AVG')).toBe(GALEA_COMP_AVG);
+    expect(num('COMP_AVG')).toBe(rust('COMP_AVG'));
+    expect(CODE).toContain(`const COMP_TARGET_MASK = 0x${GALEA_COMP_TARGET_MASK.toString(16)};`);
+    expect(CODE).toContain('return Number.isInteger(p) && p !== 0 && Math.abs(p) <= COMP_MAX_PERCENT;');
+    expect(GALEA_RS).toContain('percent != 0 && (-COMP_MAX_PERCENT..=COMP_MAX_PERCENT).contains(&percent)');
+    // Before it asks: the channels are ones a compensation may go to, at most
+    // four rows, each source once and in range, each percent a valid one.
+    expect(CODE).toContain('if (!mask || (mask & ~COMP_TARGET_MASK) !== 0 || sorted.length > COMP_MAX_ROWS) return;');
+    expect(CODE).toContain('if (source > COMP_AVG || !validPercent(percent) || (i && sorted[i - 1][0] === source)) return;');
+    // Every control asks through that one function.
+    expect(CODE.match(/\baskComp\(/g)).toHaveLength(8);
+  });
+
+  it('the CONFIG frame\'s rows are read where Rust writes them, and an empty or bad slot is no row', () => {
+    expect(CODE).toContain('const at = 40 + 3 * (k * COMP_MAX_ROWS + slot);');
+    expect(CODE).toContain('const source = data.getUint8(at), percent = data.getInt16(at + 1, true);');
+    expect(CODE).toContain('if (compChannel(k) && source <= COMP_AVG && source !== k && validPercent(percent)) rows.push([source, percent]);');
+    // 40: the tag, the source, the six settings, three masks and five bands.
+    expect(2 + GALEA_SETTING_FIELDS.length + 3 * 4 + GALEA_BAND_GROUPS.length * 4).toBe(40);
+    expect(GALEA_RS).toMatch(/for \[low, high\] in config\.bands \{[^}]*\}\s*for row in config\.comp\.iter\(\)\.flatten\(\) \{\s*frame\.push\(row\.source\);\s*frame\.extend_from_slice\(&row\.percent\.to_le_bytes\(\)\);/);
+  });
+
+  it('the grey line is the trace without compensation, drawn only on the large trace of a compensated sensor', () => {
+    expect(CODE).toContain('if (this === big && beforeShown(row)) trace(sig.beforeLow, sig.beforeHigh, K.ink2, 1);');
+    expect(CODE).toMatch(/function beforeShown\(row\) \{\s*return !view\.raw && !!view\.config && compChannel\(row\.trace\) && view\.comp\[row\.trace\]\.length > 0;\s*\}/);
+  });
+
+  it('the formula line reads what the rows show', () => {
+    const rows = (text: string, k = F1) => reader.parseFormula(text, k).rows;
+    expect(rows('F1 − 30% EOG V + 10% C3')).toEqual([[EOG_V, -30], [C3, 10]]);
+    // Sorted by source, as the rows are.
+    expect(rows('F1 + 10% C3 − 30% EOG V')).toEqual([[EOG_V, -30], [C3, 10]]);
+    expect(rows('F1 = F1 - 0.3*EOGV')).toEqual([[EOG_V, -30]]);
+    expect(rows('F1 = F1 − 0.3·EOG V')).toEqual([[EOG_V, -30]]);
+    expect(rows('- 30% eog_v')).toEqual([[EOG_V, -30]]);
+    expect(rows('F1 - 0,3 * EOG V')).toEqual([[EOG_V, -30]]);
+    expect(rows('f1 – EEG avg')).toEqual([[GALEA_COMP_AVG, -100]]);
+    expect(rows('F1 - 100% mean')).toEqual([[GALEA_COMP_AVG, -100]]);
+    expect(rows('F1 - EEG vidējais')).toEqual([[GALEA_COMP_AVG, -100]]);
+    expect(rows('F1 + 50% X1')).toEqual([[X1, 50]]);
+    // The sensor alone (or nothing at all) is no compensation.
+    expect(rows('F1')).toEqual([]);
+    expect(rows('')).toEqual([]);
+    // What the page writes, it reads back as the same rows.
+    for (const list of [[[EOG_V, -32]], [[at('EOG H'), 7], [EOG_V, -200], [C3, 1], [GALEA_COMP_AVG, -100]], [[X1, 200]]] as [number, number][][]) {
+      expect(rows(reader.formulaText(F1, list))).toEqual(list);
+    }
+  });
+
+  it('a mistake in the formula is never half-read: it says what to write instead', () => {
+    const error = (text: string) => reader.parseFormula(text, F1);
+    for (const text of [
+      'F1 - 30% F1', // itself
+      'F1 - 30% EOG V - 10% EOGV', // twice
+      'F1 - 32.5% EOG V', // not a whole percent
+      'F1 - 0% EOG V', // nothing
+      'F1 - 300% EOG V', // too much
+      'F1 - 1% C3 - 1% C4 - 1% P3 - 1% P4 - 1% O1', // five rows
+      'F1 - 30%', // no signal
+      'F2 - 30% EOG V', // another sensor on the left
+      'F2 = F2 - 30% EOG V',
+      'EOG V', // a source alone, with no share
+      'F1 - 30% PPG', // not an electrode channel
+      'F1 - 30% EOG', // not a name
+      'F1 = = F1',
+      'F1 = -30% EOG V', // the sensor replaced, not compensated
+      'F1 - - 30% EOG V',
+    ]) {
+      const read = error(text);
+      expect(read.rows, text).toBeUndefined();
+      expect(read.error, text).toMatch(/\S/);
+    }
   });
 });
 

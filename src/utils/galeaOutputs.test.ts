@@ -63,6 +63,18 @@ import {
   GALEA_BAND_PRESETS,
   GALEA_BAND_TOPS,
   GALEA_OWN_BAND,
+  GALEA_ASK_COMP,
+  GALEA_COMP_AVG,
+  GALEA_COMP_MAX_PERCENT,
+  GALEA_COMP_MAX_ROWS,
+  GALEA_COMP_SOURCES,
+  GALEA_COMP_TARGET_MASK,
+  encodeGaleaCompensation,
+  galeaCompensationWith,
+  galeaValuesWithCompensation,
+  isGaleaCompensation,
+  readGaleaCompensation,
+  type GaleaCompRow,
   type GaleaAsk,
   type GaleaBand,
   type GaleaBandGroup,
@@ -158,7 +170,7 @@ describe('the setting vocabularies', () => {
   it('readGaleaSettings: a fresh node, null and junk all read as the defaults', () => {
     const shown = galeaOutputMask(GALEA_DEFAULT_SHOWN);
     const bands = GALEA_BAND_GROUPS.map(() => [0, 0]);
-    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit', shown, sensorsOff: 0, bands };
+    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit', shown, sensorsOff: 0, bands, compensation: [] };
     expect(readGaleaSettings({})).toEqual(defaults);
     expect(readGaleaSettings(null)).toEqual(defaults);
     expect(readGaleaSettings(undefined)).toEqual(defaults);
@@ -166,7 +178,7 @@ describe('the setting vocabularies', () => {
       expect(readGaleaSettings({ eegFilter: v, eegRegion: v, emgMode: v, smoothing: v, range: v })).toEqual(defaults);
     }
     expect(readGaleaSettings({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw' }))
-      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', shown, sensorsOff: 0, bands });
+      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', shown, sensorsOff: 0, bands, compensation: [] });
     // The shown outputs are the stored list's mask: none, junk, a choice.
     expect(readGaleaSettings({ outputs: '' }).shown).toBe(0);
     expect(readGaleaSettings({ outputs: 7 }).shown).toBe(shown);
@@ -175,7 +187,7 @@ describe('the setting vocabularies', () => {
 
   it('reads no key a file could use to name a destination', () => {
     const read = readGaleaSettings({ source: 'simulated', ip: '10.0.0.5', mains: '60', address: '10.0.0.5', port: 9 });
-    expect(Object.keys(read).sort()).toEqual(['bands', 'eegFilter', 'eegRegion', 'emgMode', 'range', 'sensorsOff', 'shown', 'smoothing']);
+    expect(Object.keys(read).sort()).toEqual(['bands', 'compensation', 'eegFilter', 'eegRegion', 'emgMode', 'range', 'sensorsOff', 'shown', 'smoothing']);
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('source');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('ip');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('mains');
@@ -196,9 +208,11 @@ describe('the setting vocabularies', () => {
       { ...base, sensorsOff: 1 },
       { ...base, bands: [[0, 0], [300, 1000], [0, 0], [0, 0], [0, 0]] as GaleaBand[] },
       { ...base, bands: [[0, 0], [0, 0], [0, 0], [0, 0], [7, 30]] as GaleaBand[] },
+      { ...base, compensation: [[8, 5, -32]] as GaleaCompRow[] },
+      { ...base, compensation: [[8, 5, -31]] as GaleaCompRow[] },
     ];
     for (const v of variants) keys.add(galeaConfigKey(v));
-    expect(keys.size).toBe(12);
+    expect(keys.size).toBe(14);
     expect(galeaConfigKey({ ...base })).toBe(galeaConfigKey(base));
   });
 
@@ -211,8 +225,12 @@ describe('the setting vocabularies', () => {
       readGaleaSettings({ sensorsOff: 'emg1,f1,o2,ppg,eda,gyro' }),
       { ...readGaleaSettings({}), sensorsOff: GALEA_SENSOR_MASK },
       readGaleaSettings({ eegBand: '2-30', emgBand: '0-1', eogBand: '0.5-8', edaBand: '0-20', pulseBand: '0.7-3' }),
+      readGaleaSettings({ compensation: 'f1:eog_v:-32,f1:avg:10,f2:avg:-100,pz:x6:200' }),
     ];
     for (const doc of docs) expect(readGaleaDocKey(galeaDocKey(doc))).toEqual(doc);
+    expect(docs[docs.length - 1].compensation).toHaveLength(4);
+    // A compensation part that is not one is none at all.
+    expect(readGaleaDocKey('a|b|c|d|e|0|0|0-0|f1:eog_v:0').compensation).toEqual([]);
     // Junk in a key is the defaults, and a mask no bigger than the outputs.
     expect(readGaleaDocKey('')).toEqual({ ...readGaleaSettings({}), shown: 0 });
     // Both masks by one rule: at most ten digits, then only the bits of the table.
@@ -310,7 +328,11 @@ const describeAsk = (ask: GaleaAsk): string =>
       ? `sockets ${galeaOutputsOfMask(ask.shown).join(',')}`
       : ask.kind === 'sensors'
         ? `sensors off ${encodeGaleaSensorsOff(ask.off)}`
-        : `band ${ask.group} ${ask.band[0] === 0 && ask.band[1] === 0 ? 'own' : encodeGaleaBand(ask.band)}`;
+        : ask.kind === 'band'
+          ? `band ${ask.group} ${ask.band[0] === 0 && ask.band[1] === 0 ? 'own' : encodeGaleaBand(ask.band)}`
+          : `compensation ${encodeGaleaSensorsOff(ask.channels)} ${
+              ask.terms.length === 0 ? 'none' : ask.terms.map(([s, p]) => `${GALEA_COMP_SOURCES[s]}:${p}`).join(',')
+            }`;
 
 /**
  * Since 2026-12-13 the page may also show and hide the node's sockets (four
@@ -342,12 +364,15 @@ describe('a request, as Rust and the app both read it', () => {
     }
   });
 
-  it('a band request is six bytes, a sensors request five, a sockets request four and the six settings two, nothing longer', () => {
+  it('a compensation request is 6 to 18 bytes, a band request six, a sensors request five, a sockets request four and the six settings two, nothing longer', () => {
     expect(GALEA_ASK_SOCKETS).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
     expect(GALEA_ASK_SENSORS).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
     expect(GALEA_ASK_BAND).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
-    expect(new Set([GALEA_ASK_SOCKETS, GALEA_ASK_SENSORS, GALEA_ASK_BAND]).size).toBe(3);
-    expect(GALEA_ASK_MAX_BYTES).toBe(6);
+    expect(GALEA_ASK_COMP).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
+    expect(new Set([GALEA_ASK_SOCKETS, GALEA_ASK_SENSORS, GALEA_ASK_BAND, GALEA_ASK_COMP]).size).toBe(4);
+    // The longest: a compensation of four rows, three bytes each behind six.
+    expect(GALEA_ASK_MAX_BYTES).toBe(18);
+    expect(GALEA_ASK_MAX_BYTES).toBe(6 + 3 * GALEA_COMP_MAX_ROWS);
     // Both edges little-end first, in tenths of a hertz; 0, 0 is the group's own band.
     expect(decodeGaleaAsk([GALEA_ASK_BAND, 1, 44, 1, 232, 3])).toEqual({ kind: 'band', group: 'emg', band: [300, 1000] });
     expect(decodeGaleaAsk([GALEA_ASK_BAND, 4, 0, 0, 0, 0])).toEqual({ kind: 'band', group: 'pulse', band: [0, 0] });
@@ -715,5 +740,154 @@ describe('emitted names', () => {
     expect(galeaUniformNamesIn(code)).toEqual(['galea1_beat', 'galea1_alpha', 'galea2_emg1']);
     expect(galeaUniformNamesIn('')).toEqual([]);
     expect(galeaUniformNamesIn('const sound1_bass = uniform(0);')).toEqual([]);
+  });
+});
+
+/**
+ * Compensation (owner, 2026-12-13, "C yes"): a share of other signals mixed
+ * into an electrode channel before any filter, saved WITH THE SHADER as
+ * `values.compensation` — so a value a file holds, read all or nothing.
+ */
+describe('compensation', () => {
+  it('may change the 18 electrode channels an output is made from, from 24 channels and the EEG mean', () => {
+    expect(GALEA_COMP_TARGET_MASK).toBe(0x3ffff);
+    expect(GALEA_COMP_SOURCES).toHaveLength(25);
+    expect(GALEA_COMP_SOURCES[GALEA_COMP_AVG]).toBe('avg');
+    expect(GALEA_COMP_SOURCES.slice(18, 24)).toEqual(['x1', 'x2', 'x3', 'x4', 'x5', 'x6']);
+    expect(GALEA_COMP_MAX_ROWS).toBe(4);
+    expect(GALEA_COMP_MAX_PERCENT).toBe(200);
+  });
+
+  it('reads back exactly what it writes, rows by channel then by source', () => {
+    const rows: GaleaCompRow[] = [
+      [4, 5, 15],
+      [8, 5, -32],
+      [8, 10, 10],
+      [8, 24, -100],
+      [17, 23, 200],
+    ];
+    const text = encodeGaleaCompensation(rows);
+    expect(text).toBe('eog_h:eog_v:15,f1:eog_v:-32,f1:c3:10,f1:avg:-100,pz:x6:200');
+    expect(readGaleaCompensation({ compensation: text })).toEqual(rows);
+    expect(encodeGaleaCompensation([])).toBe('');
+    // The longest a stored value can be still reads.
+    const most: GaleaCompRow[] = [];
+    for (let k = 0; k < 18; k++) for (const s of [18, 19, 20, 21]) most.push([k, s, -200]);
+    expect(readGaleaCompensation({ compensation: encodeGaleaCompensation(most) })).toEqual(most);
+  });
+
+  it('reads anything else as NO compensation, never part of one', () => {
+    const good = 'f1:eog_v:-32,f2:avg:-100';
+    expect(readGaleaCompensation({ compensation: good })).toHaveLength(2);
+    for (const junk of [
+      undefined,
+      null,
+      7,
+      { toString: 1 },
+      ['f1:eog_v:-32'],
+      '',
+      ' f1:eog_v:-32',
+      'f1:eog_v:-32,',
+      'f1:eog_v:-32,,f2:avg:-100',
+      'f1:eog_v:+32',
+      'f1:eog_v:032',
+      'f1:eog_v:-0',
+      'f1:eog_v:0',
+      'f1:eog_v:201',
+      'f1:eog_v:-201',
+      'f1:eog_v:-32.5',
+      'f1:eog_v:1e2',
+      'f1:eog_v',
+      'f1:eog_v:-32:1',
+      'F1:eog_v:-32',
+      'f1:f1:-32', // a channel into itself
+      'x1:eog_v:-32', // X1 feeds no output
+      'ppg:f1:-32', // nor is the pulse wave an electrode
+      'f1:ppg:-32',
+      'f1:constructor:-32',
+      'constructor:f1:-32',
+      'f2:avg:-100,f1:eog_v:-32', // channels out of order
+      'f1:c3:10,f1:eog_v:-32', // sources out of order
+      'f1:eog_v:-32,f1:eog_v:-30', // one source twice
+      'f1:emg1:1,f1:emg2:1,f1:emg3:1,f1:emg4:1,f1:eog_h:1', // five rows on F1
+      `${good},${'f1:eog_v:-32,'.repeat(200)}`, // past every row of every channel
+    ]) {
+      expect(readGaleaCompensation({ compensation: junk as never }), typeof junk === 'string' ? junk : typeof junk).toEqual([]);
+    }
+    expect(readGaleaCompensation(undefined)).toEqual([]);
+    expect(readGaleaCompensation(null)).toEqual([]);
+  });
+
+  it('isGaleaCompensation is the rule both sides keep, rows of three whole numbers', () => {
+    expect(isGaleaCompensation([])).toBe(true);
+    expect(isGaleaCompensation([[8, 5, -32]])).toBe(true);
+    for (const bad of [
+      [[8, 5, -32, 0]],
+      [[8, 5]],
+      [[8.5, 5, -32]],
+      [[8, 5, -32.5]],
+      [[8, NaN, -32]],
+      [[24, 5, -32]],
+      [[-1, 5, -32]],
+      [[8, 25, -32]],
+      [[8, 8, -32]],
+      [['8', 5, -32]],
+    ] as unknown as GaleaCompRow[][]) {
+      expect(isGaleaCompensation(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('a request sets every channel it names to its rows, but a row of the channel itself', () => {
+    const rows: GaleaCompRow[] = [[8, 5, -32]];
+    expect(galeaCompensationWith(rows, (1 << 8) | (1 << 9), [[8, 10], [24, -100]])).toEqual([
+      [8, 24, -100],
+      [9, 8, 10],
+      [9, 24, -100],
+    ]);
+    expect(galeaCompensationWith(rows, 1 << 9, [[24, -100]])).toEqual([
+      [8, 5, -32],
+      [9, 24, -100],
+    ]);
+    expect(galeaCompensationWith(rows, 1 << 8, [])).toEqual([]);
+    for (const [channels, terms] of [
+      [0, []],
+      [1 << 18, []],
+      [-1, []],
+      [1.5, []],
+      [1 << 8, [[5, 10], [4, 10]]],
+      [1 << 8, [[5, 0]]],
+      [1 << 8, [[25, 10]]],
+      [1 << 8, [[1, 1], [2, 1], [3, 1], [4, 1], [5, 1]]],
+    ] as Array<[number, Array<[number, number]>]>) {
+      expect(galeaCompensationWith(rows, channels, terms), JSON.stringify([channels, terms])).toBeNull();
+    }
+  });
+
+  it('a node\'s values: no change is no write, and none left is the key deleted', () => {
+    const v = { outputs: 'alpha' };
+    const once = galeaValuesWithCompensation(v, 1 << 8, [[5, -32]]);
+    expect(once).toEqual({ outputs: 'alpha', compensation: 'f1:eog_v:-32' });
+    expect(galeaValuesWithCompensation(once!, 1 << 8, [[5, -32]])).toBeNull();
+    expect(galeaValuesWithCompensation(once!, 1 << 8, [])).toEqual({ outputs: 'alpha' });
+    expect(galeaValuesWithCompensation(v, 1 << 8, [])).toBeNull();
+    expect(galeaValuesWithCompensation(v, 1 << 8, [[8, 10]])).toBeNull(); // only a row of itself
+    // Junk on the node is no compensation: a request replaces it, never adds to it.
+    expect(galeaValuesWithCompensation({ compensation: 'f1:eog_v:0,f2:avg:-100' }, 1 << 9, [[24, -50]])).toEqual({
+      compensation: 'f2:avg:-50',
+    });
+  });
+
+  it('a request decodes into the channels and the rows, the weights signed', () => {
+    expect(decodeGaleaAsk([GALEA_ASK_COMP, 0, 1, 0, 0, 2, 5, 224, 255, 24, 200, 0])).toEqual({
+      kind: 'compensation',
+      channels: 1 << 8,
+      terms: [
+        [5, -32],
+        [24, 200],
+      ],
+    });
+    expect(decodeGaleaAsk([GALEA_ASK_COMP, 255, 255, 3, 0, 0])).toEqual({ kind: 'compensation', channels: 0x3ffff, terms: [] });
+    // The top bit is a sign bit to JavaScript: still refused, never read negative.
+    expect(decodeGaleaAsk([GALEA_ASK_COMP, 0, 1, 0, 0x80, 0])).toBeNull();
   });
 });

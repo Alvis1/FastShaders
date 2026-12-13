@@ -117,6 +117,8 @@ input[type=checkbox]:not(:disabled) { cursor: pointer; }
 .srow:hover { background: var(--plane); }
 .srow.sel { background: var(--pick); box-shadow: inset 2px 0 0 var(--s1); }
 .srow .name { font-weight: 600; white-space: nowrap; }
+/* A compensated sensor: how many rows it has, after its name. */
+.srow .cmark { color: var(--s1); font-size: 10px; font-weight: 500; margin-left: 3px; }
 /* A sensor that is not used is a thin line with no trace; its status mark
    stays, so a loose electrode can be seen to be fine again. */
 .srow.off { height: min(var(--rowh), 17px); }
@@ -150,5 +152,26 @@ input[type=checkbox]:not(:disabled) { cursor: pointer; }
   .bigrow { grid-template-columns: minmax(0, 1fr); }
   .bigrow .scale { text-align: left; padding: 0; }
 }
+/* Compensation: one line per row (its share typed or dragged, its signal, ×),
+   the same rows as one formula, and the buttons. A refused entry keeps what
+   was typed and says why. */
+.comp { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--grid); }
+.comp[hidden] { display: none; }
+.chead { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.chead b { font-weight: 650; }
+.comp .msg { color: var(--crit); }
+.crow { display: grid; grid-template-columns: 52px 12px minmax(80px, 150px) minmax(88px, 1fr) 24px; gap: 4px; align-items: center; max-width: 480px; margin: 3px 0; }
+.comp input[type=text] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 5px; padding: 2px 4px; min-height: 24px; }
+.crow input[type=text] { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.crow input[type=range] { width: 100%; margin: 0; accent-color: var(--s1); }
+.crow .reset { font-size: 14px; }
+.comp input:disabled, .comp button:disabled { color: var(--ink2); border-color: var(--grid); cursor: default; }
+.comp input.bad { border-color: var(--crit); }
+.cform { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; margin-top: 4px; max-width: 640px; }
+.cform label { color: var(--ink2); white-space: nowrap; }
+.cform input { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.cform .msg { flex-basis: 100%; }
+.cform .msg:empty { display: none; }
+.cbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 
 .tip { position: fixed; z-index: 9; left: 0; top: 0; pointer-events: none; display: none; background: var(--ink); color: var(--surface); padding: 3px 8px; border-radius: 6px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }

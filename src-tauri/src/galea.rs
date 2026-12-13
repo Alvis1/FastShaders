@@ -69,9 +69,11 @@
 //!   `[field, value]` — `field` an index into `SETTING_SIZES`, `value` the
 //!   place of a choice in its vocabulary — `[ASK_SOCKETS, mask: 3 bytes
 //!   LE]`, the outputs to show, `[ASK_SENSORS, mask: 4 bytes LE]`, the
-//!   sensors to leave out, or `[ASK_BAND, group, low: u16 LE, high: u16
-//!   LE]`, a group's band in tenths of a hertz (`0, 0`: its own). Only while
-//!   a session streams or is silent.
+//!   sensors to leave out, `[ASK_BAND, group, low: u16 LE, high: u16 LE]`,
+//!   a group's band in tenths of a hertz (`0, 0`: its own), or `[ASK_COMP,
+//!   channels: u32 LE, n, n × (source, percent: i16 LE)]`, the compensation
+//!   rows of every channel in the mask. Only while a session streams or is
+//!   silent.
 //!
 //! Every frame is under 1 KiB, so the webview receives them in order (larger
 //! channel messages are fetched asynchronously).
@@ -86,17 +88,22 @@
 //!   VALUES frame: each trace's range since the frame before, in the order
 //!   of `TRACE_COUNT`'s comment — SIGNALS as its group's filter left it, RAW
 //!   as the packet carried it, less its electrode offset.
+//! - `[FRAME_BEFORE, 24 × (low: f32 LE, high: f32 LE)]` (193 bytes) behind
+//!   those while any channel has compensation: each compensated channel's
+//!   Filtered trace as it would be without it (`Shadow`), 0, 0 for the rest.
 //! - `[FRAME_QUALITY, 24 × 5 × f32 LE]` (481 bytes) behind a STATE frame
 //!   about once a second: per EXG channel its status (`QUALITY_*`), offset,
 //!   raw spread and filtered spread in µV, and the mains share (-1 when the
 //!   mains choice is off). See `Monitor`.
 //! - `[FRAME_CONFIG, source, eeg filter, eeg region, emg mode, mains,
 //!   smoothing, range, shown: u32 LE, wired: u32 LE, sensors off: u32 LE,
-//!   5 × (low: u16 LE, high: u16 LE)]` (40 bytes: an index into each
-//!   vocabulary, then the outputs the node shows, the ones that carry a wire
-//!   and the sensors left out, as masks, then each of `BAND_GROUPS`' band in
-//!   tenths of a hertz, `0, 0` for its own) when a session starts and
-//!   whenever its settings change.
+//!   5 × (low: u16 LE, high: u16 LE), 24 × 4 × (source, percent: i16 LE)]`
+//!   (328 bytes: an index into each vocabulary, then the outputs the node
+//!   shows, the ones that carry a wire and the sensors left out, as masks,
+//!   then each of `BAND_GROUPS`' band in tenths of a hertz, `0, 0` for its
+//!   own, then each EXG channel's four compensation slots, the filled ones
+//!   first, an empty one `255, 0`) when a session starts and whenever its
+//!   settings change.
 //! - `[FRAME_IDLE]`: the page server's own heartbeat (galea_view.rs).
 //!
 //! ## One session
@@ -212,6 +219,7 @@ const FRAME_RAW: u8 = 6;
 pub(crate) const FRAME_CONFIG: u8 = 7;
 pub(crate) const FRAME_IDLE: u8 = 8;
 const FRAME_SETTING: u8 = 9;
+const FRAME_BEFORE: u8 = 10;
 
 const STATE_SEARCHING: u8 = 1;
 const STATE_CONNECTING: u8 = 2;
@@ -263,8 +271,35 @@ pub(crate) const ASK_SENSORS: u8 = 17;
 /// group's own band again. A document setting, saved with the shader (owner,
 /// 2026-12-13, "C yes").
 pub(crate) const ASK_BAND: u8 = 18;
-/// The longest request the page may make, in bytes.
-pub(crate) const MAX_ASK_BYTES: usize = 6;
+/// The first byte of a page request for compensation (owner, 2026-12-13, "C
+/// yes"): the channels it is for (a mask over the EXG channels, four bytes
+/// little-end first, only `COMP_TARGET_MASK`'s), then how many rows follow (at
+/// most `COMP_MAX_ROWS`), then each row: its source's place in the compensation
+/// sources (`COMP_SOURCE_COUNT`: the 24 EXG channels, then `COMP_AVG`) and its
+/// weight in whole percent, two bytes little-end first, signed, never 0. The
+/// rows' sources come in rising order, so none twice. Every channel in the mask
+/// gets exactly those rows, but a row whose source is that channel itself; no
+/// rows clears them. A document setting, saved with the shader.
+pub(crate) const ASK_COMP: u8 = 19;
+/// The longest request the page may make, in bytes: a compensation of
+/// `COMP_MAX_ROWS` rows.
+pub(crate) const MAX_ASK_BYTES: usize = 6 + 3 * COMP_MAX_ROWS;
+
+/// Compensation: x'[k] = x[k] + Σ (percent / 100) · x[source], every sample,
+/// before any filter, always from the packet's own values — so the order of
+/// rows does not matter, a source that is compensated itself mixes in as the
+/// packet carried it, and nothing can loop. The channels it may change: the 18
+/// EXG channels an output is made from (X1–X6 feed none).
+pub(crate) const COMP_TARGET_MASK: u32 = SENSOR_MASK & ((1 << EXG_COUNT) - 1);
+/// The rows one channel may have.
+pub(crate) const COMP_MAX_ROWS: usize = 4;
+/// The largest weight, in percent either way.
+pub(crate) const COMP_MAX_PERCENT: i16 = 200;
+/// The sources: the 24 EXG channels as the packet carries them (X1–X6 too: an
+/// extra electrode may be a reference), then the mean of the EEG channels the
+/// outputs are made from.
+pub(crate) const COMP_AVG: u8 = EXG_COUNT as u8;
+pub(crate) const COMP_SOURCE_COUNT: u8 = COMP_AVG + 1;
 
 /// The groups whose band the page may set, in the order a band request and
 /// the CONFIG frame name them. Head motion has no filter, and X1–X6 feed no
@@ -328,8 +363,34 @@ pub(crate) fn valid_ask(ask: &[u8]) -> bool {
             let group = usize::from(group);
             group < BAND_GROUPS.len() && (band == [0, 0] || valid_band(group, band))
         }
+        [ASK_COMP, a, b, c, d, n, ref rows @ ..] => {
+            let targets = u32::from_le_bytes([a, b, c, d]);
+            targets != 0
+                && targets & !COMP_TARGET_MASK == 0
+                && usize::from(n) <= COMP_MAX_ROWS
+                && rows.len() == 3 * usize::from(n)
+                && valid_comp_rows(rows)
+        }
         _ => false,
     }
+}
+
+/// A compensation request's rows (three bytes each: source, weight as an
+/// i16 little-end first): every source in range and above the one before it,
+/// every weight a whole percent, not 0, at most `COMP_MAX_PERCENT` either way.
+fn valid_comp_rows(rows: &[u8]) -> bool {
+    let mut last: Option<u8> = None;
+    rows.chunks_exact(3).all(|row| {
+        let source = row[0];
+        let percent = i16::from_le_bytes([row[1], row[2]]);
+        let rising = last.map_or(true, |before| source > before);
+        last = Some(source);
+        rising && source < COMP_SOURCE_COUNT && valid_percent(percent)
+    })
+}
+
+fn valid_percent(percent: i16) -> bool {
+    percent != 0 && (-COMP_MAX_PERCENT..=COMP_MAX_PERCENT).contains(&percent)
 }
 const VALUES_FRAME_BYTES: usize = 1 + OUTPUT_COUNT * 4;
 
@@ -344,7 +405,11 @@ const TRACE_EDA: usize = 25;
 const TRACE_GYRO: usize = 26;
 const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;
 const RAW_FRAME_BYTES: usize = 1 + EXG_COUNT * 2 * 4;
-const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len() + 3 * 4 + BAND_GROUPS.len() * 4;
+const CONFIG_FRAME_BYTES: usize =
+    2 + SETTING_SIZES.len() + 3 * 4 + BAND_GROUPS.len() * 4 + EXG_COUNT * COMP_MAX_ROWS * 3;
+/// A BEFORE frame: per EXG channel the low and the high of its Filtered trace
+/// WITHOUT its compensation (0, 0 for a channel with none).
+const BEFORE_FRAME_BYTES: usize = 1 + EXG_COUNT * 2 * 4;
 /// The numbers a QUALITY frame holds per EXG channel: status, offset, raw
 /// spread, filtered spread, mains share.
 const QUALITY_FIELDS: usize = 5;
@@ -551,6 +616,60 @@ pub struct ConfigArgs {
     sensors_off: u32,
     #[serde(default)]
     bands: [[u16; 2]; BAND_GROUPS.len()],
+    /// The compensation rows: `[channel, source, percent]` each, as
+    /// `readGaleaCompensation` reads them off the node (`decode_comp`).
+    #[serde(default)]
+    compensation: Vec<[i32; 3]>,
+}
+
+/// One compensation row of a channel: a share of `source` (a place among the
+/// compensation sources) in whole percent. `NO_ROW` is an empty slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CompRow {
+    source: u8,
+    percent: i16,
+}
+
+const NO_ROW: CompRow = CompRow {
+    source: u8::MAX,
+    percent: 0,
+};
+
+/// Every EXG channel's compensation rows, the filled slots first, by source.
+type Comp = [[CompRow; COMP_MAX_ROWS]; EXG_COUNT];
+
+/// The rows the webview sent, read strictly: each a channel of
+/// `COMP_TARGET_MASK`, a source other than that channel, a weight
+/// `valid_percent` takes; in rising order of channel, then source (so none
+/// twice); at most `COMP_MAX_ROWS` a channel. Anything else is no compensation
+/// at all, as the webview reads a stored one (`readGaleaCompensation`): never
+/// part of a table, which would mix with weights nobody chose.
+fn decode_comp(rows: &[[i32; 3]]) -> Comp {
+    let mut comp = [[NO_ROW; COMP_MAX_ROWS]; EXG_COUNT];
+    let mut filled = [0usize; EXG_COUNT];
+    let mut last: Option<(i32, i32)> = None;
+    for &[target, source, percent] in rows {
+        let ok = (0..EXG_COUNT as i32).contains(&target)
+            && COMP_TARGET_MASK & (1 << target) != 0
+            && (0..i32::from(COMP_SOURCE_COUNT)).contains(&source)
+            && source != target
+            && i16::try_from(percent).is_ok_and(valid_percent)
+            && last.map_or(true, |before| (target, source) > before);
+        if !ok {
+            return [[NO_ROW; COMP_MAX_ROWS]; EXG_COUNT];
+        }
+        last = Some((target, source));
+        let k = target as usize;
+        if filled[k] == COMP_MAX_ROWS {
+            return [[NO_ROW; COMP_MAX_ROWS]; EXG_COUNT];
+        }
+        comp[k][filled[k]] = CompRow {
+            source: source as u8,
+            percent: percent as i16,
+        };
+        filled[k] += 1;
+    }
+    comp
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -574,6 +693,8 @@ struct Config {
     /// group's own (`BAND_PRESETS`). Never a band that is not valid, nor the
     /// group's own band spelt out.
     bands: [[u16; 2]; BAND_GROUPS.len()],
+    /// Each EXG channel's compensation rows (`decode_comp`); none by default.
+    comp: Comp,
 }
 
 impl Config {
@@ -598,7 +719,39 @@ impl Config {
                     [0, 0]
                 }
             }),
+            comp: decode_comp(&args.compensation),
         }
+    }
+
+    /// Whether any channel has compensation.
+    fn compensates(&self) -> bool {
+        self.comp.iter().any(|rows| rows[0] != NO_ROW)
+    }
+
+    /// The packet's EXG values with the compensation mixed in: what every
+    /// output's filters are fed. Always from `exg` itself, never from a value
+    /// already mixed. The EEG mean is over the EEG channels the outputs are
+    /// made from (0 with none).
+    fn mix(&self, exg: &[f64; EXG_COUNT]) -> [f64; EXG_COUNT] {
+        let mut fed = *exg;
+        if !self.compensates() {
+            return fed;
+        }
+        let (sum, count) = (EEG_FIRST_CHANNEL..EEG_FIRST_CHANNEL + EEG_COUNT)
+            .filter(|&k| self.uses(k))
+            .fold((0.0, 0usize), |(sum, count), k| (sum + exg[k], count + 1));
+        let mean = if count == 0 { 0.0 } else { sum / count as f64 };
+        for (k, rows) in self.comp.iter().enumerate() {
+            for row in rows.iter().take_while(|row| **row != NO_ROW) {
+                let source = if row.source == COMP_AVG {
+                    mean
+                } else {
+                    exg[usize::from(row.source)]
+                };
+                fed[k] += f64::from(row.percent) / 100.0 * source;
+            }
+        }
+        fed
     }
 
     /// Group `group`'s band in force, in hertz: (lower edge, upper edge).
@@ -1777,6 +1930,68 @@ impl Health {
     }
 }
 
+/// A compensated channel's Filtered trace as it would be WITHOUT its
+/// compensation: the grey "before" line of the signal page's details. The
+/// same designs as the outputs' own filters for the channel's group, fed the
+/// packet's value, then the trace's own view filter (EOG's offset removal).
+/// For F1 and F2 under blink removal the pipeline takes off what the blink
+/// filter took off that sample as well, so the two lines differ by the
+/// compensation alone.
+#[derive(Clone, Copy, Debug)]
+struct Shadow {
+    notch: [Biquad; 2],
+    chain: [Biquad; 3],
+    view: Biquad,
+}
+
+impl Shadow {
+    /// Channel `k`'s shadow under `config`, or none: a channel with no
+    /// compensation, or one no output is made from.
+    fn new(config: Config, k: usize) -> Option<Self> {
+        if config.comp[k][0] == NO_ROW {
+            return None;
+        }
+        let notch = mains_notch(config.mains, 1.0);
+        let pad = Biquad::IDENTITY;
+        if EMG_CHANNELS.contains(&k) {
+            let (low, high) = config.band_hz(BAND_EMG);
+            let [a, b] = band_pair(FS, low, high);
+            Some(Shadow {
+                notch: [notch, mains_notch(config.mains, 2.0)],
+                chain: [a, b, pad],
+                view: pad,
+            })
+        } else if EOG_CHANNELS.contains(&k) {
+            let (low, high) = config.band_hz(BAND_EOG);
+            let [a, b] = low_band(FS, low, high);
+            Some(Shadow {
+                notch: [notch, pad],
+                chain: [a, b, pad],
+                view: Biquad::highpass(FS, EOG_VIEW_HZ, FRAC_1_SQRT_2),
+            })
+        } else if (EEG_FIRST_CHANNEL..EEG_FIRST_CHANNEL + EEG_COUNT).contains(&k) {
+            let (low, high) = config.band_hz(BAND_EEG);
+            Some(Shadow {
+                notch: [notch, pad],
+                chain: eeg_band(low, high),
+                view: pad,
+            })
+        } else {
+            None
+        }
+    }
+
+    fn prime(&mut self, x: f64) {
+        let y = prime_chain(&mut self.chain, prime_chain(&mut self.notch, x));
+        self.view.prime(y);
+    }
+
+    fn step(&mut self, x: f64) -> f64 {
+        let y = run_chain(&mut self.chain, run_chain(&mut self.notch, x));
+        self.view.step(y)
+    }
+}
+
 /// What the signal page draws. It exists only while a page is watching
 /// (`Pipeline::watch`), reads what the pipeline computes anyway and feeds
 /// nothing back: no output moves because someone is watching.
@@ -1808,10 +2023,18 @@ struct Monitor {
     body: [Biquad; EXG_COUNT],
     hum: [Biquad; EXG_COUNT],
     health: [Health; EXG_COUNT],
+    /// Per compensated EXG channel its trace without the compensation, and
+    /// that trace's range since the last BEFORE frame, as `low`/`high` keep
+    /// the Filtered one's.
+    shadow: [Option<Shadow>; EXG_COUNT],
+    before_low: [f64; EXG_COUNT],
+    before_high: [f64; EXG_COUNT],
+    before_last: [f64; EXG_COUNT],
 }
 
 impl Monitor {
-    fn new(mains: Mains) -> Self {
+    fn new(config: Config) -> Self {
+        let mains = config.mains;
         let [high, low] = band_pair(FS, 20.0, 120.0);
         let hum = match mains.hz() {
             Some(hz) => Biquad::bandpass(FS, hz, hz / HUM_BAND_HZ),
@@ -1833,7 +2056,59 @@ impl Monitor {
             body: [Biquad::highpass(FS, BODY_HZ, FRAC_1_SQRT_2); EXG_COUNT],
             hum: [hum; EXG_COUNT],
             health: [Health::default(); EXG_COUNT],
+            shadow: std::array::from_fn(|k| Shadow::new(config, k)),
+            before_low: [f64::INFINITY; EXG_COUNT],
+            before_high: [f64::NEG_INFINITY; EXG_COUNT],
+            before_last: [0.0; EXG_COUNT],
         }
+    }
+
+    /// The compensation or a band changed: each compensated channel's shadow
+    /// is made again, settled on its last value. (The blink removal is taken
+    /// off per sample, so a change of it needs nothing here.)
+    fn shadows(&mut self, config: Config, raw: &[f64; EXG_COUNT]) {
+        for (k, shadow) in self.shadow.iter_mut().enumerate() {
+            *shadow = Shadow::new(config, k);
+            if let Some(shadow) = shadow {
+                shadow.prime(raw[k]);
+            }
+        }
+    }
+
+    /// Channel `k`'s shadow, one sample on: none without compensation.
+    fn shadow_step(&mut self, k: usize, raw: f64) -> Option<f64> {
+        self.shadow[k].as_mut().map(|shadow| shadow.step(raw))
+    }
+
+    fn track_before(&mut self, k: usize, value: f64) {
+        let value = if value.is_finite() { value } else { 0.0 };
+        self.before_low[k] = self.before_low[k].min(value);
+        self.before_high[k] = self.before_high[k].max(value);
+        self.before_last[k] = value;
+    }
+
+    /// The BEFORE numbers, as `take_signals` makes the SIGNALS ones, or
+    /// nothing while no channel is compensated.
+    fn take_before(&mut self) -> Option<[f32; EXG_COUNT * 2]> {
+        if self.shadow.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut out = [0.0f32; EXG_COUNT * 2];
+        for k in 0..EXG_COUNT {
+            if self.shadow[k].is_none() {
+                continue;
+            }
+            let (low, high) = if self.before_low[k] <= self.before_high[k] {
+                (self.before_low[k], self.before_high[k])
+            } else {
+                (self.before_last[k], self.before_last[k])
+            };
+            out[2 * k] = low as f32;
+            out[2 * k + 1] = high as f32;
+            self.before_low[k] = f64::INFINITY;
+            self.before_high[k] = f64::NEG_INFINITY;
+        }
+        Some(out)
     }
 
     /// Settle the monitor's own filters on one sample, as `Pipeline::settle`
@@ -1846,6 +2121,9 @@ impl Monitor {
             self.body[k].prime(*raw);
             self.hum[k].prime(*raw);
             self.raw_view[k].prime(*raw);
+            if let Some(shadow) = &mut self.shadow[k] {
+                shadow.prime(*raw);
+            }
         }
         self.eog_fresh = [true; 2];
         self.fresh = false;
@@ -1973,7 +2251,10 @@ struct Pipeline {
     config: Config,
     samples: u64,
     primed: bool,
+    /// The last packet's EXG values as it carried them, and as the outputs'
+    /// filters were fed them: with the compensation mixed in (`Config::mix`).
     last_raw: [f64; 24],
+    last_fed: [f64; 24],
     eeg: [EegChannel; EEG_COUNT],
     rls: [Rls; 2],
     /// The two references' last `RLS_TAPS` samples, newest first.
@@ -2000,6 +2281,7 @@ impl Pipeline {
             samples: 0,
             primed: false,
             last_raw: [0.0; 24],
+            last_fed: [0.0; 24],
             eeg: [EegChannel::new(config.mains, config.band_hz(BAND_EEG)); EEG_COUNT],
             rls: [Rls::new(); 2],
             reference: [[0.0; RLS_TAPS]; 2],
@@ -2028,7 +2310,7 @@ impl Pipeline {
     /// dropped. Nothing else changes — no output reads it.
     fn watch(&mut self, watched: bool) {
         if watched != self.monitor.is_some() {
-            self.monitor = watched.then(|| Box::new(Monitor::new(self.config.mains)));
+            self.monitor = watched.then(|| Box::new(Monitor::new(self.config)));
         }
     }
 
@@ -2037,33 +2319,73 @@ impl Pipeline {
         self.samples as f64 / FS
     }
 
-    /// Apply new settings. Only a change of mains or of a band touches filter
-    /// state (the filters are redesigned and settled on the last sample);
+    /// Apply new settings. Only a change of mains, of a band or of what a
+    /// channel is fed (its compensation, or the EEG mean one mixes in)
+    /// touches filter state: the filters are redesigned or fed anew and
+    /// settled on the last sample, as it reaches them under the NEW settings;
     /// everything else is read where the outputs are made. A signal monitor
-    /// is made again when the mains moves (its hum band is designed for one).
+    /// is made again when the mains moves (its hum band is designed for one),
+    /// and its before-compensation traces when anything they copy changes.
     fn set_config(&mut self, config: Config) {
-        self.set_bands(config);
+        let fed = config.mix(&self.last_raw);
+        self.set_bands(config, &fed);
+        self.set_comp(config, &fed);
         if config.mains != self.config.mains && self.monitor.is_some() {
-            self.monitor = Some(Box::new(Monitor::new(config.mains)));
+            self.monitor = Some(Box::new(Monitor::new(config)));
+        } else if let Some(monitor) = &mut self.monitor {
+            if config.comp != self.config.comp || config.bands != self.config.bands {
+                monitor.shadows(config, &self.last_raw);
+            }
         }
         if config.mains != self.config.mains {
             for (i, channel) in self.eeg.iter_mut().enumerate() {
                 channel.notch = mains_notch(config.mains, 1.0);
-                channel.notch.prime(self.last_raw[EEG_FIRST_CHANNEL + i]);
+                channel.notch.prime(fed[EEG_FIRST_CHANNEL + i]);
             }
             for (channel, k) in self.eog.iter_mut().zip(EOG_CHANNELS) {
                 channel.notch = mains_notch(config.mains, 1.0);
-                channel.notch.prime(self.last_raw[k]);
+                channel.notch.prime(fed[k]);
             }
             for (channel, k) in self.emg.iter_mut().zip(EMG_CHANNELS) {
                 channel.notch = [
                     mains_notch(config.mains, 1.0),
                     mains_notch(config.mains, 2.0),
                 ];
-                prime_chain(&mut channel.notch, self.last_raw[k]);
+                prime_chain(&mut channel.notch, fed[k]);
             }
         }
+        self.last_fed = fed;
         self.config = config;
+    }
+
+    /// A channel now fed something else — its compensation changed, or the
+    /// EEG mean it mixes in, when the sensors used changed — is settled on
+    /// what it is fed now, so no step rings through its filters; one whose
+    /// ROWS changed also learns its running range afresh (the old one was of
+    /// another signal), as a band change does. The blink removal's recent
+    /// references are cleared when an EOG channel is fed anew; its learnt
+    /// weights stay.
+    fn set_comp(&mut self, config: Config, fed: &[f64; EXG_COUNT]) {
+        for (k, &x) in fed.iter().enumerate() {
+            let rows_changed = config.comp[k] != self.config.comp[k];
+            if !rows_changed && x.to_bits() == self.last_fed[k].to_bits() {
+                continue;
+            }
+            self.settle_channel(k, x);
+            if let Some(i) = EOG_CHANNELS.iter().position(|&e| e == k) {
+                self.reference[i] = [0.0; RLS_TAPS];
+                if rows_changed {
+                    self.eog[i].tracker = Adaptive::new(EOG_FLOOR_UV);
+                    if k == EOG_V_CHANNEL {
+                        self.blink.primed = false;
+                    }
+                }
+            } else if let Some(i) = EMG_CHANNELS.iter().position(|&e| e == k) {
+                if rows_changed {
+                    self.emg[i].tracker = Adaptive::new(EMG_FLOOR_UV);
+                }
+            }
+        }
     }
 
     /// A group whose band changed gets its filters designed again, settled
@@ -2071,13 +2393,13 @@ impl Pipeline {
     /// passes a constant unchanged), and its running range starts afresh:
     /// the old one was learnt from another signal. Before the first sample
     /// `settle` does the settling.
-    fn set_bands(&mut self, config: Config) {
+    fn set_bands(&mut self, config: Config, fed: &[f64; EXG_COUNT]) {
         let changed = |group: usize| config.bands[group] != self.config.bands[group];
         if changed(BAND_EEG) {
             let (low, high) = config.band_hz(BAND_EEG);
             for (i, channel) in self.eeg.iter_mut().enumerate() {
                 channel.band = eeg_band(low, high);
-                let x = prime_chain(&mut channel.band, self.last_raw[EEG_FIRST_CHANNEL + i]);
+                let x = prime_chain(&mut channel.band, fed[EEG_FIRST_CHANNEL + i]);
                 for bank in &mut channel.bands {
                     prime_chain(bank, x);
                 }
@@ -2085,7 +2407,7 @@ impl Pipeline {
             // The blink filter's references go through the EEG band too.
             for (channel, k) in self.eog.iter_mut().zip(EOG_CHANNELS) {
                 channel.reference = eeg_band(low, high);
-                prime_chain(&mut channel.reference, self.last_raw[k]);
+                prime_chain(&mut channel.reference, fed[k]);
             }
             self.reference = [[0.0; RLS_TAPS]; 2];
         }
@@ -2093,7 +2415,7 @@ impl Pipeline {
             let (low, high) = config.band_hz(BAND_EMG);
             for (channel, k) in self.emg.iter_mut().zip(EMG_CHANNELS) {
                 channel.band = band_pair(FS, low, high);
-                prime_chain(&mut channel.band, self.last_raw[k]);
+                prime_chain(&mut channel.band, fed[k]);
                 channel.tracker = Adaptive::new(EMG_FLOOR_UV);
             }
         }
@@ -2101,7 +2423,7 @@ impl Pipeline {
             let (low, high) = config.band_hz(BAND_EOG);
             for (channel, k) in self.eog.iter_mut().zip(EOG_CHANNELS) {
                 channel.filter = low_band(FS, low, high);
-                channel.value = prime_chain(&mut channel.filter, self.last_raw[k]);
+                channel.value = prime_chain(&mut channel.filter, fed[k]);
                 channel.tracker = Adaptive::new(EOG_FLOOR_UV);
             }
             self.blink.primed = false;
@@ -2126,48 +2448,62 @@ impl Pipeline {
         self.pulse = Pulse::new(self.config.band_hz(BAND_PULSE));
         self.last_aux = None;
         if self.monitor.is_some() {
-            self.monitor = Some(Box::new(Monitor::new(self.config.mains)));
+            self.monitor = Some(Box::new(Monitor::new(self.config)));
         }
     }
 
     /// Settle every EXG chain on one sample, as if it had always been that
     /// value: electrode offsets are large and the high-passes slow.
     fn settle(&mut self, exg: &[f64; 24]) {
-        for (i, channel) in self.eeg.iter_mut().enumerate() {
-            let x = channel.notch.prime(exg[EEG_FIRST_CHANNEL + i]);
-            let band = prime_chain(&mut channel.band, x);
-            for bank in &mut channel.bands {
-                prime_chain(bank, band);
-            }
-        }
-        for (channel, k) in self.eog.iter_mut().zip(EOG_CHANNELS) {
-            let x = channel.notch.prime(exg[k]);
-            prime_chain(&mut channel.reference, x);
-            channel.value = prime_chain(&mut channel.filter, x);
-        }
-        for (channel, k) in self.emg.iter_mut().zip(EMG_CHANNELS) {
-            let x = prime_chain(&mut channel.notch, exg[k]);
-            prime_chain(&mut channel.band, x);
+        for (k, x) in exg.iter().enumerate() {
+            self.settle_channel(k, *x);
         }
         self.reference = [[0.0; RLS_TAPS]; 2];
         self.primed = true;
     }
 
+    /// Settle EXG channel `k`'s chains on `x` (X1–X6 have none here).
+    fn settle_channel(&mut self, k: usize, x: f64) {
+        if let Some(channel) = k
+            .checked_sub(EEG_FIRST_CHANNEL)
+            .and_then(|i| self.eeg.get_mut(i))
+        {
+            let x = channel.notch.prime(x);
+            let band = prime_chain(&mut channel.band, x);
+            for bank in &mut channel.bands {
+                prime_chain(bank, band);
+            }
+        } else if let Some(i) = EOG_CHANNELS.iter().position(|&e| e == k) {
+            let channel = &mut self.eog[i];
+            let x = channel.notch.prime(x);
+            prime_chain(&mut channel.reference, x);
+            channel.value = prime_chain(&mut channel.filter, x);
+        } else if let Some(i) = EMG_CHANNELS.iter().position(|&e| e == k) {
+            let channel = &mut self.emg[i];
+            let x = prime_chain(&mut channel.notch, x);
+            prime_chain(&mut channel.band, x);
+        }
+    }
+
     fn push_packet(&mut self, packet: &Packet) {
         let t = self.time();
-        let mut exg = packet.exg_uv;
-        for value in &mut exg {
+        let mut raw = packet.exg_uv;
+        for value in &mut raw {
             if !value.is_finite() {
                 *value = 0.0;
             }
         }
+        // What the outputs' filters are fed: the compensation mixed in. The
+        // Raw traces and the channel health read the packet as it came.
+        let exg = self.config.mix(&raw);
         if !self.primed {
             self.settle(&exg);
         }
-        self.last_raw = exg;
+        self.last_raw = raw;
+        self.last_fed = exg;
         if let Some(monitor) = &mut self.monitor {
             if monitor.fresh {
-                monitor.settle(&exg);
+                monitor.settle(&raw);
             }
         }
         let track = self.samples % (FS as u64 / TRACK_HZ as u64) == 0;
@@ -2183,7 +2519,10 @@ impl Pipeline {
                 channel.tracker.push(channel.value);
             }
             if let Some(monitor) = &mut self.monitor {
-                monitor.eog(i, k, exg[k], channel.value);
+                monitor.eog(i, k, raw[k], channel.value);
+                if let Some(before) = monitor.shadow_step(k, raw[k]) {
+                    monitor.track_before(k, before);
+                }
             }
         }
         self.blink.push(self.eog[1].value, t);
@@ -2198,25 +2537,30 @@ impl Pipeline {
             u[RLS_TAPS..].copy_from_slice(&self.reference[1]);
         }
         let smooth = pole(FS, 1.0);
+        let blink_removed = self.config.eeg_filter == EegFilter::BandBlink;
         for (i, channel) in self.eeg.iter_mut().enumerate() {
             let x = channel.notch.step(exg[EEG_FIRST_CHANNEL + i]);
             let band = run_chain(&mut channel.band, x);
             // F1 and F2 only. The filter always adapts, so switching it in
-            // has no cold start.
-            let signal = match self.rls.get_mut(i) {
+            // has no cold start. `removed` is what it took off, which the
+            // before-compensation trace takes off too.
+            let (signal, removed) = match self.rls.get_mut(i) {
                 Some(rls) => {
                     let cleaned = rls.step(band, &u);
-                    if self.config.eeg_filter == EegFilter::BandBlink {
-                        cleaned
+                    if blink_removed {
+                        (cleaned, band - cleaned)
                     } else {
-                        band
+                        (band, 0.0)
                     }
                 }
-                None => band,
+                None => (band, 0.0),
             };
             if let Some(monitor) = &mut self.monitor {
                 let k = EEG_FIRST_CHANNEL + i;
-                monitor.exg(k, exg[k], signal);
+                monitor.exg(k, raw[k], signal);
+                if let Some(before) = monitor.shadow_step(k, raw[k]) {
+                    monitor.track_before(k, before - removed);
+                }
             }
             for (power, bank) in channel.power.iter_mut().zip(channel.bands.iter_mut()) {
                 let y = run_chain(bank, signal);
@@ -2233,11 +2577,14 @@ impl Pipeline {
                 channel.tracker.push(channel.envelope);
             }
             if let Some(monitor) = &mut self.monitor {
-                monitor.exg(k, exg[k], channel.filtered);
+                monitor.exg(k, raw[k], channel.filtered);
+                if let Some(before) = monitor.shadow_step(k, raw[k]) {
+                    monitor.track_before(k, before);
+                }
             }
         }
         if let Some(monitor) = &mut self.monitor {
-            monitor.extras(&exg);
+            monitor.extras(&raw);
         }
 
         if let Some(aux) = &packet.aux {
@@ -2615,6 +2962,12 @@ fn raw_frame(ranges: &[f32; EXG_COUNT * 2]) -> Vec<u8> {
     frame
 }
 
+fn before_frame(ranges: &[f32; EXG_COUNT * 2]) -> Vec<u8> {
+    let frame = numbers_frame(FRAME_BEFORE, ranges);
+    debug_assert_eq!(frame.len(), BEFORE_FRAME_BYTES);
+    frame
+}
+
 /// The settings a session runs under, as the signal page shows them.
 fn config_frame(source: Source, config: Config) -> Vec<u8> {
     let mut frame = Vec::with_capacity(CONFIG_FRAME_BYTES);
@@ -2627,6 +2980,10 @@ fn config_frame(source: Source, config: Config) -> Vec<u8> {
     for [low, high] in config.bands {
         frame.extend_from_slice(&low.to_le_bytes());
         frame.extend_from_slice(&high.to_le_bytes());
+    }
+    for row in config.comp.iter().flatten() {
+        frame.push(row.source);
+        frame.extend_from_slice(&row.percent.to_le_bytes());
     }
     debug_assert_eq!(frame.len(), CONFIG_FRAME_BYTES);
     frame
@@ -2944,6 +3301,9 @@ impl Stream {
             if let Some(monitor) = &mut self.pipeline.monitor {
                 emitter.show(signals_frame(&monitor.take_signals()));
                 emitter.show(raw_frame(&monitor.take_raw()));
+                if let Some(before) = monitor.take_before() {
+                    emitter.show(before_frame(&before));
+                }
             }
             // On time: keep the beat. Late: the next one is a whole interval
             // from now, not straight away.
@@ -4136,7 +4496,7 @@ mod tests {
     #[test]
     fn the_settings_arrive_as_camel_case_strings() {
         let args: ConfigArgs = serde_json::from_str(
-            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","shown":5,"wired":4294967295,"sensorsOff":4294967295,"bands":[[20,300],[0,1200],[0,5],[0,30],[0,201]]}"#,
+            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","shown":5,"wired":4294967295,"sensorsOff":4294967295,"bands":[[20,300],[0,1200],[0,5],[0,30],[0,201]],"compensation":[[8,5,-32],[8,10,10],[9,24,-100]]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -4157,6 +4517,23 @@ mod tests {
                 // out (EDA) and one past the group's top (the pulse at
                 // 20.1 Hz) are the group's own.
                 bands: [[20, 300], [0, 1200], [0, 0], [0, 0], [0, 0]],
+                // F1: −32 % EOG V and +10 % C3; F2: −100 % the EEG mean.
+                comp: {
+                    let mut comp = [[NO_ROW; COMP_MAX_ROWS]; EXG_COUNT];
+                    comp[8][0] = CompRow {
+                        source: 5,
+                        percent: -32,
+                    };
+                    comp[8][1] = CompRow {
+                        source: 10,
+                        percent: 10,
+                    };
+                    comp[9][0] = CompRow {
+                        source: COMP_AVG,
+                        percent: -100,
+                    };
+                    comp
+                },
             }
         );
         // A mask is a whole number that fits: anything else is no config.
@@ -4174,6 +4551,12 @@ mod tests {
             r#"{"bands":[[0,0],[0,0],[0,0],[0,0],[0,65536]]}"#,
             r#"{"bands":[[0,0],[0,0],[0,0],[0,0],[0,2.5]]}"#,
             r#"{"bands":"1-40"}"#,
+            // Rows of three whole numbers, or no config.
+            r#"{"compensation":[[8,5]]}"#,
+            r#"{"compensation":[[8,5,-32,0]]}"#,
+            r#"{"compensation":[[8,5,1.5]]}"#,
+            r#"{"compensation":[[8,5,"-32"]]}"#,
+            r#"{"compensation":"f1:eog_v:-32"}"#,
         ] {
             assert!(serde_json::from_str::<ConfigArgs>(text).is_err(), "{text}");
         }
@@ -4188,6 +4571,7 @@ mod tests {
             wired: 0,
             sensors_off: 0,
             bands: [[0, 0]; BAND_GROUPS.len()],
+            comp: [[NO_ROW; COMP_MAX_ROWS]; EXG_COUNT],
         };
         assert_eq!(Config::default(), defaults);
         // A missing key, an unknown key (the retired `monitor` among them)
@@ -5592,6 +5976,302 @@ mod tests {
         assert!(pipeline.emg[0].tracker.ready && pipeline.pulse.count > 0);
     }
 
+    // ---- compensation ----------------------------------------------------------------
+
+    const F1: usize = EEG_FIRST_CHANNEL;
+    const F2: usize = EEG_FIRST_CHANNEL + 1;
+
+    /// Channel `k`'s rows, as `decode_comp` keeps them: the filled slots.
+    fn rows_of(comp: &Comp, k: usize) -> Vec<(u8, i16)> {
+        comp[k]
+            .iter()
+            .take_while(|row| **row != NO_ROW)
+            .map(|row| (row.source, row.percent))
+            .collect()
+    }
+
+    /// The most a chain held at `x` gives in 25 samples: about zero once it
+    /// is settled on `x` (a high-pass passes no constant).
+    fn held(chain: &mut [Biquad], x: f64) -> f64 {
+        (0..25)
+            .map(|_| run_chain(chain, x).abs())
+            .fold(0.0, f64::max)
+    }
+
+    #[test]
+    fn compensation_rows_are_read_all_or_nothing() {
+        let comp = decode_comp(&[
+            [4, 5, 15],
+            [8, 5, -32],
+            [8, 10, 10],
+            [8, 24, -100],
+            [17, 23, 200],
+        ]);
+        assert_eq!(rows_of(&comp, 4), [(5, 15)]);
+        assert_eq!(rows_of(&comp, 8), [(5, -32), (10, 10), (24, -100)]);
+        assert_eq!(rows_of(&comp, 17), [(23, 200)]);
+        let filled: usize = (0..EXG_COUNT).map(|k| rows_of(&comp, k).len()).sum();
+        assert_eq!(filled, 5);
+        let four = decode_comp(&[[8, 0, 1], [8, 1, 1], [8, 2, 1], [8, 3, 1]]);
+        assert_eq!(rows_of(&four, 8).len(), COMP_MAX_ROWS);
+        let none = [[NO_ROW; COMP_MAX_ROWS]; EXG_COUNT];
+        assert_eq!(decode_comp(&[]), none);
+        for bad in [
+            vec![[18, 5, -32]], // X1 feeds no output
+            vec![[24, 5, -32]], // past the EXG channels
+            vec![[-1, 5, -32]],
+            vec![[8, 8, -32]],  // a channel into itself
+            vec![[8, 25, -32]], // past the EEG mean
+            vec![[8, -1, -32]],
+            vec![[8, 5, 0]],
+            vec![[8, 5, 201]],
+            vec![[8, 5, -201]],
+            vec![[8, 5, 40_000]],          // no 16-bit weight
+            vec![[9, 5, 10], [8, 5, 10]],  // channels out of order
+            vec![[8, 10, 10], [8, 5, 10]], // sources out of order
+            vec![[8, 5, 10], [8, 5, 20]],  // one source twice
+            vec![[8, 0, 1], [8, 1, 1], [8, 2, 1], [8, 3, 1], [8, 4, 1]],
+            // A good row before a bad one is no part of a compensation.
+            vec![[4, 5, 15], [8, 8, 10]],
+        ] {
+            assert_eq!(decode_comp(&bad), none, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn compensation_mixes_shares_of_the_packet_s_own_values() {
+        let exg: [f64; EXG_COUNT] = std::array::from_fn(|k| 10.0 * k as f64);
+        assert_eq!(Config::default().mix(&exg), exg);
+        let mut c = config(|c| {
+            c.comp = decode_comp(&[
+                [EOG_V_CHANNEL as i32, F1 as i32, 50],
+                [F1 as i32, EOG_V_CHANNEL as i32, -100],
+                [F2 as i32, F1 as i32, 25],
+                [F2 as i32, i32::from(COMP_AVG), -100],
+            ]);
+        });
+        let fed = c.mix(&exg);
+        // Every share is of the value the packet carried, never of one
+        // already mixed: EOG V takes half of F1's 80, F1 all of EOG V's 50.
+        assert_eq!(fed[EOG_V_CHANNEL], 90.0);
+        assert_eq!(fed[F1], 30.0);
+        // F2: 90, a quarter of F1, less the mean of the ten EEG channels (125).
+        assert_eq!(fed[F2], -15.0);
+        for k in (0..EXG_COUNT).filter(|k| ![EOG_V_CHANNEL, F1, F2].contains(k)) {
+            assert_eq!(fed[k], exg[k], "{k}");
+        }
+        // The mean is of the EEG channels the outputs are made from.
+        let eeg: u32 = ((1 << EEG_COUNT) - 1) << EEG_FIRST_CHANNEL;
+        c.sensors_off = eeg & !(0b11 << EEG_FIRST_CHANNEL);
+        assert_eq!(c.mix(&exg)[F2], 90.0 + 20.0 - 85.0);
+        c.sensors_off = eeg;
+        assert_eq!(c.mix(&exg)[F2], 110.0);
+    }
+
+    #[test]
+    fn an_average_reference_takes_out_what_every_eeg_channel_shares() {
+        // Every EEG electrode carries the same 200 µV of 2 Hz, as a noisy
+        // reference puts on all of them, on its own offset; F1 alone also
+        // carries 10 µV of 10 Hz.
+        let make = |_: u64, t: f64| {
+            exg_packet(|k| {
+                let own = if k == F1 { 10.0 * tone(10.0, t) } else { 0.0 };
+                if is_eeg(k) {
+                    1000.0 * k as f64 + 200.0 * tone(2.0, t) + own
+                } else {
+                    -500.0 * k as f64
+                }
+            })
+        };
+        let plain = config(|c| {
+            c.range = Range::Raw;
+            c.eeg_filter = EegFilter::Band;
+            c.eeg_region = EegRegion::Frontal;
+        });
+        let rows: Vec<[i32; 3]> = (F1..F1 + EEG_COUNT)
+            .map(|k| [k as i32, i32::from(COMP_AVG), -100])
+            .collect();
+        let referenced = Config {
+            comp: decode_comp(&rows),
+            ..plain
+        };
+        let mut a = Pipeline::new(plain);
+        let mut b = Pipeline::new(referenced);
+        drive(&mut a, 20.0, make);
+        drive(&mut b, 20.0, make);
+        let (out_a, out_b) = (a.outputs(a.time()), b.outputs(b.time()));
+        // Delta (1–4 Hz) was the shared wave, and it is gone.
+        assert!(
+            band(&out_b, 0) < band(&out_a, 0) / 100.0,
+            "{} {}",
+            band(&out_b, 0),
+            band(&out_a, 0)
+        );
+        // Alpha was F1's own. It stays, less its tenth in the mean: F1 keeps
+        // 0.9 of it and F2 gets -0.1, so the frontal power is 0.82 of before.
+        close(band(&out_b, 2) / band(&out_a, 2), 0.82, 0.05);
+    }
+
+    #[test]
+    fn a_compensation_changed_mid_stream_is_settled_and_learnt_afresh() {
+        let mut simulator = Simulator::new();
+        let mut pipeline = Pipeline::new(Config::default());
+        let mut run = |pipeline: &mut Pipeline, seconds: f64| {
+            for _ in 0..(seconds * FS).round() as u64 {
+                for packet in parse_datagram(&simulator.datagram(1)).expect("a legal datagram") {
+                    pipeline.push_packet(&packet);
+                }
+            }
+        };
+        run(&mut pipeline, 20.0);
+        assert!(pipeline.blink.primed);
+        assert!(pipeline.emg[0].tracker.ready && pipeline.eog[0].tracker.ready);
+        let emg2 = (pipeline.emg[1].tracker.low, pipeline.emg[1].tracker.high);
+        let eog_v = (pipeline.eog[1].tracker.low, pipeline.eog[1].tracker.high);
+        let c3 = pipeline.eeg[2].band[0].z1;
+
+        // EMG 1 less half of EMG 2, EOG H less 30 % of EOG V, F1 less all of
+        // EOG V: each a step of hundreds of microvolts in what it is fed.
+        let rows = [
+            [0, 1, -50],
+            [EOG_H_CHANNEL as i32, EOG_V_CHANNEL as i32, -30],
+            [F1 as i32, EOG_V_CHANNEL as i32, -100],
+        ];
+        pipeline.set_config(config(|c| c.comp = decode_comp(&rows)));
+        let (raw, fed) = (pipeline.last_raw, pipeline.last_fed);
+        for k in [0, EOG_H_CHANNEL, F1] {
+            assert!(
+                (fed[k] - raw[k]).abs() > 100.0,
+                "{k}: {} {}",
+                raw[k],
+                fed[k]
+            );
+        }
+        assert_eq!(fed, config(|c| c.comp = decode_comp(&rows)).mix(&raw));
+        // Settled on what it is fed now: held there, it passes nothing. A
+        // filter still settled on the old value would ring with the step.
+        assert!(held(&mut pipeline.eeg[0].band.clone(), fed[F1]) < 1e-6);
+        assert!(held(&mut pipeline.emg[0].band.clone(), fed[0]) < 1e-6);
+        let mut stale = eeg_band(1.0, 40.0);
+        prime_chain(&mut stale, raw[F1]);
+        assert!(held(&mut stale, fed[F1]) > 10.0);
+        close(pipeline.eog[0].value, fed[EOG_H_CHANNEL], 1e-6);
+        // The changed channels learn their range afresh, and the blink
+        // filter's EOG H references start again; nothing else is touched.
+        assert!(!pipeline.emg[0].tracker.ready && !pipeline.eog[0].tracker.ready);
+        assert_eq!(pipeline.reference[0], [0.0; RLS_TAPS]);
+        assert_eq!(
+            (pipeline.emg[1].tracker.low, pipeline.emg[1].tracker.high),
+            emg2
+        );
+        assert_eq!(
+            (pipeline.eog[1].tracker.low, pipeline.eog[1].tracker.high),
+            eog_v
+        );
+        assert!(pipeline.blink.primed);
+        assert_eq!(pipeline.eeg[2].band[0].z1, c3);
+        run(&mut pipeline, 10.0);
+        let out = pipeline.outputs(pipeline.time());
+        assert!(
+            out.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)),
+            "{out:?}"
+        );
+        assert!(pipeline.emg[0].tracker.ready && pipeline.eog[0].tracker.ready);
+
+        // EOG V's own rows: the blink detector starts again too.
+        pipeline.set_config(config(|c| {
+            c.comp = decode_comp(&[[EOG_V_CHANNEL as i32, EOG_H_CHANNEL as i32, 10]]);
+        }));
+        assert!(!pipeline.blink.primed && !pipeline.eog[1].tracker.ready);
+
+        // F2 less the EEG mean: leaving C3 out moves the mean, so F2 is fed
+        // something else and settled on it, though its rows stay.
+        let avg = [[F2 as i32, i32::from(COMP_AVG), -100]];
+        pipeline.set_config(config(|c| c.comp = decode_comp(&avg)));
+        run(&mut pipeline, 1.0);
+        let before = pipeline.last_fed[F2];
+        pipeline.set_config(config(|c| {
+            c.comp = decode_comp(&avg);
+            c.sensors_off = 1 << (F1 + 2);
+        }));
+        let fed = pipeline.last_fed[F2];
+        assert!((fed - before).abs() > 100.0, "{before} {fed}");
+        assert!(held(&mut pipeline.eeg[1].band.clone(), fed) < 1e-6);
+        // None at all: every channel is fed the packet as it came.
+        pipeline.set_config(Config::default());
+        assert_eq!(pipeline.last_fed, pipeline.last_raw);
+    }
+
+    #[test]
+    fn the_before_trace_is_the_filtered_trace_without_the_compensation() {
+        // Two pages watch the same packets, one stream compensated and one
+        // not. Without the blink removal the two "before" lines are the same.
+        let plain = config(|c| c.eeg_filter = EegFilter::Band);
+        let rows = [
+            [0, 1, -50],
+            [EOG_H_CHANNEL as i32, EOG_V_CHANNEL as i32, -30],
+            [F1 as i32, EXTRA_FIRST_CHANNEL as i32, 50],
+        ];
+        let mut a = watched(plain);
+        let mut b = watched(Config {
+            comp: decode_comp(&rows),
+            ..plain
+        });
+        // Each channel a tone of its own, inside its group's band: 40 Hz and
+        // up on the EMG channels, 2 Hz and up on the others.
+        let make = |_: u64, t: f64| {
+            exg_packet(|k| {
+                let hz = if EMG_CHANNELS.contains(&k) {
+                    40.0 + 5.0 * k as f64
+                } else {
+                    2.0 + 0.5 * k as f64
+                };
+                300.0 * k as f64 + 40.0 * tone(hz, t)
+            })
+        };
+        drive(&mut a, 3.0, make);
+        drive(&mut b, 3.0, make);
+        // With no compensation there is no BEFORE frame at all.
+        assert!(a.monitor.as_mut().unwrap().take_before().is_none());
+        b.monitor.as_mut().unwrap().take_before();
+        for p in [&mut a, &mut b] {
+            let monitor = p.monitor.as_mut().unwrap();
+            monitor.take_signals();
+            monitor.take_raw();
+        }
+        drive(&mut a, 0.5, make);
+        drive(&mut b, 0.5, make);
+        let (signals_a, raw_a) = {
+            let monitor = a.monitor.as_mut().unwrap();
+            (monitor.take_signals(), monitor.take_raw())
+        };
+        let monitor = b.monitor.as_mut().unwrap();
+        let (signals_b, raw_b) = (monitor.take_signals(), monitor.take_raw());
+        let before = monitor.take_before().expect("a BEFORE frame");
+        for k in [0, EOG_H_CHANNEL, F1] {
+            for side in [2 * k, 2 * k + 1] {
+                let (was, is) = (f64::from(signals_a[side]), f64::from(before[side]));
+                close(is, was, 1e-3 * was.abs().max(1.0));
+            }
+            // The compensated line is another one, and the Raw trace is the
+            // packet's, compensated or not.
+            assert!(
+                (signals_b[2 * k + 1] - signals_a[2 * k + 1]).abs() > 1.0,
+                "{k}"
+            );
+            assert_eq!(raw_b[2 * k..][..2], raw_a[2 * k..][..2]);
+        }
+        // A channel without compensation reads 0, 0.
+        assert_eq!(before[2 * F2..][..2], [0.0, 0.0]);
+        let frame = before_frame(&before);
+        assert_eq!((frame.len(), frame[0]), (BEFORE_FRAME_BYTES, FRAME_BEFORE));
+        assert_eq!(f32_at(&frame, 1 + 8 * F1), before[2 * F1]);
+        // Compensation off again: the frames stop.
+        b.set_config(plain);
+        drive(&mut b, 0.1, make);
+        assert!(b.monitor.as_mut().unwrap().take_before().is_none());
+    }
+
     // ---- settings, bad data --------------------------------------------------------
 
     #[test]
@@ -5611,6 +6291,7 @@ mod tests {
             wired: 1,
             sensors_off: 1 << 8,
             bands: [[0, 0]; BAND_GROUPS.len()],
+            comp: [[NO_ROW; COMP_MAX_ROWS]; EXG_COUNT],
         });
         assert_eq!(pipeline.eeg[3].power, power);
         assert_eq!(
@@ -6475,12 +7156,41 @@ mod tests {
             c.wired = 1 << 21;
             c.sensors_off = (1 << 8) | (1 << 26);
             c.bands[BAND_EMG] = [300, 1000];
+            c.comp[8][0] = CompRow {
+                source: 5,
+                percent: -32,
+            };
+            c.comp[8][1] = CompRow {
+                source: 10,
+                percent: 10,
+            };
+            c.comp[9][0] = CompRow {
+                source: COMP_AVG,
+                percent: -100,
+            };
         }));
         stream.sync(&control, &mut emitter);
         stream.sync(&control, &mut emitter);
+        // Every EXG channel's four slots: F1 −32 % EOG V and +10 % C3, F2
+        // −100 % the EEG mean, every other slot empty (255, 0).
+        let mut slots = Vec::new();
+        for k in 0..EXG_COUNT {
+            let rows: &[(u8, i16)] = match k {
+                8 => &[(5, -32), (10, 10)],
+                9 => &[(COMP_AVG, -100)],
+                _ => &[],
+            };
+            for slot in 0..COMP_MAX_ROWS {
+                let (source, percent) = rows.get(slot).copied().unwrap_or((255, 0));
+                slots.push(source);
+                slots.extend_from_slice(&percent.to_le_bytes());
+            }
+        }
+        let f1 = 8 * COMP_MAX_ROWS * 3;
+        assert_eq!(slots[f1..f1 + 9], [5, 224, 255, 10, 10, 0, 255, 0, 0]);
         assert_eq!(
             page_frames(&page),
-            [vec![
+            [[
                 FRAME_CONFIG,
                 1,
                 0,
@@ -6522,7 +7232,10 @@ mod tests {
                 0,
                 0,
                 0
-            ]]
+            ]
+            .into_iter()
+            .chain(slots)
+            .collect::<Vec<u8>>()]
         );
         assert_eq!(tags(&frames).len(), 5);
 
@@ -6616,8 +7329,11 @@ mod tests {
             0,
             0,
         ];
-        // Every group's own band.
+        // Every group's own band, and no compensation: every slot empty.
         expected.extend([0; BAND_GROUPS.len() * 4]);
+        for _ in 0..EXG_COUNT * COMP_MAX_ROWS {
+            expected.extend([255, 0, 0]);
+        }
         assert_eq!(seen[0], expected);
         assert_eq!(seen[1][..2], [FRAME_STATE, STATE_STREAMING]);
         assert_eq!(seen.last().unwrap(), &[FRAME_END, END_STOPPED]);
@@ -6686,10 +7402,12 @@ mod tests {
         let wired = (seconds("GALEA_VIEW_WIRED", 1 << 2) as u32) & OUTPUT_MASK;
         let mut sensors_off: u32 = 0;
         let mut bands = [[0u16; 2]; BAND_GROUPS.len()];
+        let mut compensation: Vec<[i32; 3]> = Vec::new();
         let settings = move |indices: &[u8; SETTING_SIZES.len()],
                              shown: u32,
                              sensors_off: u32,
-                             bands: [[u16; 2]; BAND_GROUPS.len()]| {
+                             bands: [[u16; 2]; BAND_GROUPS.len()],
+                             compensation: &[[i32; 3]]| {
             let word = |vocabulary: &[&str], i: usize| vocabulary[usize::from(indices[i])].into();
             Config::decode(&ConfigArgs {
                 eeg_filter: word(&EEG_FILTERS, 0),
@@ -6702,9 +7420,10 @@ mod tests {
                 wired,
                 sensors_off,
                 bands,
+                compensation: compensation.to_vec(),
             })
         };
-        let first = settings(&indices, shown, sensors_off, bands);
+        let first = settings(&indices, shown, sensors_off, bands, &compensation);
         let sink: Sink = Box::new(move |frame| {
             match frame[..] {
                 [FRAME_SETTING, field, value] => {
@@ -6725,9 +7444,38 @@ mod tests {
                     println!("GALEA_VIEW_BAND {group} {} {}", band[0], band[1]);
                     bands[usize::from(group)] = band;
                 }
+                // As `galeaValuesWithCompensation` writes it: every channel in
+                // the mask gets exactly these rows, but one of itself.
+                [FRAME_SETTING, ASK_COMP, a, b, c, d, n, ref rows @ ..] => {
+                    let targets = u32::from_le_bytes([a, b, c, d]);
+                    let rows: Vec<(i32, i32)> = rows
+                        .chunks_exact(3)
+                        .map(|row| {
+                            (
+                                i32::from(row[0]),
+                                i32::from(i16::from_le_bytes([row[1], row[2]])),
+                            )
+                        })
+                        .collect();
+                    println!("GALEA_VIEW_COMP {targets} {n} {rows:?}");
+                    compensation.retain(|[target, _, _]| targets & (1 << target) == 0);
+                    for target in 0..EXG_COUNT as i32 {
+                        if targets & (1 << target) != 0 {
+                            for &(source, percent) in
+                                rows.iter().filter(|(source, _)| *source != target)
+                            {
+                                compensation.push([target, source, percent]);
+                            }
+                        }
+                    }
+                    compensation.sort_unstable();
+                }
                 _ => return true,
             }
-            webview.configure(1, settings(&indices, shown, sensors_off, bands));
+            webview.configure(
+                1,
+                settings(&indices, shown, sensors_off, bands, &compensation),
+            );
             true
         });
         assert!(shared.start(1, Job::Simulated, first, sink));

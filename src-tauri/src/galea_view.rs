@@ -17,9 +17,12 @@
 //!   since the owner's "C yes" of 2026-12-13, for the node's sockets to be
 //!   shown or hidden (four bytes: `ASK_SOCKETS` and an output mask), for
 //!   sensors to be used or left out (five bytes: `ASK_SENSORS` and the mask
-//!   of the sensors left out) or for a group's frequency band (six bytes:
-//!   `ASK_BAND`, the group and two edges in tenths of a hertz). Every
-//!   request is whole numbers of a fixed length (`galea::valid_ask`). It is
+//!   of the sensors left out), for a group's frequency band (six bytes:
+//!   `ASK_BAND`, the group and two edges in tenths of a hertz) or for the
+//!   compensation of electrode channels (6 to 18 bytes: `ASK_COMP`, a channel
+//!   mask, a row count and up to four rows of a source and a weight in whole
+//!   percent). Every request is whole numbers of a length its first bytes fix
+//!   (`galea::valid_ask`). It is
 //!   handed to the main webview as a SETTING frame on the running session's
 //!   own channel; the webview edits the Galea node as its menu would, and
 //!   the session is reconfigured through `galea_configure`.
@@ -692,7 +695,7 @@ pub async fn galea_view(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::galea::{ASK_BAND, ASK_SENSORS, ASK_SOCKETS, SETTING_SIZES};
+    use crate::galea::{ASK_BAND, ASK_COMP, ASK_SENSORS, ASK_SOCKETS, SETTING_SIZES};
     use std::io::{BufRead, BufReader};
     use std::net::TcpStream;
 
@@ -847,7 +850,8 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_the_pages_own_script_and_two_to_six_bytes() {
+    fn a_request_is_the_pages_own_script_and_two_to_eighteen_bytes() {
+        assert_eq!(MAX_ASK_BYTES, 18);
         assert_eq!(decide(&set()), Route::Set);
         for length in 2..=MAX_ASK_BYTES {
             let mut head = set();
@@ -1017,6 +1021,27 @@ mod tests {
             ]
         );
         n += 1;
+        // Compensation: F1 less 32 % of EOG V and all of the EEG mean, the
+        // longest request (four rows), and F1's rows cleared.
+        let comp = [ASK_COMP, 0, 1, 0, 0, 2, 5, 224, 255, 24, 156, 255];
+        let longest = [
+            ASK_COMP, 0, 1, 0, 0, 4, 4, 10, 0, 5, 246, 255, 18, 200, 0, 24, 56, 255,
+        ];
+        assert_eq!(longest.len(), MAX_ASK_BYTES);
+        assert_eq!(hub.ask(&comp, at(n)), Asked::Queued);
+        n += 1;
+        assert_eq!(hub.ask(&longest, at(n)), Asked::Queued);
+        n += 1;
+        assert_eq!(hub.ask(&[ASK_COMP, 0, 1, 0, 0, 0], at(n)), Asked::Queued);
+        assert_eq!(
+            hub.take_asks(session),
+            vec![
+                comp.to_vec(),
+                longest.to_vec(),
+                vec![ASK_COMP, 0, 1, 0, 0, 0]
+            ]
+        );
+        n += 1;
         for wrong in [
             &[ASK_SOCKETS, 0, 0, 0x40][..],
             &[ASK_SOCKETS, 0, 0],
@@ -1033,6 +1058,15 @@ mod tests {
             &[ASK_BAND, 0, 10, 0, 19, 0],
             &[ASK_BAND, 0, 10, 0, 144],
             &[ASK_BAND, 0, 10, 0, 144, 1, 0],
+            // A compensation for X1, of weight 0, with a row missing, with
+            // its sources out of order, or one byte past the longest.
+            &[ASK_COMP, 0, 0, 4, 0, 1, 5, 224, 255],
+            &[ASK_COMP, 0, 1, 0, 0, 1, 5, 0, 0],
+            &[ASK_COMP, 0, 1, 0, 0, 1],
+            &[ASK_COMP, 0, 1, 0, 0, 2, 10, 10, 0, 5, 10, 0],
+            &[
+                ASK_COMP, 0, 1, 0, 0, 4, 4, 10, 0, 5, 246, 255, 18, 200, 0, 24, 56, 255, 0,
+            ],
             &[1, 0, 0, 0],
             &[],
             &[4],

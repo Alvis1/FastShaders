@@ -1,5 +1,5 @@
 {
-  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>`, `sockets <outputs in table order>`, `sensors off <sensors in table order>` or `band <group> <low>-<high>` (hertz, as the node stores it; `own` for the group's own band). Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
+  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>`, `sockets <outputs in table order>`, `sensors off <sensors in table order>` `band <group> <low>-<high>` (hertz, as the node stores it; `own` for the group's own band) or `compensation <channels in table order> <source>:<percent>,\u2026` (`none` for no rows). Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
   "cases": [
     {
       "bytes": [
@@ -815,7 +815,414 @@
         0
       ],
       "ok": false,
-      "why": "too long for any request"
+      "why": "a setting padded to seven bytes"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": true,
+      "means": "compensation f1 eog_v:-32",
+      "why": "F1: -32 % of EOG V, the weight little-end first, signed"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "compensation f1 none",
+      "why": "no rows: F1 has no compensation again"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        255,
+        3,
+        0,
+        1,
+        24,
+        156,
+        255
+      ],
+      "ok": true,
+      "means": "compensation f1,f2,c3,c4,p3,p4,o1,o2,cz,pz avg:-100",
+      "why": "every EEG channel: -100 % of the EEG mean, an average reference"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        4,
+        4,
+        10,
+        0,
+        5,
+        246,
+        255,
+        18,
+        200,
+        0,
+        24,
+        56,
+        255
+      ],
+      "ok": true,
+      "means": "compensation f1 eog_h:10,eog_v:-10,x1:200,avg:-200",
+      "why": "four rows, the most: X1 may be a source, and 200 % either way"
+    },
+    {
+      "bytes": [
+        19,
+        255,
+        255,
+        3,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "ok": true,
+      "means": "compensation emg1,emg2,emg3,emg4,eog_h,eog_v,emg5,emg6,f1,f2,c3,c4,p3,p4,o1,o2,cz,pz emg1:1",
+      "why": "every channel compensation may change; 1 %, the smallest weight"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        0,
+        0,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "a compensation for no channel"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        4,
+        0,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "X1 feeds no output, so it is not compensated"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        0,
+        1,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "bit 24: the pulse wave is no electrode channel"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        0,
+        128,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "bit 31, the sign bit of a 32-bit number"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a weight of 0 %"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        201,
+        0
+      ],
+      "ok": false,
+      "why": "201 %, past the most"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        55,
+        255
+      ],
+      "ok": false,
+      "why": "-201 %, past the most"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        255,
+        127
+      ],
+      "ok": false,
+      "why": "the largest 16-bit weight"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        0,
+        128
+      ],
+      "ok": false,
+      "why": "the smallest 16-bit weight"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        25,
+        10,
+        0
+      ],
+      "ok": false,
+      "why": "source 25: past the EEG mean, the last source"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        255,
+        10,
+        0
+      ],
+      "ok": false,
+      "why": "source 255"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        2,
+        10,
+        10,
+        0,
+        5,
+        10,
+        0
+      ],
+      "ok": false,
+      "why": "the sources not in rising order"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        2,
+        5,
+        10,
+        0,
+        5,
+        20,
+        0
+      ],
+      "ok": false,
+      "why": "one source twice"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        5,
+        1,
+        1,
+        0,
+        2,
+        2,
+        0,
+        3,
+        3,
+        0,
+        4,
+        4,
+        0,
+        5,
+        5,
+        0
+      ],
+      "ok": false,
+      "why": "five rows: one more than a channel may have"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1
+      ],
+      "ok": false,
+      "why": "one row named and none there"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        0,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "no rows named and one there"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        224
+      ],
+      "ok": false,
+      "why": "a row one byte short"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        224,
+        255,
+        0
+      ],
+      "ok": false,
+      "why": "a row one byte long"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "no row count"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        4,
+        4,
+        10,
+        0,
+        5,
+        246,
+        255,
+        18,
+        200,
+        0,
+        24,
+        56,
+        255,
+        0
+      ],
+      "ok": false,
+      "why": "nineteen bytes: longer than any request"
     }
   ]
 }

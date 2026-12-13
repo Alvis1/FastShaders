@@ -168,7 +168,7 @@ const socketsFrame = (mask: number) =>
 /** A SETTING frame carrying the page's sensor ticks, as the mask of the sensors left out. */
 const sensorsFrame = (off: number) =>
   new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SENSORS, off & 0xff, (off >> 8) & 0xff, (off >> 16) & 0xff, (off >>> 24) & 0xff]);
-/** What a sink was handed, as `field value`, `sockets <mask>`, `sensors <mask>` or `band <group> <low>-<high>`. */
+/** What a sink was handed, as `field value`, `sockets <mask>`, `sensors <mask>`, `band <group> <low>-<high>` or `compensation <mask> <source>:<percent>,…`. */
 const said = (ask: GaleaNodeAsk): [string, string] =>
   ask.kind === 'setting'
     ? [ask.field, ask.value]
@@ -176,7 +176,9 @@ const said = (ask: GaleaNodeAsk): [string, string] =>
       ? ['sockets', String(ask.shown)]
       : ask.kind === 'sensors'
         ? ['sensors', String(ask.off)]
-        : [`band ${ask.group}`, `${ask.band[0]}-${ask.band[1]}`];
+        : ask.kind === 'band'
+          ? [`band ${ask.group}`, `${ask.band[0]}-${ask.band[1]}`]
+          : [`compensation ${ask.channels}`, ask.terms.map(([s, p]) => `${s}:${p}`).join(',')];
 /** A SETTING frame carrying the page's band for group `group` (its place in GALEA_BAND_GROUPS), in tenths of a hertz. */
 const bandFrame = (group: number, low: number, high: number) =>
   new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_BAND, group, low & 0xff, low >> 8, high & 0xff, high >> 8]);
@@ -285,7 +287,17 @@ describe('only armGalea starts a stream', () => {
 
   it('arm sends ONE start carrying the session, the source, the address and the config', () => {
     setGaleaIp('192.168.1.20');
-    expect(armGalea(readGaleaSettings({ eegRegion: 'frontal', smoothing: 'heavy', sensorsOff: 'o1,eda', emgBand: '30-100' }))).toBe(true);
+    expect(
+      armGalea(
+        readGaleaSettings({
+          eegRegion: 'frontal',
+          smoothing: 'heavy',
+          sensorsOff: 'o1,eda',
+          emgBand: '30-100',
+          compensation: 'f1:eog_v:-32,f2:avg:-100',
+        }),
+      ),
+    ).toBe(true);
     expect(fake.starts).toHaveLength(1);
     const start = fake.starts[0];
     expect(start.source).toBe('galea');
@@ -302,6 +314,11 @@ describe('only armGalea starts a stream', () => {
       sensorsOff: (1 << 14) | (1 << 25),
       // Five pairs in tenths of a hertz, as galea.rs ConfigArgs::bands takes them.
       bands: [[0, 0], [300, 1000], [0, 0], [0, 0], [0, 0]],
+      // Rows of three whole numbers, as galea.rs ConfigArgs::compensation takes them.
+      compensation: [
+        [8, 5, -32],
+        [9, 24, -100],
+      ],
     });
     expect(Number.isInteger(start.session) && start.session > 0).toBe(true);
     expect(start.onEvent).not.toBeNull();

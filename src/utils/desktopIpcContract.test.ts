@@ -944,15 +944,19 @@ describe('the Galea bridge (galea.rs)', () => {
     const fields = [...args![2].matchAll(/^\s*(\w+): String,/gm)].map((m) => m[1]);
     const masks = [...args![2].matchAll(/^\s*(\w+): u32,/gm)].map((m) => m[1]);
     const bands = [...args![2].matchAll(/^\s*(\w+): \[\[u16; 2\]; BAND_GROUPS\.len\(\)\],/gm)].map((m) => m[1]);
-    // Nothing else: a field is a vocabulary string, a mask or the five bands.
-    expect([...args![2].matchAll(/^\s*(\w+):/gm)]).toHaveLength(fields.length + masks.length + bands.length);
+    const rows = [...args![2].matchAll(/^\s*(\w+): Vec<\[i32; 3\]>,/gm)].map((m) => m[1]);
+    const all = [...fields, ...masks, ...bands, ...rows];
+    // Nothing else: a field is a vocabulary string, a mask, the five bands or
+    // the compensation rows — numbers only.
+    expect([...args![2].matchAll(/^\s*(\w+):/gm)]).toHaveLength(all.length);
     const toCamel = (f: string) => f.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
     const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50', wired: 0 };
-    expect([...fields, ...masks, ...bands].map(toCamel).sort()).toEqual(Object.keys(sample).sort());
+    expect(all.map(toCamel).sort()).toEqual(Object.keys(sample).sort());
     expect(masks.map(toCamel).sort()).toEqual(['sensorsOff', 'shown', 'wired']);
     expect(bands).toEqual(['bands']);
+    expect(rows).toEqual(['compensation']);
     // Every field may be missing (an older webview), and is then the default.
-    expect([...args![2].matchAll(/#\[serde\(default\)\]/g)]).toHaveLength(fields.length + masks.length + bands.length);
+    expect([...args![2].matchAll(/#\[serde\(default\)\]/g)]).toHaveLength(all.length);
     // Every string is decoded through its enum, none is used as text, and
     // every mask keeps no bit past its table: the outputs, or the sensors an
     // output is made from.
@@ -979,6 +983,19 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(tops).not.toBeNull();
     expect(tops![1].split(',').map((n) => Number(n.trim()))).toEqual(galea.GALEA_BAND_GROUPS.map((g) => galea.GALEA_BAND_TOPS[g]));
     expect(rustConst('BAND_MIN_WIDTH', 'u16')).toBe(galea.GALEA_BAND_MIN_WIDTH);
+    // The compensation rows are read by ONE strict decoder — all or none, as
+    // `readGaleaCompensation` reads a stored one — and the table is the same
+    // on both sides: the channels it may change, its sources, its limits.
+    expect(decode![1]).toContain('comp: decode_comp(&args.compensation),');
+    expect(galeaRs).toContain('const COMP_TARGET_MASK: u32 = SENSOR_MASK & ((1 << EXG_COUNT) - 1);');
+    expect(galea.GALEA_COMP_TARGET_MASK).toBe(galea.GALEA_SENSOR_MASK & (2 ** rustConst('EXG_COUNT', 'usize') - 1));
+    expect(galeaRs).toContain('const COMP_AVG: u8 = EXG_COUNT as u8;');
+    expect(galeaRs).toContain('const COMP_SOURCE_COUNT: u8 = COMP_AVG + 1;');
+    expect(galea.GALEA_COMP_AVG).toBe(rustConst('EXG_COUNT', 'usize'));
+    expect(galea.GALEA_COMP_SOURCES).toHaveLength(galea.GALEA_COMP_AVG + 1);
+    expect(galea.GALEA_COMP_SOURCES.slice(0, galea.GALEA_COMP_AVG)).toEqual(galea.GALEA_SENSORS.slice(0, galea.GALEA_COMP_AVG));
+    expect(rustConst('COMP_MAX_ROWS', 'usize')).toBe(galea.GALEA_COMP_MAX_ROWS);
+    expect(rustConst('COMP_MAX_PERCENT', 'i16')).toBe(galea.GALEA_COMP_MAX_PERCENT);
     expect(galeaRs).toContain('const OUTPUT_MASK: u32 = (1 << OUTPUT_COUNT) - 1;');
     expect(galea.GALEA_OUTPUT_MASK).toBe(2 ** galea.GALEA_OUTPUTS.length - 1);
     // The sensors: every trace but X1–X6, the page's trace order on both sides.
@@ -1082,11 +1099,14 @@ describe('the Galea bridge (galea.rs)', () => {
     );
     expect(camel).toEqual([...galea.GALEA_SETTING_FIELDS]);
     // A request is its bytes behind the tag, as `valid_ask` passed them; the
-    // longest, the sockets, sensors and band kinds are the same number on both sides.
+    // longest, the sockets, sensors, band and compensation kinds are the same
+    // number on both sides. The longest is a compensation of four rows.
     expect(rustConst('ASK_SOCKETS', 'u8')).toBe(galea.GALEA_ASK_SOCKETS);
     expect(rustConst('ASK_SENSORS', 'u8')).toBe(galea.GALEA_ASK_SENSORS);
     expect(rustConst('ASK_BAND', 'u8')).toBe(galea.GALEA_ASK_BAND);
-    expect(rustConst('MAX_ASK_BYTES', 'usize')).toBe(galea.GALEA_ASK_MAX_BYTES);
+    expect(rustConst('ASK_COMP', 'u8')).toBe(galea.GALEA_ASK_COMP);
+    expect(galeaRs).toContain('const MAX_ASK_BYTES: usize = 6 + 3 * COMP_MAX_ROWS;');
+    expect(galea.GALEA_ASK_MAX_BYTES).toBe(6 + 3 * rustConst('COMP_MAX_ROWS', 'usize'));
     expect(shipped).toMatch(
       /fn setting_frame\(ask: &\[u8\]\) -> Vec<u8> \{\s*let mut frame = Vec::with_capacity\(1 \+ MAX_ASK_BYTES\);\s*frame\.push\(FRAME_SETTING\);\s*frame\.extend_from_slice\(ask\);\s*frame\s*\}/,
     );

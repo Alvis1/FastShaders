@@ -158,6 +158,10 @@ export interface GaleaDocSettings {
   /** Each of `GALEA_BAND_GROUPS`' band (`readGaleaBand`), `[0, 0]` for the
    *  group's own: five pairs, as galea.rs `ConfigArgs::bands` takes them. */
   bands: readonly GaleaBand[];
+  /** The compensation rows (`readGaleaCompensation`), `[channel, source,
+   *  percent]` each, as galea.rs `ConfigArgs::compensation` takes them; none
+   *  by default. */
+  compensation: readonly GaleaCompRow[];
 }
 
 /** The `values` keys those settings live under, and the shown-outputs key. */
@@ -174,6 +178,7 @@ export const GALEA_VALUE_KEYS = {
   eogBand: 'eogBand',
   edaBand: 'edaBand',
   pulseBand: 'pulseBand',
+  compensation: 'compensation',
 } as const;
 
 type ValueMap = Readonly<Record<string, unknown>> | null | undefined;
@@ -191,6 +196,7 @@ export function readGaleaSettings(values: ValueMap): GaleaDocSettings {
     shown: galeaOutputMask(readGaleaShown(values)),
     sensorsOff: readGaleaSensorsOff(values),
     bands: GALEA_BAND_GROUPS.map((group) => readGaleaBand(values, group)),
+    compensation: readGaleaCompensation(values),
   };
 }
 
@@ -212,15 +218,23 @@ export interface GaleaConfig extends GaleaDocSettings {
  * trip is exact.
  */
 export function galeaDocKey(d: GaleaDocSettings): string {
-  return [d.eegFilter, d.eegRegion, d.emgMode, d.smoothing, d.range, d.shown, d.sensorsOff, bandsText(d.bands)].join(
-    '|',
-  );
+  return [
+    d.eegFilter,
+    d.eegRegion,
+    d.emgMode,
+    d.smoothing,
+    d.range,
+    d.shown,
+    d.sensorsOff,
+    bandsText(d.bands),
+    encodeGaleaCompensation(d.compensation),
+  ].join('|');
 }
 
 export function readGaleaDocKey(key: string): GaleaDocSettings {
-  const [eegFilter, eegRegion, emgMode, smoothing, range, shown, sensorsOff, bands] = key.split('|');
+  const [eegFilter, eegRegion, emgMode, smoothing, range, shown, sensorsOff, bands, compensation] = key.split('|');
   return {
-    ...readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range }),
+    ...readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range, compensation }),
     shown: decodeMaskText(shown, GALEA_OUTPUT_MASK),
     sensorsOff: decodeMaskText(sensorsOff, GALEA_SENSOR_MASK),
     bands: decodeBandsText(bands),
@@ -228,8 +242,8 @@ export function readGaleaDocKey(key: string): GaleaDocSettings {
 }
 
 /** A cheap value-comparable key of a config, for effect deps and no-op bails:
- *  the six settings in `GALEA_SETTING_FIELDS` order, the three masks, then the
- *  bands. */
+ *  the six settings in `GALEA_SETTING_FIELDS` order, the three masks, the
+ *  bands, then the compensation. */
 export function galeaConfigKey(c: GaleaConfig): string {
   return [
     c.eegFilter,
@@ -242,6 +256,7 @@ export function galeaConfigKey(c: GaleaConfig): string {
     c.wired,
     c.sensorsOff,
     bandsText(c.bands),
+    encodeGaleaCompensation(c.compensation),
   ].join('|');
 }
 
@@ -546,6 +561,171 @@ function decodeBandsText(text: unknown): GaleaBand[] {
   });
 }
 
+// --- Compensation ----------------------------------------------------------------
+// Since 2026-12-13 (the owner's "C yes") the signal page may mix a share of
+// other signals into an electrode channel before anything filters it, to take
+// out what leaks into it: x'[k] = x[k] + Σ percent/100 · x[source], every
+// sample, always from the packet's own values (galea.rs `Config::mix`). Saved
+// with the shader. A row is three whole numbers: the channel it changes (a
+// place in `GALEA_SENSORS`, one of `GALEA_COMP_TARGET_MASK`'s), its source (a
+// place in `GALEA_COMP_SOURCES`) and its weight in whole percent.
+
+/** The channels compensation may change: the 18 electrode channels an output
+ *  is made from (X1–X6 feed none). galea.rs `COMP_TARGET_MASK`. */
+export const GALEA_COMP_TARGET_MASK = GALEA_SENSOR_MASK & (2 ** 24 - 1);
+
+/** What a row may mix in: the 24 electrode channels as the packet carries them
+ *  (X1–X6 too: an extra electrode may be a reference), then `avg`, the mean of
+ *  the EEG channels the outputs are made from. Never reorder: the position is
+ *  the wire format. galea.rs `COMP_SOURCE_COUNT`. */
+export const GALEA_COMP_SOURCES = [...GALEA_SENSORS.slice(0, 24), 'avg'] as const;
+export type GaleaCompSource = (typeof GALEA_COMP_SOURCES)[number];
+/** The place of `avg` among the sources. galea.rs `COMP_AVG`. */
+export const GALEA_COMP_AVG = 24;
+/** The rows one channel may have. galea.rs `COMP_MAX_ROWS`. */
+export const GALEA_COMP_MAX_ROWS = 4;
+/** The largest weight, in percent either way. galea.rs `COMP_MAX_PERCENT`. */
+export const GALEA_COMP_MAX_PERCENT = 200;
+
+/** One row: `[channel, source, percent]`, as galea.rs `ConfigArgs::compensation`
+ *  takes it. */
+export type GaleaCompRow = readonly [channel: number, source: number, percent: number];
+/** One row of a request, for every channel it names: `[source, percent]`. */
+export type GaleaCompTerm = readonly [source: number, percent: number];
+
+const COMP_SOURCE_INDEX: ReadonlyMap<string, number> = new Map(GALEA_COMP_SOURCES.map((s, i) => [s, i]));
+
+/** Whether `p` is a weight a row may have: a whole percent, not 0, at most
+ *  `GALEA_COMP_MAX_PERCENT` either way. galea.rs `valid_percent`. */
+export function isGaleaCompPercent(p: unknown): p is number {
+  return typeof p === 'number' && Number.isInteger(p) && p !== 0 && Math.abs(p) <= GALEA_COMP_MAX_PERCENT;
+}
+
+/** Whether channel `k` is one compensation may change. */
+export function isGaleaCompChannel(k: unknown): k is number {
+  return typeof k === 'number' && Number.isInteger(k) && k >= 0 && k < 24 && (GALEA_COMP_TARGET_MASK & (1 << k)) !== 0;
+}
+
+/**
+ * Whether `rows` is a compensation exactly as galea.rs `decode_comp` keeps
+ * one: each row a channel compensation may change, a source other than that
+ * channel, a weight `isGaleaCompPercent` takes; rising by channel, then by
+ * source (so no pair twice); at most `GALEA_COMP_MAX_ROWS` a channel.
+ */
+export function isGaleaCompensation(rows: readonly GaleaCompRow[]): boolean {
+  let lastChannel = -1;
+  let lastSource = -1;
+  let filled = 0;
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 3) return false;
+    const [channel, source, percent] = row;
+    if (!isGaleaCompChannel(channel) || !isGaleaCompPercent(percent)) return false;
+    if (typeof source !== 'number' || !Number.isInteger(source) || source < 0 || source >= GALEA_COMP_SOURCES.length) {
+      return false;
+    }
+    if (source === channel) return false;
+    if (channel < lastChannel || (channel === lastChannel && source <= lastSource)) return false;
+    filled = channel === lastChannel ? filled + 1 : 1;
+    if (filled > GALEA_COMP_MAX_ROWS) return false;
+    lastChannel = channel;
+    lastSource = source;
+  }
+  return true;
+}
+
+/** A compensation as the node stores it: `f1:eog_v:-32,f1:c3:10,f2:avg:-100`,
+ *  rows in the order `isGaleaCompensation` holds them to. '' for none. */
+export function encodeGaleaCompensation(rows: readonly GaleaCompRow[]): string {
+  return rows.map(([k, s, p]) => `${GALEA_SENSORS[k]}:${GALEA_COMP_SOURCES[s]}:${p}`).join(',');
+}
+
+/** The longest row is `eog_h:eog_v:-200` and a comma, 17 characters; a stored
+ *  value past every channel's every row is junk before it is split. */
+const COMP_MAX_CHARS = 18 * GALEA_COMP_MAX_ROWS * 17;
+const COMP_PERCENT_TEXT = /^-?[1-9]\d{0,2}$/;
+
+/**
+ * A node's compensation as its `values` hold it, read STRICTLY: exactly the text
+ * `encodeGaleaCompensation` writes, of rows `isGaleaCompensation` takes.
+ * Anything else — absent, a number, a stray space, `+10`, `010`, a row out of
+ * order or twice, a weight of 0 or past 200, a fifth row on a channel, X1 as a
+ * channel — is NO compensation at all, never part of one: a `values` entry is
+ * adversarial, and a half-read table would mix with weights nobody chose.
+ */
+export function readGaleaCompensation(values: ValueMap): GaleaCompRow[] {
+  const raw = values?.[GALEA_VALUE_KEYS.compensation];
+  if (typeof raw !== 'string' || raw === '' || raw.length > COMP_MAX_CHARS) return [];
+  const rows: GaleaCompRow[] = [];
+  for (const text of raw.split(',')) {
+    const parts = text.split(':');
+    if (parts.length !== 3 || !COMP_PERCENT_TEXT.test(parts[2])) return [];
+    const channel = SENSOR_INDEX.get(parts[0]);
+    const source = COMP_SOURCE_INDEX.get(parts[1]);
+    if (channel === undefined || source === undefined) return [];
+    rows.push([channel, source, Number(parts[2])]);
+  }
+  return isGaleaCompensation(rows) ? rows : [];
+}
+
+/** Whether `terms` is a request's rows: at most `GALEA_COMP_MAX_ROWS`, sources
+ *  in rising order (so none twice), each weight `isGaleaCompPercent`'s. */
+function isGaleaCompTerms(terms: readonly GaleaCompTerm[]): boolean {
+  if (!Array.isArray(terms) || terms.length > GALEA_COMP_MAX_ROWS) return false;
+  let last = -1;
+  for (const term of terms) {
+    if (!Array.isArray(term) || term.length !== 2) return false;
+    const [source, percent] = term;
+    if (typeof source !== 'number' || !Number.isInteger(source) || source <= last) return false;
+    if (source >= GALEA_COMP_SOURCES.length || !isGaleaCompPercent(percent)) return false;
+    last = source;
+  }
+  return true;
+}
+
+/**
+ * `rows` with every channel of `channels` (a mask) given exactly `terms` — but
+ * a term whose source is that channel itself — and the others kept: what a
+ * compensation request asks for. No terms clears those channels. Null when
+ * the mask or the terms are not a request's (a bit past
+ * `GALEA_COMP_TARGET_MASK` included).
+ */
+export function galeaCompensationWith(
+  rows: readonly GaleaCompRow[],
+  channels: number,
+  terms: readonly GaleaCompTerm[],
+): GaleaCompRow[] | null {
+  if (!Number.isInteger(channels) || channels === 0 || (channels & ~GALEA_COMP_TARGET_MASK) !== 0) return null;
+  if (!isGaleaCompTerms(terms)) return null;
+  const next: GaleaCompRow[] = [];
+  for (let k = 0; k < 24; k++) {
+    if ((channels & (1 << k)) !== 0) {
+      for (const [source, percent] of terms) if (source !== k) next.push([k, source, percent]);
+    } else {
+      for (const row of rows) if (row[0] === k) next.push(row);
+    }
+  }
+  return next;
+}
+
+/**
+ * A node's `values` with the compensation of the channels in `channels` set
+ * to `terms` (`galeaCompensationWith`), or null when that changes nothing (no
+ * write, so no undo entry) or it is no request. None at all is the key
+ * deleted, as a fresh node holds it.
+ */
+export function galeaValuesWithCompensation(
+  values: Record<string, string | number>,
+  channels: number,
+  terms: readonly GaleaCompTerm[],
+): Record<string, string | number> | null {
+  const current = readGaleaCompensation(values);
+  const next = galeaCompensationWith(current, channels, terms);
+  if (next === null) return null;
+  const text = encodeGaleaCompensation(next);
+  if (text === encodeGaleaCompensation(current)) return null;
+  return withGaleaChoice(values, GALEA_VALUE_KEYS.compensation, text, '');
+}
+
 // --- What the signal page may ask for ---------------------------------------
 // The signal page (src-tauri/src/galea_view.rs: a page in the web browser,
 // served on this computer only) shows these six settings and may ask for a
@@ -613,22 +793,35 @@ export const GALEA_ASK_SENSORS = 17;
  * galea.rs `ASK_BAND`.
  */
 export const GALEA_ASK_BAND = 18;
-/** The longest request the page may make, in bytes. galea.rs `MAX_ASK_BYTES`. */
-export const GALEA_ASK_MAX_BYTES = 6;
+/**
+ * The first byte of a request for compensation: the channels it is for (a mask
+ * over `GALEA_SENSORS`, four bytes little-end first, only
+ * `GALEA_COMP_TARGET_MASK`'s), how many rows follow (at most
+ * `GALEA_COMP_MAX_ROWS`), then each row: its source's place in
+ * `GALEA_COMP_SOURCES` and its weight in whole percent, two bytes little-end
+ * first, signed. Sources rising; no rows clears those channels. galea.rs
+ * `ASK_COMP`.
+ */
+export const GALEA_ASK_COMP = 19;
+/** The longest request the page may make, in bytes: a compensation of four
+ *  rows. galea.rs `MAX_ASK_BYTES`. */
+export const GALEA_ASK_MAX_BYTES = 6 + 3 * GALEA_COMP_MAX_ROWS;
 
 /** One request of the signal page, read. */
 export type GaleaAsk =
   | { readonly kind: 'setting'; readonly field: GaleaSettingField; readonly value: string }
   | { readonly kind: 'sockets'; readonly shown: number }
   | { readonly kind: 'sensors'; readonly off: number }
-  | { readonly kind: 'band'; readonly group: GaleaBandGroup; readonly band: GaleaBand };
+  | { readonly kind: 'band'; readonly group: GaleaBandGroup; readonly band: GaleaBand }
+  | { readonly kind: 'compensation'; readonly channels: number; readonly terms: readonly GaleaCompTerm[] };
 
 /** A request that edits the NODE: every one but mains, this machine's own. */
 export type GaleaNodeAsk =
   | { readonly kind: 'setting'; readonly field: GaleaDocField; readonly value: string }
   | { readonly kind: 'sockets'; readonly shown: number }
   | { readonly kind: 'sensors'; readonly off: number }
-  | { readonly kind: 'band'; readonly group: GaleaBandGroup; readonly band: GaleaBand };
+  | { readonly kind: 'band'; readonly group: GaleaBandGroup; readonly band: GaleaBand }
+  | { readonly kind: 'compensation'; readonly channels: number; readonly terms: readonly GaleaCompTerm[] };
 
 /**
  * Read one request's bytes (the SETTING frame after its tag), exactly as Rust's
@@ -665,6 +858,18 @@ export function decodeGaleaAsk(bytes: ArrayLike<number>): GaleaAsk | null {
     const high = bytes[4] | (bytes[5] << 8);
     const own = low === 0 && high === 0;
     return own || isGaleaBand(group, low, high) ? { kind: 'band', group, band: [low, high] } : null;
+  }
+  if (n >= 6 && bytes[0] === GALEA_ASK_COMP) {
+    // As for the sensors: the top byte can set the sign bit.
+    const channels = bytes[1] | (bytes[2] << 8) | (bytes[3] << 16) | (bytes[4] << 24);
+    if (channels === 0 || (channels & ~GALEA_COMP_TARGET_MASK) !== 0) return null;
+    if (bytes[5] > GALEA_COMP_MAX_ROWS || n !== 6 + 3 * bytes[5]) return null;
+    const terms: GaleaCompTerm[] = [];
+    for (let at = 6; at < n; at += 3) {
+      const word = bytes[at + 1] | (bytes[at + 2] << 8);
+      terms.push([bytes[at], word >= 0x8000 ? word - 0x10000 : word]);
+    }
+    return isGaleaCompTerms(terms) ? { kind: 'compensation', channels, terms } : null;
   }
   return null;
 }
