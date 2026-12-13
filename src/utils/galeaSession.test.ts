@@ -20,7 +20,8 @@ import {
   resetGaleaSessionForTest,
   setGaleaIp,
   setGaleaMains,
-  setGaleaSettingSink,
+  setGaleaAskSink,
+  setGaleaWired,
   setGaleaSource,
   subscribeGalea,
   type GaleaDesktopBridge,
@@ -43,11 +44,15 @@ import {
   GALEA_STATE_STREAMING,
 } from './desktopIpc';
 import {
+  GALEA_ASK_SOCKETS,
+  GALEA_DEFAULT_SHOWN,
   GALEA_OUTPUTS,
   GALEA_SETTING_FIELDS,
   GALEA_SETTING_OPTIONS,
+  galeaOutputMask,
   readGaleaSettings,
   type GaleaConfig,
+  type GaleaNodeAsk,
 } from './galeaOutputs';
 import { GALEA_MAINS_KEY } from './galeaPrefs';
 
@@ -155,6 +160,12 @@ function valuesFrame(values: (i: number) => number): Uint8Array {
 
 /** A SETTING frame: the signal page asked for option `value` of setting `field`. */
 const settingFrame = (field: number, value: number) => new Uint8Array([GALEA_FRAME_SETTING, field, value]);
+/** A SETTING frame carrying the page's socket ticks, as an output mask. */
+const socketsFrame = (mask: number) =>
+  new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS, mask & 0xff, (mask >> 8) & 0xff, (mask >> 16) & 0xff]);
+/** What a sink was handed, as `field value` or `sockets <mask>`. */
+const said = (ask: GaleaNodeAsk): [string, string] =>
+  ask.kind === 'setting' ? [ask.field, ask.value] : ['sockets', String(ask.shown)];
 
 const endFrame = (reason: number) => new Uint8Array([GALEA_FRAME_END, reason]);
 const DOC = readGaleaSettings({});
@@ -271,7 +282,9 @@ describe('only armGalea starts a stream', () => {
       emgMode: 'envelope',
       smoothing: 'heavy',
       range: 'unit',
+      shown: galeaOutputMask(GALEA_DEFAULT_SHOWN),
       mains: '50',
+      wired: 0,
     });
     expect(Number.isInteger(start.session) && start.session > 0).toBe(true);
     expect(start.onEvent).not.toBeNull();
@@ -397,7 +410,27 @@ describe('a setting reconfigures a running stream and never starts one', () => {
     disarmGalea();
     configureGalea(readGaleaSettings({ range: 'raw' }));
     setGaleaMains('off');
+    setGaleaWired(5);
     expect(fake.configures).toEqual([]);
+  });
+
+  it('the wired sockets are kept while idle, told at the start, and reach a running stream', () => {
+    setGaleaWired(galeaOutputMask(['alpha']));
+    expect(fake.configures).toEqual([]);
+    expect(fake.starts).toEqual([]);
+    armGalea(DOC);
+    expect(fake.starts[0].config.wired).toBe(4);
+    setGaleaWired(galeaOutputMask(['alpha', 'motion']));
+    setGaleaWired(galeaOutputMask(['alpha', 'motion']));
+    expect(fake.configures).toHaveLength(1);
+    expect(fake.configures[0].config).toMatchObject({ wired: 4 | (1 << 21), eegFilter: 'band-blink' });
+    // No bit past the outputs, and a number that is no mask is none.
+    setGaleaWired(1 << 22);
+    expect(fake.configures[fake.configures.length - 1].config.wired).toBe(0);
+    setGaleaWired(5);
+    setGaleaWired(NaN);
+    expect(fake.configures[fake.configures.length - 1].config.wired).toBe(0);
+    expect(fake.starts).toHaveLength(1);
   });
 
   it('a new destination MOVES a running stream (a replacing start) and starts none when idle', () => {
@@ -477,7 +510,7 @@ describe('the signal page watches a stream and never starts one', () => {
 
   it('a request for a node setting goes to the registered sink by NAME, from the closed lists', () => {
     const asked: Array<[string, string]> = [];
-    setGaleaSettingSink((field, value) => asked.push([field, value]));
+    setGaleaAskSink((ask) => asked.push(said(ask)));
     armGalea(DOC);
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
     fake.send(settingFrame(0, 1));
@@ -486,6 +519,8 @@ describe('the signal page watches a stream and never starts one', () => {
     fake.send(settingFrame(4, 3));
     fake.send(settingFrame(5, 1));
     fake.send(settingFrame(5, 0));
+    fake.send(socketsFrame(galeaOutputMask(['alpha', 'motion'])));
+    fake.send(socketsFrame(0));
     expect(asked).toEqual([
       ['eegFilter', 'band'],
       ['eegRegion', 'occipital'],
@@ -493,6 +528,8 @@ describe('the signal page watches a stream and never starts one', () => {
       ['smoothing', 'heavy'],
       ['range', 'raw'],
       ['range', 'unit'],
+      ['sockets', String(4 | (1 << 21))],
+      ['sockets', '0'],
     ]);
     // A request is not a start, a stop or — by itself — a configure: the node
     // edit the sink makes is what reconfigures (the preview pump's effect).
@@ -503,7 +540,7 @@ describe('the signal page watches a stream and never starts one', () => {
 
   it('a request for Mains sets this machine\'s preference and reconfigures the running stream', () => {
     const asked: unknown[] = [];
-    setGaleaSettingSink((...args) => asked.push(args));
+    setGaleaAskSink((ask) => asked.push(ask));
     armGalea(DOC);
     const session = fake.starts[0].session;
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
@@ -520,7 +557,7 @@ describe('the signal page watches a stream and never starts one', () => {
 
   it('a request that names nothing in the lists changes nothing', () => {
     const asked: unknown[] = [];
-    setGaleaSettingSink((...args) => asked.push(args));
+    setGaleaAskSink((ask) => asked.push(ask));
     armGalea(DOC);
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
     for (const frame of [
@@ -531,6 +568,11 @@ describe('the signal page watches a stream and never starts one', () => {
       new Uint8Array([GALEA_FRAME_SETTING, 0]),
       new Uint8Array([GALEA_FRAME_SETTING, 0, 1, 0]),
       new Uint8Array([GALEA_FRAME_SETTING]),
+      // Sockets: a bit past the outputs, one byte short, one long, another kind.
+      socketsFrame(1 << 22),
+      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS, 4, 0]),
+      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS, 4, 0, 0, 0]),
+      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS + 1, 4, 0, 0]),
     ]) {
       fake.send(frame);
     }
@@ -542,15 +584,17 @@ describe('the signal page watches a stream and never starts one', () => {
 
   it('a stopped or replaced session\'s request is dropped', () => {
     const asked: unknown[] = [];
-    setGaleaSettingSink((...args) => asked.push(args));
+    setGaleaAskSink((ask) => asked.push(ask));
     armGalea(DOC);
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
     setGaleaSource('simulated'); // a replacing start: channel 1
     fake.send(settingFrame(0, 1), 0);
     fake.send(settingFrame(3, 2), 0);
+    fake.send(socketsFrame(1), 0);
     disarmGalea();
     fake.send(settingFrame(0, 1), 1);
     fake.send(settingFrame(3, 2), 1);
+    fake.send(socketsFrame(1), 1);
     expect(asked).toEqual([]);
     expect(getGaleaMains()).toBe('50');
     expect(fake.starts).toHaveLength(2);
@@ -561,10 +605,12 @@ describe('the signal page watches a stream and never starts one', () => {
     armGalea(DOC);
     fake.send(stateFrame(GALEA_STATE_STREAMING, 250));
     expect(() => fake.send(settingFrame(0, 1))).not.toThrow();
-    setGaleaSettingSink(() => {
+    expect(() => fake.send(socketsFrame(1))).not.toThrow();
+    setGaleaAskSink(() => {
       throw new Error('no node');
     });
     expect(() => fake.send(settingFrame(0, 1))).not.toThrow();
+    expect(() => fake.send(socketsFrame(1))).not.toThrow();
     fake.send(valuesFrame(() => 0.5));
     expect(readGaleaValues()[0]).toBe(0.5);
     expect(getGaleaStatus()).toBe('on');
@@ -585,14 +631,15 @@ describe('the signal page watches a stream and never starts one', () => {
       '@/store/useAppStore',
       '@/types',
     ]);
-    // In the session, a SETTING frame reaches exactly `applySetting`, which
-    // sets Mains or calls the sink: no start, no source, no address.
+    // In the session, a SETTING frame reaches exactly `applyAsk`, which sets
+    // Mains or calls the sink: no start, no source, no address.
     const session = code(path.join('utils', 'galeaSession.ts'));
     expect(session).toMatch(
-      /case GALEA_FRAME_SETTING: \{\s*if \(bytes\.length !== SETTING_FRAME_BYTES\) return;\s*applySetting\(bytes\[1\], bytes\[2\]\);\s*return;\s*\}/,
+      /case GALEA_FRAME_SETTING: \{\s*if \(bytes\.length < SETTING_FRAME_MIN_BYTES \|\| bytes\.length > SETTING_FRAME_MAX_BYTES\) return;\s*applyAsk\(bytes\.subarray\(1\)\);\s*return;\s*\}/,
     );
-    const apply = session.slice(session.indexOf('function applySetting('), session.indexOf('function onFrame('));
-    expect(apply).toContain('const asked = decodeGaleaSetting(field, value);');
+    expect(session).toContain('const SETTING_FRAME_MAX_BYTES = 1 + GALEA_ASK_MAX_BYTES;');
+    const apply = session.slice(session.indexOf('function applyAsk('), session.indexOf('function onFrame('));
+    expect(apply).toContain('const asked = decodeGaleaAsk(bytes);');
     expect(apply).not.toMatch(/\bstart\(|\barmGalea\b|\bsetGaleaSource\b|\bsetGaleaIp\b|\brestartIfRunning\b|\bbridge\./);
     // Who calls what, over every source file.
     const callers = (pattern: RegExp): string[] => {
@@ -618,18 +665,23 @@ describe('the signal page watches a stream and never starts one', () => {
     expect(menu.match(/\bopenGaleaView\(/g)).toHaveLength(1);
     expect(menu).toMatch(/onClick=\{\(\) => \{\s*setViewFailed\(false\);\s*void openGaleaView\(language\)\.then\(\(opened\) => setViewFailed\(!opened\)\);\s*\}\}/);
     // The sink is registered from ONE place, the preview pump, with the ONE writer.
-    expect(callers(/\bsetGaleaSettingSink\s*\(/)).toEqual([
+    expect(callers(/\bsetGaleaAskSink\s*\(/)).toEqual([
       path.join('components', 'Preview', 'useGaleaPump.ts'),
       path.join('utils', 'galeaSession.ts'),
     ]);
-    expect(callers(/\bapplyGaleaViewSetting\b/)).toEqual([
+    expect(callers(/\bapplyGaleaViewAsk\b/)).toEqual([
       path.join('components', 'Preview', 'useGaleaPump.ts'),
       path.join('utils', 'galeaViewEdit.ts'),
     ]);
     const pump = code(path.join('components', 'Preview', 'useGaleaPump.ts'));
     expect(pump).toMatch(
-      /useEffect\(\(\) => \{\s*setGaleaSettingSink\(applyGaleaViewSetting\);\s*return \(\) => setGaleaSettingSink\(null\);\s*\}, \[\]\);/,
+      /useEffect\(\(\) => \{\s*setGaleaAskSink\(applyGaleaViewAsk\);\s*return \(\) => setGaleaAskSink\(null\);\s*\}, \[\]\);/,
     );
+    // The wired mask is handed over from ONE place too, and starts nothing.
+    expect(callers(/\bsetGaleaWired\s*\(/)).toEqual([
+      path.join('components', 'Preview', 'useGaleaPump.ts'),
+      path.join('utils', 'galeaSession.ts'),
+    ]);
   });
 });
 

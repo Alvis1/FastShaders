@@ -10,8 +10,9 @@
  *     wrong number turns every later frame into noise;
  *   - utils/galeaOutputs.ts and the node's settings menu: the outputs in
  *     their order, and the six settings with their options in vocabulary
- *     order — a request is two INDICES, so a list out of order would set a
- *     different filter than the one the page showed;
+ *     order — a request is INDICES and bit places, so a list out of order
+ *     would set a different filter, or show a different socket, than the one
+ *     the page showed;
  *   - src/i18n/lv.json: its Latvian, word for word wherever the app already
  *     has the string, and an entry for every string it shows;
  *   - its own layout (since 2026-12-13 one band per signal group): every
@@ -28,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import * as ipc from './desktopIpc';
 import {
+  GALEA_ASK_SOCKETS,
   GALEA_GROUPS,
   GALEA_MAINS,
   GALEA_OUTPUTS,
@@ -244,9 +246,17 @@ describe('the signal page names what the app names, in the app\'s order', () => 
     expect(num('SET_RANGE')).toBe(GALEA_SETTING_FIELDS.indexOf('range'));
   });
 
-  it('a request is two bytes — a setting\'s place and an option\'s place — and nothing else leaves the page', () => {
-    expect(CODE).toMatch(/fetch\('set', \{\s*method: 'POST',\s*cache: 'no-store',\s*headers: \{ 'Content-Type': 'application\/octet-stream' \},\s*body: new Uint8Array\(\[field, value\]\),/);
+  it('a request is a few bytes — a setting\'s place and an option\'s, or the sockets\' bits — and nothing else leaves the page', () => {
+    expect(CODE).toMatch(/async function ask\(bytes\) \{\s*const mine = \+\+asked;\s*try \{\s*await fetch\('set', \{\s*method: 'POST',\s*cache: 'no-store',\s*headers: \{ 'Content-Type': 'application\/octet-stream' \},\s*body: new Uint8Array\(bytes\),/);
     expect(CODE.match(/\bfetch\(/g)).toHaveLength(2);
+    // Every call: a setting's two places, or the sockets' kind and mask.
+    const calls = [...CODE.matchAll(/\bask\((?!bytes\))([^;]*)\);/g)].map((m) => m[1]);
+    expect(calls).toEqual(['[field, value]', '[ASK_SOCKETS, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255]']);
+    expect(num('ASK_SOCKETS')).toBe(GALEA_ASK_SOCKETS);
+    expect(num('ASK_SOCKETS')).toBe(rust('ASK_SOCKETS'));
+    expect(CODE).toContain('const OUTPUT_MASK = (1 << OUTPUT_COUNT) - 1;');
+    // The mask is the ticks' own: one bit per cell, at its VALUES place.
+    expect(CODE).toContain('for (const cell of cells) if (cell.tick.checked) mask |= 1 << cell.at;');
     expect(CODE).toMatch(/fetch\('stream'/);
     // The page holds no address of its own and no way to name one.
     expect(PAGE_JS).not.toMatch(/https?:\/\/|\bws:\/\/|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
@@ -271,8 +281,13 @@ describe('the signal page is one band per signal group', () => {
 
   it('an output\'s cell reads its own place in a VALUES frame, whatever order the bands are drawn in', () => {
     expect(CODE).toContain('OUTPUT_GROUPS.reduce((at, set) => { OUTPUT_AT.set(set.id, at); return at + set.outputs.length; }, 0);');
-    expect(CODE).toContain("const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color };");
+    expect(CODE).toContain("const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color, tick, el: cell };");
     expect(CODE).toContain('cells.push(entry);');
+    // The CONFIG frame's two masks are read where Rust writes them: after
+    // the source and the six settings.
+    expect(CODE).toContain('view.shown = data.getUint32(2 + SETTINGS.length, true) & OUTPUT_MASK;');
+    expect(CODE).toContain('view.wired = data.getUint32(6 + SETTINGS.length, true) & OUTPUT_MASK;');
+    expect(GALEA_RS).toMatch(/frame\.extend_from_slice\(&config\.indices\(\)\);\s*frame\.extend_from_slice\(&config\.shown\.to_le_bytes\(\)\);\s*frame\.extend_from_slice\(&config\.wired\.to_le_bytes\(\)\);/);
     expect(CODE).toMatch(/const v = view\.session \? out\.last\[i\] : 0;/);
     expect(CODE).toMatch(/const c = o\.c, i = o\.at;/);
   });
@@ -294,14 +309,27 @@ describe('the signal page is one band per signal group', () => {
     expect(CODE).toContain('if (SETTING_BAND.get(field) !== group.id) return;');
     expect(CODE).toContain('const streamSettings = SETTINGS.map((_, field) => field).filter((field) => !SETTING_BAND.has(field));');
     // …and every one asks through the same two bytes.
-    expect(CODE).toMatch(/if \(Number\.isInteger\(value\) && value >= 0 && value < setting\.options\.length\) ask\(field, value\);/);
-    expect(CODE.match(/\bask\(/g)).toHaveLength(2);
+    expect(CODE).toMatch(/if \(Number\.isInteger\(value\) && value >= 0 && value < setting\.options\.length\) ask\(\[field, value\]\);/);
+    expect(CODE.match(/\bask\(/g)).toHaveLength(3);
+  });
+
+  it('each output has ONE socket tick, a band one for all of them, and a wired one is locked on', () => {
+    expect(CODE.match(/tick\.type = 'checkbox';/g)).toHaveLength(1);
+    expect(CODE.match(/band\.sockTick\.type = 'checkbox';/g)).toHaveLength(1);
+    expect(CODE).toContain('if (set) band.head.append(buildSocketsTick(band), buildOutputs(band, set));');
+    // Locked on: ticked and not pressable, whatever the node lists.
+    expect(CODE).toContain('cell.tick.checked = !!view.config && (wired || (view.shown & bit) !== 0);');
+    expect(CODE).toContain('cell.tick.disabled = !live || wired;');
+    // The band's tick changes only the ticks that are not locked.
+    expect(CODE).toContain('const free = band.cells.filter((cell) => !cell.tick.disabled);');
+    // Both ask through ONE function, which sends all the ticks at once.
+    expect(CODE.match(/\baskSockets\(\)/g)).toHaveLength(3);
   });
 
   it('what is folded or picked is this page\'s alone: no request, no storage, nothing kept', () => {
     // The Rust test sweeps the file for storage and for a third fetch; here,
     // that the two new gestures reach neither `ask` nor a fetch.
-    for (const name of ['setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen']) {
+    for (const name of ['setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen', 'showSockets', 'countSockets', 'showConfig']) {
       const at = CODE.indexOf(`function ${name}(`);
       expect(at, name).toBeGreaterThan(-1);
       const body = CODE.slice(at, CODE.indexOf('\n}\n', at));

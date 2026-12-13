@@ -1,7 +1,8 @@
 //! The Galea signal page: what the node's "Signals…" button opens. A page in
 //! the user's WEB BROWSER, served by the desktop app on this computer only,
 //! that draws every output, every sensor's trace and each channel's health,
-//! and can change the Galea node's six filter settings.
+//! and can change the Galea node's six filter settings and which of its
+//! unwired sockets it shows.
 //!
 //! The owner asked for it on 2026-12-12 in place of the in-app window, and so
 //! amended the Galea rule "only raw bytes cross IPC, to the main webview
@@ -12,12 +13,16 @@
 //!
 //! - It WATCHES the frames a running session makes (`Hub`, fed by galea.rs).
 //! - It may ASK for one of six filter settings to change (`POST …/set`, two
-//!   bytes: a field and a value, both indices into closed vocabularies). The
-//!   request is handed to the main webview as a SETTING frame on the running
-//!   session's own channel; the webview edits the Galea node as its menu
-//!   would, and the session is reconfigured through `galea_configure`.
-//! - It can START nothing and STOP nothing, and no route names a source or
-//!   an address: the arm light in the app stays the only way to connect.
+//!   bytes: a field and a value, both indices into closed vocabularies) or,
+//!   since the owner's "C yes" of 2026-12-13, for the node's sockets to be
+//!   shown or hidden (four bytes: `ASK_SOCKETS` and an output mask). Every
+//!   request is whole numbers of a fixed length (`galea::valid_ask`). It is
+//!   handed to the main webview as a SETTING frame on the running session's
+//!   own channel; the webview edits the Galea node as its menu would, and
+//!   the session is reconfigured through `galea_configure`.
+//! - It can START nothing and STOP nothing, remove no wire, and no route
+//!   names a source or an address: the arm light in the app stays the only
+//!   way to connect.
 //! - Nothing the headset sends reaches it as text: frames are a tag byte and
 //!   fixed-width numbers, as on the channel.
 //!
@@ -52,8 +57,8 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::galea::{
-    GaleaState, FAILED, FORBIDDEN, FRAME_CONFIG, FRAME_END, FRAME_IDLE, FRAME_STATE, MAIN_WEBVIEW,
-    SETTING_SIZES,
+    valid_ask, GaleaState, FAILED, FORBIDDEN, FRAME_CONFIG, FRAME_END, FRAME_IDLE, FRAME_STATE,
+    MAIN_WEBVIEW, MAX_ASK_BYTES,
 };
 
 /// The pages that may watch at once.
@@ -113,7 +118,8 @@ struct HubInner {
     state: Option<Frame>,
     clients: Vec<(u64, SyncSender<Frame>)>,
     joined: u64,
-    settings: VecDeque<[u8; 2]>,
+    /// What the pages asked for, each as `valid_ask` passed it.
+    asks: VecDeque<Vec<u8>>,
     last_request: Option<Instant>,
 }
 
@@ -143,7 +149,7 @@ impl Hub {
         inner.session = inner.sessions;
         inner.config = None;
         inner.state = None;
-        inner.settings.clear();
+        inner.asks.clear();
         self.waiting.store(0, Ordering::SeqCst);
         inner.session
     }
@@ -169,7 +175,7 @@ impl Hub {
                 inner.session = 0;
                 inner.config = None;
                 inner.state = None;
-                inner.settings.clear();
+                inner.asks.clear();
                 self.waiting.store(0, Ordering::SeqCst);
             }
             _ => {}
@@ -192,7 +198,7 @@ impl Hub {
 
     /// What the pages asked for since the last call, for session `session`
     /// to hand to the webview.
-    pub(crate) fn take_settings(&self, session: u64) -> Vec<[u8; 2]> {
+    pub(crate) fn take_asks(&self, session: u64) -> Vec<Vec<u8>> {
         if self.waiting.load(Ordering::SeqCst) == 0 {
             return Vec::new();
         }
@@ -201,7 +207,7 @@ impl Hub {
             return Vec::new();
         }
         self.waiting.store(0, Ordering::SeqCst);
-        inner.settings.drain(..).collect()
+        inner.asks.drain(..).collect()
     }
 
     /// A page opened: its queue, already holding what it must know first —
@@ -234,12 +240,10 @@ impl Hub {
         self.watchers.store(inner.clients.len(), Ordering::SeqCst);
     }
 
-    /// A page asks for setting `field` to become its `value`-th choice.
-    fn ask(&self, field: u8, value: u8, now: Instant) -> Asked {
-        let known = SETTING_SIZES
-            .get(usize::from(field))
-            .is_some_and(|size| value < *size);
-        if !known {
+    /// A page asks for something: a setting to become one of its choices,
+    /// or the sockets to show (`valid_ask`).
+    fn ask(&self, ask: &[u8], now: Instant) -> Asked {
+        if !valid_ask(ask) {
             return Asked::Unknown;
         }
         let mut inner = self.lock();
@@ -249,12 +253,12 @@ impl Hub {
         let too_soon = inner
             .last_request
             .is_some_and(|at| now.saturating_duration_since(at) < SETTING_GAP);
-        if too_soon || inner.settings.len() >= MAX_SETTINGS {
+        if too_soon || inner.asks.len() >= MAX_SETTINGS {
             return Asked::Busy;
         }
         inner.last_request = Some(now);
-        inner.settings.push_back([field, value]);
-        self.waiting.store(inner.settings.len(), Ordering::SeqCst);
+        inner.asks.push_back(ask.to_vec());
+        self.waiting.store(inner.asks.len(), Ordering::SeqCst);
         Asked::Queued
     }
 }
@@ -262,8 +266,8 @@ impl Hub {
 #[cfg(test)]
 impl Hub {
     /// For galea.rs's tests: ask as a page would; true when it was queued.
-    pub(crate) fn ask_for_test(&self, field: u8, value: u8, now: Instant) -> bool {
-        self.ask(field, value, now) == Asked::Queued
+    pub(crate) fn ask_for_test(&self, ask: &[u8], now: Instant) -> bool {
+        self.ask(ask, now) == Asked::Queued
     }
 }
 
@@ -337,7 +341,10 @@ fn route(head: &Head, host: &str, token: &str) -> Route {
             // The page's own script, saying so in a way no form can.
             if head.origin.is_none() || head.content_type != Some("application/octet-stream") {
                 Route::Refuse(403)
-            } else if head.length != Some(2) {
+            } else if !head
+                .length
+                .is_some_and(|n| (2..=MAX_ASK_BYTES).contains(&n))
+            {
                 Route::Refuse(400)
             } else {
                 Route::Set
@@ -465,16 +472,21 @@ fn answer(mut request: tiny_http::Request, served: &Arc<Served>) {
         Route::Style => request.respond(text(PAGE_CSS, "text/css; charset=utf-8")),
         Route::Refuse(code) => request.respond(status(code)),
         Route::Set => {
-            let mut body = Vec::with_capacity(3);
-            let read = request.as_reader().take(3).read_to_end(&mut body);
-            let code = match (read, body.as_slice()) {
-                (Ok(_), [field, value]) => match served.hub.ask(*field, *value, Instant::now()) {
+            // One byte past the longest request: a body longer than its
+            // stated length is refused, never cut to fit.
+            let mut body = Vec::with_capacity(MAX_ASK_BYTES + 1);
+            let read = request
+                .as_reader()
+                .take(MAX_ASK_BYTES as u64 + 1)
+                .read_to_end(&mut body);
+            let code = match read {
+                Ok(_) => match served.hub.ask(&body, Instant::now()) {
                     Asked::Queued => 204,
                     Asked::Unknown => 400,
                     Asked::NoSession => 409,
                     Asked::Busy => 429,
                 },
-                _ => 400,
+                Err(_) => 400,
             };
             request.respond(status(code))
         }
@@ -677,6 +689,7 @@ pub async fn galea_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::galea::{ASK_SOCKETS, SETTING_SIZES};
     use std::io::{BufRead, BufReader};
     use std::net::TcpStream;
 
@@ -831,8 +844,13 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_request_is_the_pages_own_script_and_two_bytes() {
+    fn a_request_is_the_pages_own_script_and_two_to_four_bytes() {
         assert_eq!(decide(&set()), Route::Set);
+        for length in 2..=MAX_ASK_BYTES {
+            let mut head = set();
+            head.length = Some(length);
+            assert_eq!(decide(&head), Route::Set, "{length}");
+        }
         let mut head = set();
         head.origin = None;
         assert_eq!(decide(&head), Route::Refuse(403));
@@ -849,7 +867,13 @@ mod tests {
             head.content_type = content_type;
             assert_eq!(decide(&head), Route::Refuse(403), "{content_type:?}");
         }
-        for length in [None, Some(0), Some(1), Some(3), Some(1 << 20)] {
+        for length in [
+            None,
+            Some(0),
+            Some(1),
+            Some(MAX_ASK_BYTES + 1),
+            Some(1 << 20),
+        ] {
             let mut head = set();
             head.length = length;
             assert_eq!(decide(&head), Route::Refuse(400), "{length:?}");
@@ -936,42 +960,66 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_one_of_the_six_settings_and_only_while_a_session_runs() {
+    fn a_request_is_a_setting_or_the_sockets_and_only_while_a_session_runs() {
         let hub = Hub::default();
         let start = Instant::now();
         let at = |n: u32| start + SETTING_GAP * n;
-        assert_eq!(hub.ask(0, 0, at(0)), Asked::NoSession);
+        assert_eq!(hub.ask(&[0, 0], at(0)), Asked::NoSession);
         let session = hub.begin();
         // Every setting, every value of it, and nothing past either.
         let mut n = 1;
         for (field, size) in SETTING_SIZES.iter().enumerate() {
             for value in 0..*size {
-                assert_eq!(hub.ask(field as u8, value, at(n)), Asked::Queued);
-                assert_eq!(hub.take_settings(session), vec![[field as u8, value]]);
+                assert_eq!(hub.ask(&[field as u8, value], at(n)), Asked::Queued);
+                assert_eq!(hub.take_asks(session), vec![vec![field as u8, value]]);
                 n += 1;
             }
-            assert_eq!(hub.ask(field as u8, *size, at(n)), Asked::Unknown);
-            assert_eq!(hub.ask(field as u8, 255, at(n)), Asked::Unknown);
-        }
-        assert_eq!(hub.ask(SETTING_SIZES.len() as u8, 0, at(n)), Asked::Unknown);
-        assert_eq!(hub.ask(255, 0, at(n)), Asked::Unknown);
-        // Too fast, then too many.
-        assert_eq!(hub.ask(4, 1, at(n)), Asked::Queued);
-        assert_eq!(hub.ask(4, 2, at(n)), Asked::Busy);
-        for extra in 1..MAX_SETTINGS as u32 {
-            assert_eq!(hub.ask(4, 2, at(n + extra)), Asked::Queued);
+            assert_eq!(hub.ask(&[field as u8, *size], at(n)), Asked::Unknown);
+            assert_eq!(hub.ask(&[field as u8, 255], at(n)), Asked::Unknown);
         }
         assert_eq!(
-            hub.ask(4, 2, at(n + MAX_SETTINGS as u32)),
+            hub.ask(&[SETTING_SIZES.len() as u8, 0], at(n)),
+            Asked::Unknown
+        );
+        assert_eq!(hub.ask(&[255, 0], at(n)), Asked::Unknown);
+        // The sockets: any mask of the 22 outputs, and no bit past them.
+        assert_eq!(
+            hub.ask(&[ASK_SOCKETS, 0xff, 0xff, 0x3f], at(n)),
+            Asked::Queued
+        );
+        assert_eq!(
+            hub.take_asks(session),
+            vec![vec![ASK_SOCKETS, 0xff, 0xff, 0x3f]]
+        );
+        n += 1;
+        for wrong in [
+            &[ASK_SOCKETS, 0, 0, 0x40][..],
+            &[ASK_SOCKETS, 0, 0],
+            &[ASK_SOCKETS, 0, 0, 0, 0],
+            &[ASK_SOCKETS + 1, 0, 0, 0],
+            &[1, 0, 0, 0],
+            &[],
+            &[4],
+        ] {
+            assert_eq!(hub.ask(wrong, at(n)), Asked::Unknown, "{wrong:?}");
+        }
+        // Too fast, then too many.
+        assert_eq!(hub.ask(&[4, 1], at(n)), Asked::Queued);
+        assert_eq!(hub.ask(&[4, 2], at(n)), Asked::Busy);
+        for extra in 1..MAX_SETTINGS as u32 {
+            assert_eq!(hub.ask(&[4, 2], at(n + extra)), Asked::Queued);
+        }
+        assert_eq!(
+            hub.ask(&[4, 2], at(n + MAX_SETTINGS as u32)),
             Asked::Busy,
             "a full queue"
         );
         // Another session's thread takes nothing; the END forgets the rest.
-        assert!(hub.take_settings(session + 1).is_empty());
-        assert_eq!(hub.ask(4, 3, at(n + 100)), Asked::Busy);
+        assert!(hub.take_asks(session + 1).is_empty());
+        assert_eq!(hub.ask(&[4, 3], at(n + 100)), Asked::Busy);
         hub.publish(session, &[FRAME_END, 0]);
-        assert!(hub.take_settings(session).is_empty());
-        assert_eq!(hub.ask(4, 3, at(n + 200)), Asked::NoSession);
+        assert!(hub.take_asks(session).is_empty());
+        assert_eq!(hub.ask(&[4, 3], at(n + 200)), Asked::NoSession);
     }
 
     #[test]
@@ -1141,7 +1189,13 @@ mod tests {
         assert_eq!(post(&[6, 0], &own), 400);
         assert_eq!(post(&[4, 4], &own), 400);
         assert_eq!(post(&[4, 1], &own), 204);
-        assert_eq!(hub.take_settings(session), vec![[4, 1]]);
+        assert_eq!(hub.take_asks(session), vec![vec![4, 1]]);
+        // The sockets: four bytes, a mask of the outputs and nothing past it.
+        assert_eq!(post(&[ASK_SOCKETS, 0, 0, 0x40], &own), 400);
+        assert_eq!(post(&[ASK_SOCKETS, 4, 0, 0, 0], &own), 400);
+        thread::sleep(SETTING_GAP);
+        assert_eq!(post(&[ASK_SOCKETS, 4, 0, 0], &own), 204);
+        assert_eq!(hub.take_asks(session), vec![vec![ASK_SOCKETS, 4, 0, 0]]);
 
         // The server is stopped: the next start has another address.
         view.stop();

@@ -91,7 +91,14 @@ import {
 import { connectedUniformNamesKey, ALL_UNIFORMS } from '@/utils/connectedUniforms';
 import { evaluateEdgeSource, getTargetEdges, getUnwrappedEdges } from '@/engine/cpuEvaluator';
 import { isSoundUniformName } from '@/utils/soundAnalysis';
-import { GALEA_NODE_TYPE, isGaleaUniformName, readGaleaSettings } from '@/utils/galeaOutputs';
+import {
+  GALEA_NODE_TYPE,
+  galeaDocKey,
+  galeaWiredMask,
+  isGaleaUniformName,
+  readGaleaDocKey,
+  readGaleaSettings,
+} from '@/utils/galeaOutputs';
 import { useGaleaPump } from './useGaleaPump';
 import { readSoundSettings } from '@/utils/soundSettings';
 import { useSoundPump } from './useSoundPump';
@@ -525,15 +532,15 @@ function fetchObjText(geometry: 'bunny'): Promise<string> {
  * and why absent keys are spelled `NaN` rather than `''`.
  */
 /**
- * The first Galea node's stored settings as ONE value-comparable string, or ''
- * when the graph holds none — a narrow selector, so a drag re-renders nothing.
- * First in array order, the singleton rule's own choice (`findSingletonNode`).
+ * The first Galea node's stored settings and its wired outputs as ONE
+ * value-comparable string, or '' when the graph holds none — a narrow
+ * selector, so a drag re-renders nothing. First in array order, the singleton
+ * rule's own choice (`findSingletonNode`). The wired mask is the LAST part.
  */
-function galeaSettingsKey(s: { nodes: AppNode[] }): string {
+function galeaSettingsKey(s: { nodes: AppNode[]; edges: AppEdge[] }): string {
   const n = s.nodes.find((x) => x.data.registryType === GALEA_NODE_TYPE);
   if (!n) return '';
-  const g = readGaleaSettings(getNodeValues(n));
-  return [g.eegFilter, g.eegRegion, g.emgMode, g.smoothing, g.range].join('|');
+  return `${galeaDocKey(readGaleaSettings(getNodeValues(n)))}|${galeaWiredMask(s.edges, n.id)}`;
 }
 
 function liveAudioSettingsKey(s: { nodes: AppNode[]; edges: AppEdge[] }): string {
@@ -1613,10 +1620,8 @@ export function ShaderPreview() {
   // only strings the enum decoder produced, so parsing it back is exact.
   const galeaKey = useAppStore(galeaSettingsKey);
   const hasGaleaNode = galeaKey !== '';
-  const galeaSettings = useMemo(() => {
-    const [eegFilter, eegRegion, emgMode, smoothing, range] = galeaKey.split('|');
-    return readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range });
-  }, [galeaKey]);
+  const galeaSettings = useMemo(() => readGaleaDocKey(galeaKey.slice(0, galeaKey.lastIndexOf('|'))), [galeaKey]);
+  const galeaWired = Number(galeaKey.slice(galeaKey.lastIndexOf('|') + 1)) || 0;
 
   const allUniforms = useMemo(() => extractUniforms(debouncedPreviewCode), [debouncedPreviewCode]);
 
@@ -1705,7 +1710,7 @@ export function ShaderPreview() {
   const mic = useSoundPump({ iframeRef, soundUniformNames, settings: micSettings });
   // The Galea pump: posts the stream's values, and can never start a stream
   // (the node's arm light is the one path — useGaleaPump.ts).
-  const galea = useGaleaPump({ iframeRef, galeaUniformNames, hasGaleaNode, settings: galeaSettings });
+  const galea = useGaleaPump({ iframeRef, galeaUniformNames, hasGaleaNode, settings: galeaSettings, wired: galeaWired });
   // For the message handler below, which must not re-bind on a graph edit.
   const hasGaleaNodeRef = useRef(hasGaleaNode);
   useEffect(() => { hasGaleaNodeRef.current = hasGaleaNode; }, [hasGaleaNode]);

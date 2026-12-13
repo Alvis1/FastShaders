@@ -149,6 +149,9 @@ export interface GaleaDocSettings {
   emgMode: GaleaEmgMode;
   smoothing: GaleaSmoothing;
   range: GaleaRange;
+  /** The outputs the node has chosen to show (`readGaleaShown`), as a mask.
+   *  Changes nothing in the stream: the signal page shows it as its ticks. */
+  shown: number;
 }
 
 /** The `values` keys those settings live under, and the shown-outputs key. */
@@ -173,26 +176,98 @@ export function readGaleaSettings(values: ValueMap): GaleaDocSettings {
     emgMode: decodeGaleaChoice(GALEA_EMG_MODES, v[GALEA_VALUE_KEYS.emgMode]),
     smoothing: decodeGaleaChoice(GALEA_SMOOTHINGS, v[GALEA_VALUE_KEYS.smoothing]),
     range: decodeGaleaChoice(GALEA_RANGES, v[GALEA_VALUE_KEYS.range]),
+    shown: galeaOutputMask(readGaleaShown(values)),
   };
 }
 
-/** What the desktop bridge is handed: the document's settings and this
- *  machine's mains choice. Strings only, each from a vocabulary above. */
+/** What the desktop bridge is handed: the document's settings, this machine's
+ *  mains choice, and the outputs that carry a wire. The choices are strings
+ *  from a vocabulary above; the two masks are whole numbers under
+ *  `GALEA_OUTPUT_MASK`, which Rust masks again. */
 export interface GaleaConfig extends GaleaDocSettings {
   mains: GaleaMains;
+  /** The outputs that carry a wire, as a mask: the page shows their ticks
+   *  locked on, since it can remove no wire. */
+  wired: number;
 }
 
-/** A cheap value-comparable key of a config, for effect deps and no-op bails. */
+/**
+ * A document's settings as ONE value-comparable string — the preview's narrow
+ * selector compares it by value — and `readGaleaDocKey`, which reads one back.
+ * Every part is a vocabulary string or a mask this file wrote, so the round
+ * trip is exact.
+ */
+export function galeaDocKey(d: GaleaDocSettings): string {
+  return [d.eegFilter, d.eegRegion, d.emgMode, d.smoothing, d.range, d.shown].join('|');
+}
+
+export function readGaleaDocKey(key: string): GaleaDocSettings {
+  const [eegFilter, eegRegion, emgMode, smoothing, range, shown] = key.split('|');
+  return { ...readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range }), shown: decodeGaleaMask(shown) };
+}
+
+/** A cheap value-comparable key of a config, for effect deps and no-op bails:
+ *  the six settings in `GALEA_SETTING_FIELDS` order, then the two masks. */
 export function galeaConfigKey(c: GaleaConfig): string {
-  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range].join('|');
+  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range, c.shown, c.wired].join('|');
+}
+
+// --- Output masks -------------------------------------------------------------
+// A set of outputs crosses to Rust and the signal page as ONE whole number:
+// bit i is `GALEA_OUTPUTS[i]`.
+
+const OUTPUT_INDEX: ReadonlyMap<string, number> = new Map(GALEA_OUTPUTS.map((o, i) => [o, i]));
+
+/** Every output's bit: 22 bits, well inside a 32-bit integer. */
+export const GALEA_OUTPUT_MASK = (1 << GALEA_OUTPUTS.length) - 1;
+
+/** The mask of a list of outputs. Anything that is not an output adds nothing. */
+export function galeaOutputMask(outputs: Iterable<string>): number {
+  let mask = 0;
+  for (const o of outputs) {
+    const i = OUTPUT_INDEX.get(o);
+    if (i !== undefined) mask |= 1 << i;
+  }
+  return mask;
+}
+
+/** The outputs of a mask, in table order. Bits past the last output are ignored. */
+export function galeaOutputsOfMask(mask: number): GaleaOutput[] {
+  return GALEA_OUTPUTS.filter((_, i) => (mask & (1 << i)) !== 0);
+}
+
+/** A mask written as decimal text (a key this file made), or 0. */
+function decodeGaleaMask(text: unknown): number {
+  return typeof text === 'string' && /^\d{1,8}$/.test(text) ? Number(text) & GALEA_OUTPUT_MASK : 0;
+}
+
+/**
+ * The outputs of node `nodeId` that carry a wire, as a mask. Read off the
+ * DRAWN wires, as the card and the menu read them (`source` is the node). A
+ * plain loop, no allocation: the preview's selector runs it on every store
+ * change while the graph holds a Galea node.
+ */
+export function galeaWiredMask(
+  edges: readonly { source: string; sourceHandle?: string | null }[],
+  nodeId: string,
+): number {
+  let mask = 0;
+  for (const e of edges) {
+    if (e.source !== nodeId || typeof e.sourceHandle !== 'string') continue;
+    const i = OUTPUT_INDEX.get(e.sourceHandle);
+    if (i !== undefined) mask |= 1 << i;
+  }
+  return mask;
 }
 
 // --- What the signal page may ask for ---------------------------------------
 // The signal page (src-tauri/src/galea_view.rs: a page in the web browser,
 // served on this computer only) shows these six settings and may ask for a
-// change of one. A request is two small numbers — a place in this list and a
-// place in that setting's vocabulary — so the page can name nothing else: no
-// source, no address, no output, no start.
+// change of one: two small numbers — a place in this list and a place in that
+// setting's vocabulary. Since 2026-12-13 (the owner's "C yes") it may also ask
+// for the node's sockets to be shown or hidden (`decodeGaleaAsk`). Every
+// request is a few whole numbers of a fixed length, so the page can name
+// nothing else: no source, no address, no wire, no start.
 
 /**
  * The settings the page shows, in the FIXED order galea.rs sends and takes
@@ -230,6 +305,50 @@ export function decodeGaleaSetting(
   const options = GALEA_SETTING_OPTIONS[name];
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= options.length) return null;
   return { field: name, value: options[value] };
+}
+
+/**
+ * The first byte of a request that is not one of the six settings (whose first
+ * byte is the setting's place, below 6): show exactly these sockets. Three
+ * bytes follow, the output mask little-end first. galea.rs `ASK_SOCKETS`.
+ */
+export const GALEA_ASK_SOCKETS = 16;
+/** The longest request the page may make, in bytes. galea.rs `MAX_ASK_BYTES`. */
+export const GALEA_ASK_MAX_BYTES = 4;
+
+/** One request of the signal page, read. */
+export type GaleaAsk =
+  | { readonly kind: 'setting'; readonly field: GaleaSettingField; readonly value: string }
+  | { readonly kind: 'sockets'; readonly shown: number };
+
+/** A request that edits the NODE: every one but mains, this machine's own. */
+export type GaleaNodeAsk =
+  | { readonly kind: 'setting'; readonly field: GaleaDocField; readonly value: string }
+  | { readonly kind: 'sockets'; readonly shown: number };
+
+/**
+ * Read one request's bytes (the SETTING frame after its tag), exactly as Rust's
+ * `valid_ask` does — both are run over src-tauri/tests/galea-asks.json — or
+ * null. Rust has already refused anything else; this is the second check,
+ * made where the request meets the graph. Never a coercion and never a
+ * default: a request that names nothing changes nothing.
+ */
+export function decodeGaleaAsk(bytes: ArrayLike<number>): GaleaAsk | null {
+  const n = bytes.length;
+  if (n < 2 || n > GALEA_ASK_MAX_BYTES) return null;
+  for (let i = 0; i < n; i++) {
+    const b = bytes[i];
+    if (typeof b !== 'number' || !Number.isInteger(b) || b < 0 || b > 255) return null;
+  }
+  if (n === 2) {
+    const setting = decodeGaleaSetting(bytes[0], bytes[1]);
+    return setting && { kind: 'setting', ...setting };
+  }
+  if (n === 4 && bytes[0] === GALEA_ASK_SOCKETS) {
+    const mask = bytes[1] | (bytes[2] << 8) | (bytes[3] << 16);
+    return mask <= GALEA_OUTPUT_MASK ? { kind: 'sockets', shown: mask } : null;
+  }
+  return null;
 }
 
 /**
@@ -300,6 +419,31 @@ export function galeaDrawnOutputs(shown: readonly GaleaOutput[], wired: Iterable
   const set = new Set<string>(shown);
   for (const h of wired) set.add(h);
   return GALEA_OUTPUTS.filter((o) => set.has(o));
+}
+
+/**
+ * A node's `values` with its shown outputs set from the signal page's socket
+ * ticks (`asked`, a mask), or null when that changes nothing (no write, so no
+ * undo entry). An output in `wired` keeps what the node held for it: the page
+ * shows a wired socket's tick locked on, and it can hide no wired socket and
+ * remove no wire — only the node's menu, where the graph is in sight, can.
+ * The default choice is the key deleted, as the menu writes it.
+ */
+export function galeaValuesWithSockets(
+  values: Record<string, string | number>,
+  asked: number,
+  wired: number,
+): Record<string, string | number> | null {
+  if (!Number.isInteger(asked) || !Number.isInteger(wired)) return null;
+  const current = galeaOutputMask(readGaleaShown(values));
+  const next = ((asked & ~wired) | (current & wired)) & GALEA_OUTPUT_MASK;
+  if (next === current) return null;
+  return withGaleaChoice(
+    values,
+    GALEA_VALUE_KEYS.outputs,
+    encodeGaleaShown(galeaOutputsOfMask(next)),
+    encodeGaleaShown(GALEA_DEFAULT_SHOWN),
+  );
 }
 
 // --- Emission ----------------------------------------------------------------

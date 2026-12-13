@@ -19,13 +19,14 @@
  * The SIGNAL PAGE (`openGaleaView`, "Signals…" in the node's menu) is a page
  * in the web browser that Rust serves on this computer only
  * (src-tauri/src/galea_view.rs). It watches the running stream, and it may ask
- * for ONE thing: a change of one filter setting, which arrives here as a
- * SETTING frame of the running session — two small numbers, read against the
- * closed vocabularies (`decodeGaleaSetting`). The page can therefore never
- * start a stream, name a source or an address: nothing in this file acts on a
- * frame that way, and a setting only reconfigures a stream that is running.
- * This module imports no store, so the node's five settings are written by
- * whoever registered for them (`setGaleaSettingSink`).
+ * for a change of one filter setting, or (since 2026-12-13) for the node's
+ * unwired sockets to be shown or hidden. A request arrives here as a SETTING
+ * frame of the running session — a few whole numbers, read against the closed
+ * vocabularies (`decodeGaleaAsk`). The page can therefore never start a
+ * stream, name a source or an address, or remove a wire: nothing in this file
+ * acts on a frame that way, and a setting only reconfigures a stream that is
+ * running. This module imports no store, so the node is edited by whoever
+ * registered for it (`setGaleaAskSink`).
  */
 import { isEvalMode } from '@/eval/evalArm';
 import {
@@ -49,15 +50,17 @@ import {
 } from './desktopIpc';
 import { isGaleaAddress } from './galeaAddress';
 import {
+  GALEA_ASK_MAX_BYTES,
   GALEA_MAINS,
+  GALEA_OUTPUT_MASK,
   GALEA_OUTPUTS,
   GALEA_SOURCES,
+  decodeGaleaAsk,
   decodeGaleaChoice,
-  decodeGaleaSetting,
   galeaConfigKey,
   type GaleaConfig,
-  type GaleaDocField,
   type GaleaDocSettings,
+  type GaleaNodeAsk,
   type GaleaMains,
   type GaleaSource,
 } from './galeaOutputs';
@@ -156,8 +159,10 @@ const END_STATUS: ReadonlyMap<number, GaleaStatus> = new Map([
 
 const STATE_FRAME_BYTES = 10;
 const VALUES_FRAME_BYTES = 1 + 4 * GALEA_OUTPUTS.length;
-/** `[tag, setting, option]`: what the signal page asked for. */
-const SETTING_FRAME_BYTES = 3;
+/** `[tag, request…]`: what the signal page asked for, its request 2 to
+ *  `GALEA_ASK_MAX_BYTES` bytes long (`decodeGaleaAsk` reads it exactly). */
+const SETTING_FRAME_MIN_BYTES = 3;
+const SETTING_FRAME_MAX_BYTES = 1 + GALEA_ASK_MAX_BYTES;
 /** The longest text the IP field keeps: a dotted quad is 15, and anything
  *  longer is refused by the parser anyway. A cap, so a paste is not unbounded. */
 export const GALEA_IP_MAX_LENGTH = 40;
@@ -181,23 +186,25 @@ let mains: GaleaMains | null = null;
 let lastDoc: GaleaDocSettings | null = null;
 /** The config key last SENT, so an unchanged setting sends nothing. */
 let sentKey = '';
+/** The node's outputs that carry a wire, as a mask (`setGaleaWired`). Only the
+ *  signal page reads it, to lock those ticks on. */
+let wired = 0;
 
 const values = new Float32Array(GALEA_OUTPUTS.length);
 const NO_INFO: GaleaInfo = { pps: 0, battery: null };
 let info: GaleaInfo = NO_INFO;
 
 /**
- * Who writes one of the node's five settings when the signal page asks for it:
- * a function that edits the Galea node as the settings menu does. Registered
- * by the app (components/Preview/useGaleaPump.ts → utils/galeaViewEdit.ts),
- * because this module imports no store. With none registered a request for a
- * node setting does nothing.
+ * Who edits the node when the signal page asks for it: a function that changes
+ * the Galea node as the settings menu does. Registered by the app
+ * (components/Preview/useGaleaPump.ts → utils/galeaViewEdit.ts), because this
+ * module imports no store. With none registered a request does nothing.
  */
-export type GaleaSettingSink = (field: GaleaDocField, value: string) => void;
-let settingSink: GaleaSettingSink | null = null;
+export type GaleaAskSink = (ask: GaleaNodeAsk) => void;
+let askSink: GaleaAskSink | null = null;
 
-export function setGaleaSettingSink(sink: GaleaSettingSink | null): void {
-  settingSink = sink;
+export function setGaleaAskSink(sink: GaleaAskSink | null): void {
+  askSink = sink;
 }
 
 const listeners = new Set<() => void>();
@@ -278,21 +285,26 @@ function zeroValues(): void {
 }
 
 /**
- * The signal page asked for one setting. Both numbers are read against the
- * closed lists, and a request naming nothing in them is dropped. Mains is this
- * machine's preference, so it is set here; the other five are the node's, and
- * go to the registered sink. Neither path can start a stream: `setGaleaMains`
- * and a node edit only reconfigure the one that is running.
+ * The signal page asked for something. The bytes are read against the closed
+ * lists (`decodeGaleaAsk`), and a request naming nothing in them is dropped.
+ * Mains is this machine's preference, so it is set here; every other request
+ * is the node's, and goes to the registered sink. No path can start a stream:
+ * `setGaleaMains` and a node edit only reconfigure the one that is running.
  */
-function applySetting(field: number, value: number): void {
-  const asked = decodeGaleaSetting(field, value);
+function applyAsk(bytes: Uint8Array): void {
+  const asked = decodeGaleaAsk(bytes);
   if (asked === null) return;
-  if (asked.field === 'mains') {
-    setGaleaMains(asked.value);
-    return;
+  let ask: GaleaNodeAsk = asked.kind === 'sockets' ? asked : { kind: 'sockets', shown: 0 };
+  if (asked.kind === 'setting') {
+    const field = asked.field;
+    if (field === 'mains') {
+      setGaleaMains(asked.value);
+      return;
+    }
+    ask = { kind: 'setting', field, value: asked.value };
   }
   try {
-    settingSink?.(asked.field, asked.value);
+    askSink?.(ask);
   } catch {
     // A frame handler runs outside React: a throw here would be unhandled.
   }
@@ -334,8 +346,8 @@ function onFrame(session: number, message: unknown): void {
       return;
     }
     case GALEA_FRAME_SETTING: {
-      if (bytes.length !== SETTING_FRAME_BYTES) return;
-      applySetting(bytes[1], bytes[2]);
+      if (bytes.length < SETTING_FRAME_MIN_BYTES || bytes.length > SETTING_FRAME_MAX_BYTES) return;
+      applyAsk(bytes.subarray(1));
       return;
     }
     case GALEA_FRAME_END: {
@@ -352,7 +364,7 @@ function onFrame(session: number, message: unknown): void {
 }
 
 function currentConfig(doc: GaleaDocSettings): GaleaConfig {
-  return { ...doc, mains: getGaleaMains() };
+  return { ...doc, mains: getGaleaMains(), wired };
 }
 
 /** Ask Rust for a new session with the current source, address and settings. A
@@ -469,6 +481,18 @@ export function setGaleaMains(next: unknown): void {
 }
 
 /**
+ * Which of the node's outputs carry a wire (a mask). Kept here whether or not
+ * a stream runs, so a start tells the signal page at once; a running stream is
+ * handed it. Starts nothing: it changes only what the page shows locked.
+ */
+export function setGaleaWired(mask: number): void {
+  const next = Number.isInteger(mask) ? mask & GALEA_OUTPUT_MASK : 0;
+  if (next === wired) return;
+  wired = next;
+  if (lastDoc !== null) configureGalea(lastDoc);
+}
+
+/**
  * Hand the node's current settings to the RUNNING stream. With none running it
  * does nothing — which is what lets the preview call it from an effect.
  */
@@ -522,8 +546,9 @@ export function resetGaleaSessionForTest(
   mains = null;
   lastDoc = null;
   sentKey = '';
+  wired = 0;
   info = NO_INFO;
   zeroValues();
   listeners.clear();
-  settingSink = null;
+  askSink = null;
 }

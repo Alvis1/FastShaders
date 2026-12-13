@@ -942,13 +942,21 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(args).not.toBeNull();
     expect(args![1]).toContain('rename_all = "camelCase"');
     const fields = [...args![2].matchAll(/^\s*(\w+): String,/gm)].map((m) => m[1]);
-    const camel = fields.map((f) => f.replace(/_(\w)/g, (_, c: string) => c.toUpperCase())).sort();
-    const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50' };
-    expect(camel).toEqual(Object.keys(sample).sort());
-    // Every one is decoded through its enum; none is used as text.
+    const masks = [...args![2].matchAll(/^\s*(\w+): u32,/gm)].map((m) => m[1]);
+    // Nothing else: a field is a vocabulary string or an output mask.
+    expect([...args![2].matchAll(/^\s*(\w+):/gm)]).toHaveLength(fields.length + masks.length);
+    const toCamel = (f: string) => f.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+    const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50', wired: 0 };
+    expect([...fields, ...masks].map(toCamel).sort()).toEqual(Object.keys(sample).sort());
+    expect(masks.map(toCamel).sort()).toEqual(['shown', 'wired']);
+    // Every string is decoded through its enum, none is used as text, and
+    // every mask keeps no bit past the outputs.
     const decode = /fn decode\(args: &ConfigArgs\) -> Self \{([\s\S]*?)\n    \}/.exec(galeaRs);
     expect(decode).not.toBeNull();
     for (const f of fields) expect(decode![1], f).toMatch(new RegExp(String.raw`::decode\(&args\.${f}\)`));
+    for (const f of masks) expect(decode![1], f).toContain(`${f}: args.${f} & OUTPUT_MASK,`);
+    expect(galeaRs).toContain('const OUTPUT_MASK: u32 = (1 << OUTPUT_COUNT) - 1;');
+    expect(galea.GALEA_OUTPUT_MASK).toBe(2 ** galea.GALEA_OUTPUTS.length - 1);
   });
 
   it('the frame tags, states, end reasons and the port are the same on both sides', () => {
@@ -1035,16 +1043,31 @@ describe('the Galea bridge (galea.rs)', () => {
       m[1].replace(/_(\w)/g, (_, c: string) => c.toUpperCase()),
     );
     expect(camel).toEqual([...galea.GALEA_SETTING_FIELDS]);
-    // A request is three bytes on the channel, and the session takes three.
-    expect(shipped).toMatch(/fn setting_frame\(field: u8, value: u8\) -> Vec<u8> \{\s*vec!\[FRAME_SETTING, field, value\]\s*\}/);
+    // A request is its bytes behind the tag, as `valid_ask` passed them; the
+    // longest and the sockets kind are the same number on both sides.
+    expect(rustConst('ASK_SOCKETS', 'u8')).toBe(galea.GALEA_ASK_SOCKETS);
+    expect(rustConst('MAX_ASK_BYTES', 'usize')).toBe(galea.GALEA_ASK_MAX_BYTES);
+    expect(shipped).toMatch(
+      /fn setting_frame\(ask: &\[u8\]\) -> Vec<u8> \{\s*let mut frame = Vec::with_capacity\(1 \+ MAX_ASK_BYTES\);\s*frame\.push\(FRAME_SETTING\);\s*frame\.extend_from_slice\(ask\);\s*frame\s*\}/,
+    );
     const session = readFileSync(join(ROOT, 'src', 'utils', 'galeaSession.ts'), 'utf8');
-    expect(session).toContain('const SETTING_FRAME_BYTES = 3;');
+    expect(session).toContain('const SETTING_FRAME_MIN_BYTES = 3;');
+    expect(session).toContain('const SETTING_FRAME_MAX_BYTES = 1 + GALEA_ASK_MAX_BYTES;');
+    // What the hub queues passed `valid_ask`, its ONE check, and nothing else.
+    const view = readFileSync(join(TAURI, 'src', 'galea_view.rs'), 'utf8');
+    expect(view).toMatch(/fn ask\(&self, ask: &\[u8\], now: Instant\) -> Asked \{\s*if !valid_ask\(ask\) \{\s*return Asked::Unknown;\s*\}/);
+    expect(view.match(/asks\.push_back\(/g)).toHaveLength(1);
     // It is built in ONE place, from the hub's queue, and goes to the channel
     // alone — Rust changes no setting itself: the webview holds the node.
     expect([...shipped.matchAll(/setting_frame\(/g)]).toHaveLength(2); // the builder and its one caller
     expect(shipped).toMatch(
-      /for \[field, value\] in tap\.hub\.take_settings\(tap\.session\) \{\s*if self\.alive && !\(self\.sink\)\(setting_frame\(field, value\)\) \{/,
+      /for ask in tap\.hub\.take_asks\(tap\.session\) \{\s*if self\.alive && !\(self\.sink\)\(setting_frame\(&ask\)\) \{/,
     );
+  });
+
+  it('the shared request vectors live under src-tauri and the Rust tests read them', () => {
+    expect(existsSync(join(TAURI, 'tests', 'galea-asks.json'))).toBe(true);
+    expect(galeaRs).toContain('include_str!("../tests/galea-asks.json")');
   });
 
   it('the page\'s own frames go to the page alone, and only while one is watching', () => {

@@ -85,9 +85,16 @@ main { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scroll-
    room, on lines of its own under them when not. A cell's name ends at its
    chart and its number starts there, so a number is read with its own
    name, never with the next cell's; the room left over is between cells. */
-.outs { flex: 1 1 auto; min-width: min(100%, 300px); display: grid; grid-template-columns: repeat(auto-fill, minmax(162px, 1fr)); gap: 0 12px; }
-.orow { display: grid; grid-template-columns: 82px 36px 36px; gap: 4px; justify-content: start; align-items: center; height: 20px; }
-.orow .name { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.outs { flex: 1 1 auto; min-width: min(100%, 300px); display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
+.orow { display: grid; grid-template-columns: 100px 36px 36px; gap: 4px; justify-content: start; align-items: center; height: 20px; }
+/* The socket tick sits just before its name, and the two end at the chart. */
+.orow .name { display: flex; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
+.orow .name span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+input[type=checkbox] { margin: 0; width: 13px; height: 13px; flex: none; accent-color: var(--ink); }
+input[type=checkbox]:not(:disabled) { cursor: pointer; }
+/* A socket with a wire stays: its tick is locked on and its name is bold. */
+.orow.wired .name span { font-weight: 600; }
+.otick { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .orow canvas { width: 36px; height: 16px; display: block; }
 .orow .val { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sensors { border-top: 1px solid var(--grid); }

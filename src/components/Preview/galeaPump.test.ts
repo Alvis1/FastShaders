@@ -102,7 +102,10 @@ describe('ShaderPreview: the uniform split', () => {
   });
 
   it('the settings handed to the pump are decoded twice: at the selector and again from its key', () => {
-    expect(PREVIEW).toMatch(/const \[eegFilter, eegRegion, emgMode, smoothing, range\] = galeaKey\.split\('\|'\);\s*return readGaleaSettings\(\{ eegFilter, eegRegion, emgMode, smoothing, range \}\);/);
+    expect(PREVIEW).toContain('return `${galeaDocKey(readGaleaSettings(getNodeValues(n)))}|${galeaWiredMask(s.edges, n.id)}`;');
+    expect(PREVIEW).toContain("const galeaSettings = useMemo(() => readGaleaDocKey(galeaKey.slice(0, galeaKey.lastIndexOf('|'))), [galeaKey]);");
+    // The wired mask is the key's last part, masked again by the session.
+    expect(PREVIEW).toContain("const galeaWired = Number(galeaKey.slice(galeaKey.lastIndexOf('|') + 1)) || 0;");
   });
 
   it('the pump\'s targets are GATED on the graph holding a Galea node', () => {
@@ -123,7 +126,7 @@ describe('ShaderPreview: the uniform split', () => {
 
   it('mounts the pump once, with the gated names', () => {
     expect(PREVIEW.match(/useGaleaPump\(/g)).toHaveLength(1);
-    expect(PREVIEW).toContain('useGaleaPump({ iframeRef, galeaUniformNames, hasGaleaNode, settings: galeaSettings })');
+    expect(PREVIEW).toContain('useGaleaPump({ iframeRef, galeaUniformNames, hasGaleaNode, settings: galeaSettings, wired: galeaWired })');
   });
 });
 

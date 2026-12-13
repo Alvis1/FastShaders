@@ -1,7 +1,8 @@
 /**
- * The signal page's ONE way into the graph: set one of the Galea node's five
- * document settings (EEG filter, EEG region, EMG filter, smoothing, range) to
- * a listed option, exactly as the node's settings menu does.
+ * The signal page's ONE way into the graph: edit the Galea node exactly as its
+ * settings menu does — set one of its five document settings (EEG filter, EEG
+ * region, EMG filter, smoothing, range) to a listed option, or show and hide
+ * its UNWIRED output sockets.
  *
  * The page (src-tauri/src/galea_view.rs — a page in the web browser, served on
  * this computer only) asks through the running stream's channel, and
@@ -13,21 +14,31 @@
  * entry, is saved with the shader, and reaches the running stream by the path
  * every node edit takes (the preview pump's `configureGalea`).
  *
- * It can do nothing else. It takes a setting's NAME and one of its OPTIONS,
- * rechecks both, and writes nothing when the graph holds no Galea node or the
- * node already holds that choice — so a repeated request leaves no undo entry
- * behind. It reads no address and starts no stream: `armGalea` is not imported
- * here (galeaSurfaces.test.ts).
+ * It can do nothing else. It rechecks what it is handed, and writes nothing
+ * when the graph holds no Galea node or the node already holds that choice —
+ * so a repeated request leaves no undo entry behind. It touches no edge: a
+ * wired socket keeps what the node held for it (`galeaValuesWithSockets`), so
+ * the page can neither hide one nor remove a wire. It reads no address and
+ * starts no stream: `armGalea` is not imported here (galeaSurfaces.test.ts).
  */
 import { useAppStore } from '@/store/useAppStore';
 import { getNodeValues } from '@/types';
-import { GALEA_NODE_TYPE, galeaValuesWithSetting, type GaleaDocField } from './galeaOutputs';
+import {
+  GALEA_NODE_TYPE,
+  galeaValuesWithSetting,
+  galeaValuesWithSockets,
+  galeaWiredMask,
+  type GaleaNodeAsk,
+} from './galeaOutputs';
 
-export function applyGaleaViewSetting(field: GaleaDocField, value: string): void {
+export function applyGaleaViewAsk(ask: GaleaNodeAsk): void {
   const store = useAppStore.getState();
   const node = store.nodes.find((n) => n.data?.registryType === GALEA_NODE_TYPE);
   if (!node) return;
-  const next = galeaValuesWithSetting(getNodeValues(node) as Record<string, string | number>, field, value);
+  const values = getNodeValues(node) as Record<string, string | number>;
+  let next: Record<string, string | number> | null = null;
+  if (ask.kind === 'setting') next = galeaValuesWithSetting(values, ask.field, ask.value);
+  else if (ask.kind === 'sockets') next = galeaValuesWithSockets(values, ask.shown, galeaWiredMask(store.edges, node.id));
   if (next === null) return;
   store.updateNodeData(node.id, { values: next });
 }

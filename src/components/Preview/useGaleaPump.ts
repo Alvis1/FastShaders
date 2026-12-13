@@ -6,11 +6,12 @@ import {
   getGaleaStatus,
   isGaleaActive,
   readGaleaValues,
-  setGaleaSettingSink,
+  setGaleaAskSink,
+  setGaleaWired,
   subscribeGalea,
   type GaleaStatus,
 } from '@/utils/galeaSession';
-import { applyGaleaViewSetting } from '@/utils/galeaViewEdit';
+import { applyGaleaViewAsk } from '@/utils/galeaViewEdit';
 import { GALEA_OUTPUTS, galeaOutputOf, type GaleaDocSettings } from '@/utils/galeaOutputs';
 
 /**
@@ -57,9 +58,9 @@ export function galeaPumpValue(raw: number, unit: boolean): number {
  * This hook can never START a stream: `armGalea` is not imported here. It
  * reconfigures a running one when the node's settings change, zeroes the
  * uniforms when the stream stops, and disarms when the graph no longer holds
- * the node. It is also where the signal page's filter requests meet the graph:
- * the session hands each one to `applyGaleaViewSetting`, which edits the node
- * as its menu does — and the effect below then reconfigures the stream.
+ * the node. It is also where the signal page's requests meet the graph: the
+ * session hands each one to `applyGaleaViewAsk`, which edits the node as its
+ * menu does — and the effect below then reconfigures the stream.
  */
 export function useGaleaPump(opts: {
   iframeRef: React.RefObject<HTMLIFrameElement | null>;
@@ -73,8 +74,10 @@ export function useGaleaPump(opts: {
   hasGaleaNode: boolean;
   /** The first Galea node's stored settings. */
   settings: GaleaDocSettings;
+  /** Which of its outputs carry a wire, as a mask (`galeaWiredMask`). */
+  wired: number;
 }): { status: GaleaStatus; armed: boolean } {
-  const { iframeRef, galeaUniformNames, hasGaleaNode, settings } = opts;
+  const { iframeRef, galeaUniformNames, hasGaleaNode, settings, wired } = opts;
   const status = useSyncExternalStore(subscribeGalea, getGaleaStatus, getGaleaStatus);
 
   // rAF-loop inputs live in refs, so the loop restarts only with `live`.
@@ -94,12 +97,18 @@ export function useGaleaPump(opts: {
     configureGalea(settings);
   }, [settings]);
 
-  // The signal page's filter requests are written by the store-aware half
-  // (the session module imports no store). Registered for as long as the
-  // preview is mounted, which is as long as a settings change reaches a stream.
+  // The wired outputs, which the signal page shows locked on. Kept by the
+  // session whether or not a stream runs; it too only reconfigures one.
   useEffect(() => {
-    setGaleaSettingSink(applyGaleaViewSetting);
-    return () => setGaleaSettingSink(null);
+    setGaleaWired(wired);
+  }, [wired]);
+
+  // The signal page's requests are written by the store-aware half (the
+  // session module imports no store). Registered for as long as the preview
+  // is mounted, which is as long as a settings change reaches a stream.
+  useEffect(() => {
+    setGaleaAskSink(applyGaleaViewAsk);
+    return () => setGaleaAskSink(null);
   }, []);
 
   // The pump: only while values are arriving.

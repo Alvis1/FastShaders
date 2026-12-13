@@ -45,10 +45,12 @@
 //!   2026-12-12 to "the main webview only"): a page in the web browser,
 //!   served on 127.0.0.1 at an address made anew at every start. It is handed
 //!   the same frames plus the page-only ones below through `Hub`, and may ask
-//!   for ONE of six filter settings to change (`SETTING_SIZES`). It can
-//!   start nothing, stop nothing and name no source or address: its request
-//!   reaches the webview as a SETTING frame on a RUNNING session's channel,
-//!   and the webview edits the Galea node as its own menu would.
+//!   for one of six filter settings to change (`SETTING_SIZES`) or, since the
+//!   owner's "C yes" of 2026-12-13, for the node's unwired sockets to be
+//!   shown or hidden (`valid_ask`). It can start nothing, stop nothing, remove
+//!   no wire and name no source or address: its request reaches the webview
+//!   as a SETTING frame on a RUNNING session's channel, and the webview edits
+//!   the Galea node as its own menu would.
 //! - **Simulated** opens no socket at all.
 //!
 //! ## Frames (`galea_start`'s channel; mirrored by the frontend's session)
@@ -61,9 +63,11 @@
 //! - `[FRAME_END, reason]`: exactly one per session, always last. A session
 //!   that streamed sends one all-zero VALUES frame before it, and before a
 //!   fall into `STATE_SILENT`.
-//! - `[FRAME_SETTING, field, value]`: the signal page asked for setting
-//!   `field` (an index into `SETTING_SIZES`) to become the `value`-th entry
-//!   of its vocabulary. Only while a session streams or is silent.
+//! - `[FRAME_SETTING, request…]`: the signal page asked for something, its
+//!   request as `valid_ask` takes it (2 to `MAX_ASK_BYTES` bytes): a setting
+//!   `[field, value]` — `field` an index into `SETTING_SIZES`, `value` the
+//!   place of a choice in its vocabulary — or `[ASK_SOCKETS, mask: 3 bytes
+//!   LE]`, the outputs to show. Only while a session streams or is silent.
 //!
 //! Every frame is under 1 KiB, so the webview receives them in order (larger
 //! channel messages are fetched asynchronously).
@@ -83,8 +87,10 @@
 //!   raw spread and filtered spread in µV, and the mains share (-1 when the
 //!   mains choice is off). See `Monitor`.
 //! - `[FRAME_CONFIG, source, eeg filter, eeg region, emg mode, mains,
-//!   smoothing, range]` (8 bytes, each an index into its vocabulary) when a
-//!   session starts and whenever its settings change.
+//!   smoothing, range, shown: u32 LE, wired: u32 LE]` (16 bytes: an index
+//!   into each vocabulary, then the outputs the node shows and the ones that
+//!   carry a wire, as masks) when a session starts and whenever its settings
+//!   change.
 //! - `[FRAME_IDLE]`: the page server's own heartbeat (galea_view.rs).
 //!
 //! ## One session
@@ -235,7 +241,31 @@ const RANGES: [&str; 2] = ["unit", "raw"];
 #[rustfmt::skip]
 pub(crate) const SETTING_SIZES: [u8; 6] = [EEG_FILTERS.len() as u8, EEG_REGIONS.len() as u8, EMG_MODES.len() as u8, MAINS.len() as u8, SMOOTHINGS.len() as u8, RANGES.len() as u8];
 
+/// The first byte of a page request that is not one of the six settings
+/// (whose first byte is the setting's place, below 6): show exactly the
+/// output sockets whose bits are set (bit i is `OUTPUTS[i]`), three bytes
+/// little-end first. The webview keeps a wired socket shown whatever it says.
+pub(crate) const ASK_SOCKETS: u8 = 16;
+/// The longest request the page may make, in bytes.
+pub(crate) const MAX_ASK_BYTES: usize = 4;
+
 const OUTPUT_COUNT: usize = OUTPUTS.len();
+/// Every output's bit.
+const OUTPUT_MASK: u32 = (1 << OUTPUT_COUNT) - 1;
+
+/// Whether `ask` is a request the signal page may make: whole, and naming
+/// only places that exist. Its one reader is `Hub::ask`; the webview reads
+/// the same bytes again (`decodeGaleaAsk`), and both are run over
+/// `src-tauri/tests/galea-asks.json`.
+pub(crate) fn valid_ask(ask: &[u8]) -> bool {
+    match *ask {
+        [field, value] => SETTING_SIZES
+            .get(usize::from(field))
+            .is_some_and(|size| value < *size),
+        [ASK_SOCKETS, a, b, c] => u32::from_le_bytes([a, b, c, 0]) <= OUTPUT_MASK,
+        _ => false,
+    }
+}
 const VALUES_FRAME_BYTES: usize = 1 + OUTPUT_COUNT * 4;
 
 /// The EXG channels of one packet.
@@ -249,7 +279,7 @@ const TRACE_EDA: usize = 25;
 const TRACE_GYRO: usize = 26;
 const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;
 const RAW_FRAME_BYTES: usize = 1 + EXG_COUNT * 2 * 4;
-const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len();
+const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len() + 2 * 4;
 /// The numbers a QUALITY frame holds per EXG channel: status, offset, raw
 /// spread, filtered spread, mains share.
 const QUALITY_FIELDS: usize = 5;
@@ -431,7 +461,8 @@ impl Range {
     }
 }
 
-/// The settings as the webview sends them: one vocabulary string each.
+/// The settings as the webview sends them: one vocabulary string each, and
+/// two output masks the signal page shows.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigArgs {
@@ -447,6 +478,10 @@ pub struct ConfigArgs {
     smoothing: String,
     #[serde(default)]
     range: String,
+    #[serde(default)]
+    shown: u32,
+    #[serde(default)]
+    wired: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -457,6 +492,10 @@ struct Config {
     mains: Mains,
     smoothing: Smoothing,
     range: Range,
+    /// The outputs the node shows, and those that carry a wire: for the
+    /// signal page's ticks alone. Nothing in the stream reads them.
+    shown: u32,
+    wired: u32,
 }
 
 impl Config {
@@ -468,6 +507,8 @@ impl Config {
             mains: Mains::decode(&args.mains),
             smoothing: Smoothing::decode(&args.smoothing),
             range: Range::decode(&args.range),
+            shown: args.shown & OUTPUT_MASK,
+            wired: args.wired & OUTPUT_MASK,
         }
     }
 
@@ -2370,12 +2411,19 @@ fn config_frame(source: Source, config: Config) -> Vec<u8> {
     frame.push(FRAME_CONFIG);
     frame.push(source as u8);
     frame.extend_from_slice(&config.indices());
+    frame.extend_from_slice(&config.shown.to_le_bytes());
+    frame.extend_from_slice(&config.wired.to_le_bytes());
+    debug_assert_eq!(frame.len(), CONFIG_FRAME_BYTES);
     frame
 }
 
-/// The signal page's request, on its way to the webview.
-fn setting_frame(field: u8, value: u8) -> Vec<u8> {
-    vec![FRAME_SETTING, field, value]
+/// The signal page's request, on its way to the webview: its bytes as
+/// `valid_ask` passed them, behind the tag.
+fn setting_frame(ask: &[u8]) -> Vec<u8> {
+    let mut frame = Vec::with_capacity(1 + MAX_ASK_BYTES);
+    frame.push(FRAME_SETTING);
+    frame.extend_from_slice(ask);
+    frame
 }
 
 /// Where frames go: the webview's channel, or a test's list. False means the
@@ -2444,8 +2492,8 @@ impl Emitter {
         let Some(tap) = &self.tap else {
             return;
         };
-        for [field, value] in tap.hub.take_settings(tap.session) {
-            if self.alive && !(self.sink)(setting_frame(field, value)) {
+        for ask in tap.hub.take_asks(tap.session) {
+            if self.alive && !(self.sink)(setting_frame(&ask)) {
                 self.alive = false;
             }
         }
@@ -3873,7 +3921,7 @@ mod tests {
     #[test]
     fn the_settings_arrive_as_camel_case_strings() {
         let args: ConfigArgs = serde_json::from_str(
-            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw"}"#,
+            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","shown":5,"wired":4294967295}"#,
         )
         .unwrap();
         assert_eq!(
@@ -3885,8 +3933,20 @@ mod tests {
                 mains: Mains::Hz60,
                 smoothing: Smoothing::Heavy,
                 range: Range::Raw,
+                shown: 5,
+                // No bit past the last output survives.
+                wired: OUTPUT_MASK,
             }
         );
+        // A mask is a whole number that fits: anything else is no config.
+        for text in [
+            r#"{"shown":-1}"#,
+            r#"{"shown":1.5}"#,
+            r#"{"wired":4294967296}"#,
+            r#"{"wired":"4"}"#,
+        ] {
+            assert!(serde_json::from_str::<ConfigArgs>(text).is_err(), "{text}");
+        }
         let defaults = Config {
             eeg_filter: EegFilter::BandBlink,
             eeg_region: EegRegion::All,
@@ -3894,6 +3954,8 @@ mod tests {
             mains: Mains::Hz50,
             smoothing: Smoothing::Off,
             range: Range::Unit,
+            shown: 0,
+            wired: 0,
         };
         assert_eq!(Config::default(), defaults);
         // A missing key, an unknown key (the retired `monitor` among them)
@@ -3977,6 +4039,44 @@ mod tests {
         }
         assert!(accepted >= 10, "{accepted} accepted");
         assert!(file.cases.len() - accepted >= 50);
+    }
+
+    // ---- what the signal page may ask for --------------------------------------
+
+    #[derive(Deserialize)]
+    struct AskCase {
+        bytes: Vec<u8>,
+        ok: bool,
+    }
+
+    #[derive(Deserialize)]
+    struct AskCases {
+        cases: Vec<AskCase>,
+    }
+
+    #[test]
+    fn the_shared_request_cases_hold() {
+        let text = include_str!("../tests/galea-asks.json");
+        assert!(text.is_ascii());
+        let file: AskCases = serde_json::from_str(text).expect("galea-asks.json");
+        for case in &file.cases {
+            assert_eq!(valid_ask(&case.bytes), case.ok, "{:?}", case.bytes);
+            // What passes fits the server's length rule.
+            if case.ok {
+                assert!((2..=MAX_ASK_BYTES).contains(&case.bytes.len()));
+            }
+        }
+        assert!(file.cases.iter().filter(|c| c.ok).count() >= 10);
+        assert!(file.cases.iter().filter(|c| !c.ok).count() >= 20);
+        // Every setting and every choice of it passes; the next does not.
+        for (field, size) in SETTING_SIZES.iter().enumerate() {
+            for value in 0..=255u8 {
+                assert_eq!(valid_ask(&[field as u8, value]), value < *size);
+            }
+        }
+        // A first byte that is a setting's place never begins a longer request.
+        assert!(usize::from(ASK_SOCKETS) >= SETTING_SIZES.len());
+        assert_eq!(OUTPUT_MASK, 0x3f_ffff);
     }
 
     #[test]
@@ -4997,6 +5097,8 @@ mod tests {
             mains: Mains::Hz50,
             smoothing: Smoothing::Heavy,
             range: Range::Raw,
+            shown: OUTPUT_MASK,
+            wired: 1,
         });
         assert_eq!(pipeline.eeg[3].power, power);
         assert_eq!(
@@ -5857,12 +5959,31 @@ mod tests {
         control.set_config(config(|c| {
             c.smoothing = Smoothing::Heavy;
             c.mains = Mains::Off;
+            c.shown = 0b101;
+            c.wired = 1 << 21;
         }));
         stream.sync(&control, &mut emitter);
         stream.sync(&control, &mut emitter);
         assert_eq!(
             page_frames(&page),
-            [vec![FRAME_CONFIG, 1, 0, 0, 0, 2, 3, 0]]
+            [vec![
+                FRAME_CONFIG,
+                1,
+                0,
+                0,
+                0,
+                2,
+                3,
+                0,
+                0b101,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0x20,
+                0
+            ]]
         );
         assert_eq!(tags(&frames).len(), 5);
 
@@ -5885,30 +6006,36 @@ mod tests {
         let (mut emitter, frames, hub) = tapped(Source::Galea);
         stream.sync(&control, &mut emitter);
         assert!(frames.lock().unwrap().is_empty());
-        // Smoothing → heavy, then range → raw.
-        assert!(hub.ask_for_test(4, 3, start));
-        assert!(hub.ask_for_test(5, 1, start + Duration::from_secs(1)));
+        // Smoothing → heavy, then range → raw, then alpha's socket alone.
+        assert!(hub.ask_for_test(&[4, 3], start));
+        assert!(hub.ask_for_test(&[5, 1], start + Duration::from_secs(1)));
+        assert!(hub.ask_for_test(&[ASK_SOCKETS, 0b100, 0, 0], start + Duration::from_secs(2)));
         stream.sync(&control, &mut emitter);
         assert_eq!(
             *frames.lock().unwrap(),
-            [vec![FRAME_SETTING, 4, 3], vec![FRAME_SETTING, 5, 1]]
+            [
+                vec![FRAME_SETTING, 4, 3],
+                vec![FRAME_SETTING, 5, 1],
+                vec![FRAME_SETTING, ASK_SOCKETS, 0b100, 0, 0]
+            ]
         );
         // Handed on once, and the session's own settings did not move: only
         // the webview's `galea_configure` changes them.
         stream.sync(&control, &mut emitter);
-        assert_eq!(frames.lock().unwrap().len(), 2);
+        assert_eq!(frames.lock().unwrap().len(), 3);
         assert_eq!(stream.pipeline.config, Config::default());
         assert_eq!(control.config(), Config::default());
-        // No such setting, no such value: never handed on.
-        assert!(!hub.ask_for_test(6, 0, start + Duration::from_secs(2)));
-        assert!(!hub.ask_for_test(0, 2, start + Duration::from_secs(3)));
+        // No such setting, no such value, no such output: never handed on.
+        assert!(!hub.ask_for_test(&[6, 0], start + Duration::from_secs(3)));
+        assert!(!hub.ask_for_test(&[0, 2], start + Duration::from_secs(4)));
+        assert!(!hub.ask_for_test(&[ASK_SOCKETS, 0, 0, 0x40], start + Duration::from_secs(5)));
         stream.sync(&control, &mut emitter);
-        assert_eq!(frames.lock().unwrap().len(), 2);
+        assert_eq!(frames.lock().unwrap().len(), 3);
         // A webview that is gone is asked nothing more.
         emitter.alive = false;
-        assert!(hub.ask_for_test(4, 1, start + Duration::from_secs(4)));
+        assert!(hub.ask_for_test(&[4, 1], start + Duration::from_secs(6)));
         stream.sync(&control, &mut emitter);
-        assert_eq!(frames.lock().unwrap().len(), 2);
+        assert_eq!(frames.lock().unwrap().len(), 3);
     }
 
     #[test]
@@ -5928,7 +6055,10 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         shared.stop(Some(1));
         let seen = page_frames(&page);
-        assert_eq!(seen[0], [FRAME_CONFIG, 1, 0, 4, 0, 0, 0, 1]);
+        assert_eq!(
+            seen[0],
+            [FRAME_CONFIG, 1, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
         assert_eq!(seen[1][..2], [FRAME_STATE, STATE_STREAMING]);
         assert_eq!(seen.last().unwrap(), &[FRAME_END, END_STOPPED]);
         // Watched from its first moment: traces behind the values.
@@ -5970,7 +6100,9 @@ mod tests {
     /// `GALEA_VIEW_IDLE` seconds (default 0) runs the simulated source for
     /// `GALEA_VIEW_SECONDS` (default 60), then stays up five seconds more.
     /// What the page asks for is applied as the webview applies it: the
-    /// SETTING frame becomes new settings through `configure`.
+    /// SETTING frame becomes new settings through `configure`. The node's
+    /// wired outputs are `GALEA_VIEW_WIRED` (a mask; default Alpha alone), and
+    /// a sockets request keeps them as they were, as the webview does.
     /// `cargo test live_signal_page -- --ignored --nocapture`
     #[test]
     #[ignore = "serves the signal page for a person or a browser script to look at"]
@@ -5989,25 +6121,40 @@ mod tests {
         thread::sleep(Duration::from_secs(seconds("GALEA_VIEW_IDLE", 0)));
         let webview = Arc::clone(&shared);
         let mut indices = [0u8; SETTING_SIZES.len()];
+        // A fresh node's four sockets: alpha, emg, eda_response, beat.
+        let mut shown: u32 = (1 << 2) | (1 << 6) | (1 << 17) | (1 << 19);
+        let wired = (seconds("GALEA_VIEW_WIRED", 1 << 2) as u32) & OUTPUT_MASK;
+        let settings = move |indices: &[u8; SETTING_SIZES.len()], shown: u32| {
+            let word = |vocabulary: &[&str], i: usize| vocabulary[usize::from(indices[i])].into();
+            Config::decode(&ConfigArgs {
+                eeg_filter: word(&EEG_FILTERS, 0),
+                eeg_region: word(&EEG_REGIONS, 1),
+                emg_mode: word(&EMG_MODES, 2),
+                mains: word(&MAINS, 3),
+                smoothing: word(&SMOOTHINGS, 4),
+                range: word(&RANGES, 5),
+                shown,
+                wired,
+            })
+        };
+        let first = settings(&indices, shown);
         let sink: Sink = Box::new(move |frame| {
-            if let [FRAME_SETTING, field, value] = frame[..] {
-                println!("GALEA_VIEW_SETTING {field} {value}");
-                indices[usize::from(field)] = value;
-                let word =
-                    |vocabulary: &[&str], i: usize| vocabulary[usize::from(indices[i])].into();
-                let args = ConfigArgs {
-                    eeg_filter: word(&EEG_FILTERS, 0),
-                    eeg_region: word(&EEG_REGIONS, 1),
-                    emg_mode: word(&EMG_MODES, 2),
-                    mains: word(&MAINS, 3),
-                    smoothing: word(&SMOOTHINGS, 4),
-                    range: word(&RANGES, 5),
-                };
-                webview.configure(1, Config::decode(&args));
+            match frame[..] {
+                [FRAME_SETTING, field, value] => {
+                    println!("GALEA_VIEW_SETTING {field} {value}");
+                    indices[usize::from(field)] = value;
+                }
+                [FRAME_SETTING, ASK_SOCKETS, a, b, c] => {
+                    let asked = u32::from_le_bytes([a, b, c, 0]);
+                    println!("GALEA_VIEW_SOCKETS {asked}");
+                    shown = (asked & !wired) | (shown & wired);
+                }
+                _ => return true,
             }
+            webview.configure(1, settings(&indices, shown));
             true
         });
-        assert!(shared.start(1, Job::Simulated, Config::default(), sink));
+        assert!(shared.start(1, Job::Simulated, first, sink));
         println!("GALEA_VIEW_STREAMING");
         thread::sleep(Duration::from_secs(seconds("GALEA_VIEW_SECONDS", 60)));
         shared.stop(Some(1));

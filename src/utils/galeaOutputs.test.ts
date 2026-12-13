@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
+  GALEA_ASK_MAX_BYTES,
+  GALEA_ASK_SOCKETS,
   GALEA_DEFAULT_SHOWN,
   GALEA_EEG_FILTERS,
   GALEA_EEG_REGIONS,
@@ -9,6 +13,7 @@ import {
   GALEA_NODE_TYPE,
   GALEA_OUTPUTS,
   GALEA_OUTPUT_LABELS,
+  GALEA_OUTPUT_MASK,
   GALEA_RANGES,
   GALEA_SETTING_FIELDS,
   GALEA_SETTING_OPTIONS,
@@ -16,21 +21,29 @@ import {
   GALEA_SOURCES,
   GALEA_VALUE_KEYS,
   GALEA_VAR_BASE,
+  decodeGaleaAsk,
   decodeGaleaChoice,
   encodeGaleaShown,
   decodeGaleaSetting,
   galeaConfigKey,
+  galeaDocKey,
   galeaDrawnOutputs,
+  galeaOutputMask,
+  galeaOutputsOfMask,
   galeaOutputForHandle,
   galeaOutputOf,
   galeaUniformName,
   galeaUniformNamesIn,
   galeaValuesWithSetting,
+  galeaValuesWithSockets,
+  galeaWiredMask,
   isGaleaNodeType,
   isGaleaOutput,
   isGaleaUniformName,
+  readGaleaDocKey,
   readGaleaSettings,
   readGaleaShown,
+  type GaleaAsk,
 } from './galeaOutputs';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
 
@@ -121,7 +134,8 @@ describe('the setting vocabularies', () => {
   });
 
   it('readGaleaSettings: a fresh node, null and junk all read as the defaults', () => {
-    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit' };
+    const shown = galeaOutputMask(GALEA_DEFAULT_SHOWN);
+    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit', shown };
     expect(readGaleaSettings({})).toEqual(defaults);
     expect(readGaleaSettings(null)).toEqual(defaults);
     expect(readGaleaSettings(undefined)).toEqual(defaults);
@@ -129,19 +143,23 @@ describe('the setting vocabularies', () => {
       expect(readGaleaSettings({ eegFilter: v, eegRegion: v, emgMode: v, smoothing: v, range: v })).toEqual(defaults);
     }
     expect(readGaleaSettings({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw' }))
-      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw' });
+      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', shown });
+    // The shown outputs are the stored list's mask: none, junk, a choice.
+    expect(readGaleaSettings({ outputs: '' }).shown).toBe(0);
+    expect(readGaleaSettings({ outputs: 7 }).shown).toBe(shown);
+    expect(readGaleaSettings({ outputs: 'motion,delta,bogus' }).shown).toBe((1 << 21) | 1);
   });
 
   it('reads no key a file could use to name a destination', () => {
     const read = readGaleaSettings({ source: 'simulated', ip: '10.0.0.5', mains: '60', address: '10.0.0.5', port: 9 });
-    expect(Object.keys(read).sort()).toEqual(['eegFilter', 'eegRegion', 'emgMode', 'range', 'smoothing']);
+    expect(Object.keys(read).sort()).toEqual(['eegFilter', 'eegRegion', 'emgMode', 'range', 'shown', 'smoothing']);
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('source');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('ip');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('mains');
   });
 
   it('galeaConfigKey moves with every setting and with nothing else', () => {
-    const base = { ...readGaleaSettings({}), mains: '50' as const };
+    const base = { ...readGaleaSettings({}), mains: '50' as const, wired: 0 };
     const keys = new Set([galeaConfigKey(base)]);
     const variants = [
       { ...base, eegFilter: 'band' as const },
@@ -150,10 +168,27 @@ describe('the setting vocabularies', () => {
       { ...base, mains: '60' as const },
       { ...base, smoothing: 'light' as const },
       { ...base, range: 'raw' as const },
+      { ...base, shown: 0 },
+      { ...base, wired: 1 },
     ];
     for (const v of variants) keys.add(galeaConfigKey(v));
-    expect(keys.size).toBe(7);
+    expect(keys.size).toBe(9);
     expect(galeaConfigKey({ ...base })).toBe(galeaConfigKey(base));
+  });
+
+  it('a document key reads back to the very settings it was made from', () => {
+    const docs = [
+      readGaleaSettings({}),
+      readGaleaSettings({ outputs: '' }),
+      readGaleaSettings({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', outputs: 'motion' }),
+      { ...readGaleaSettings({}), shown: GALEA_OUTPUT_MASK },
+    ];
+    for (const doc of docs) expect(readGaleaDocKey(galeaDocKey(doc))).toEqual(doc);
+    // Junk in a key is the defaults, and a mask no bigger than the outputs.
+    expect(readGaleaDocKey('')).toEqual({ ...readGaleaSettings({}), shown: 0 });
+    expect(readGaleaDocKey('a|b|c|d|e|999999999').shown).toBe(0);
+    expect(readGaleaDocKey('a|b|c|d|e|4294967295').shown).toBe(0);
+    expect(readGaleaDocKey('a|b|c|d|e|16777215').shown).toBe(GALEA_OUTPUT_MASK);
   });
 });
 
@@ -169,8 +204,8 @@ describe('what the signal page may ask for', () => {
     // No source, no address, no output list: nothing that says where to connect.
     for (const name of GALEA_SETTING_FIELDS) expect(['source', 'ip', 'outputs']).not.toContain(name);
     // The order is galeaConfigKey's: a config written through the lists reads back in place.
-    const config = { ...readGaleaSettings({}), mains: '50' as const };
-    expect(galeaConfigKey(config).split('|')).toEqual(GALEA_SETTING_FIELDS.map((name) => GALEA_SETTING_OPTIONS[name][0]));
+    const config = { ...readGaleaSettings({}), mains: '50' as const, wired: 0 };
+    expect(galeaConfigKey(config).split('|').slice(0, 6)).toEqual(GALEA_SETTING_FIELDS.map((name) => GALEA_SETTING_OPTIONS[name][0]));
   });
 
   it('decodes a request to a setting and one of its options, and anything else to nothing', () => {
@@ -212,6 +247,128 @@ describe('what the signal page may ask for', () => {
     expect(galeaValuesWithSetting({}, 'eegRegion', 'toString')).toBeNull();
     // Another setting's option is not this setting's.
     expect(galeaValuesWithSetting({}, 'emgMode', 'band')).toBeNull();
+  });
+});
+
+interface AskCase {
+  bytes: number[];
+  ok: boolean;
+  means?: string;
+  why: string;
+}
+const ASK_VECTORS = fileURLToPath(new URL('../../src-tauri/tests/galea-asks.json', import.meta.url));
+const askRaw = readFileSync(ASK_VECTORS);
+const askCases = (JSON.parse(askRaw.toString('utf8')) as { cases: AskCase[] }).cases;
+const describeAsk = (ask: GaleaAsk): string =>
+  ask.kind === 'setting' ? `setting ${ask.field} ${ask.value}` : `sockets ${galeaOutputsOfMask(ask.shown).join(',')}`;
+
+/**
+ * Since 2026-12-13 the page may also show and hide the node's sockets: a
+ * request is then four bytes, `GALEA_ASK_SOCKETS` and an output mask. Rust's
+ * `valid_ask` and `decodeGaleaAsk` are run over the SAME cases.
+ */
+describe('a request, as Rust and the app both read it', () => {
+  it('the shared cases are there, plain ASCII, and hold both verdicts', () => {
+    expect(askRaw.every((b) => b < 0x80)).toBe(true);
+    expect(askCases.filter((c) => c.ok).length).toBeGreaterThanOrEqual(10);
+    expect(askCases.filter((c) => !c.ok).length).toBeGreaterThanOrEqual(20);
+    for (const c of askCases) {
+      expect(c.why.length).toBeGreaterThan(0);
+      expect(c.bytes.every((b) => Number.isInteger(b) && b >= 0 && b <= 255)).toBe(true);
+      expect(typeof c.means === 'string', c.why).toBe(c.ok);
+    }
+    expect(new Set(askCases.map((c) => c.bytes.join(','))).size).toBe(askCases.length);
+  });
+
+  it('decodeGaleaAsk is Rust valid_ask, row for row, and reads what each case means', () => {
+    for (const c of askCases) {
+      const read = decodeGaleaAsk(c.bytes);
+      expect(read !== null, `${JSON.stringify(c.bytes)} (${c.why})`).toBe(c.ok);
+      if (read) expect(describeAsk(read), c.why).toBe(c.means);
+      // From a frame, as the session hands it: a byte array.
+      expect(decodeGaleaAsk(Uint8Array.from(c.bytes)) !== null).toBe(c.ok);
+    }
+  });
+
+  it('a sockets request is four bytes and the six settings are two, nothing longer', () => {
+    expect(GALEA_ASK_SOCKETS).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
+    expect(GALEA_ASK_MAX_BYTES).toBe(4);
+    expect(decodeGaleaAsk([GALEA_ASK_SOCKETS, 0xff, 0xff, 0x3f])).toEqual({ kind: 'sockets', shown: GALEA_OUTPUT_MASK });
+    // What is not a byte is no request, whatever it would mean.
+    for (const bad of [[0, 0.5], [0, -1], [0, 256], [GALEA_ASK_SOCKETS, 4, 0, NaN], [NaN, 0], ['0', 0]] as unknown as number[][]) {
+      expect(decodeGaleaAsk(bad), JSON.stringify(bad)).toBeNull();
+    }
+  });
+});
+
+describe('output masks', () => {
+  it('bit i is the i-th output, and a mask reads back to its outputs in table order', () => {
+    expect(GALEA_OUTPUT_MASK).toBe(0x3fffff);
+    GALEA_OUTPUTS.forEach((o, i) => {
+      expect(galeaOutputMask([o])).toBe(1 << i);
+      expect(galeaOutputsOfMask(1 << i)).toEqual([o]);
+    });
+    expect(galeaOutputMask(GALEA_OUTPUTS)).toBe(GALEA_OUTPUT_MASK);
+    expect(galeaOutputsOfMask(GALEA_OUTPUT_MASK)).toEqual([...GALEA_OUTPUTS]);
+    expect(galeaOutputsOfMask(galeaOutputMask(['motion', 'delta', 'beat']))).toEqual(['delta', 'beat', 'motion']);
+    // Not an output: nothing. Past the last bit: nothing.
+    expect(galeaOutputMask(['bogus', 'constructor', '', 'Alpha'])).toBe(0);
+    expect(galeaOutputsOfMask(1 << 22)).toEqual([]);
+  });
+
+  it('the wired mask is the node\'s own drawn wires, by their source socket', () => {
+    const edges = [
+      { source: 'g', sourceHandle: 'alpha' },
+      { source: 'g', sourceHandle: 'alpha' },
+      { source: 'g', sourceHandle: 'motion' },
+      { source: 'g', sourceHandle: 'bogus' },
+      { source: 'g', sourceHandle: null },
+      { source: 'g' },
+      { source: 'other', sourceHandle: 'beta' },
+    ];
+    expect(galeaWiredMask(edges, 'g')).toBe(galeaOutputMask(['alpha', 'motion']));
+    expect(galeaWiredMask(edges, 'none')).toBe(0);
+    expect(galeaWiredMask([], 'g')).toBe(0);
+  });
+});
+
+describe('the page\'s socket ticks become the node\'s shown list', () => {
+  const mask = (...outputs: string[]) => galeaOutputMask(outputs);
+  const fresh = galeaOutputMask(GALEA_DEFAULT_SHOWN);
+
+  it('an unwired socket is shown or hidden as asked, as the menu writes it', () => {
+    expect(galeaValuesWithSockets({}, mask('alpha', 'theta'), 0)).toEqual({ outputs: 'theta,alpha' });
+    expect(galeaValuesWithSockets({ smoothing: 'heavy' }, 0, 0)).toEqual({ smoothing: 'heavy', outputs: '' });
+    // Back to the four defaults: the key deleted, a node never touched.
+    expect(galeaValuesWithSockets({ outputs: 'theta' }, fresh, 0)).toEqual({});
+  });
+
+  it('a wired socket keeps what the node held for it, whatever the page asks', () => {
+    // Alpha is wired and shown: asking for none leaves Alpha shown.
+    expect(galeaValuesWithSockets({ outputs: 'alpha,beta' }, 0, mask('alpha'))).toEqual({ outputs: 'alpha' });
+    // Motion is wired but not in the list: asking for it does not add it.
+    expect(galeaValuesWithSockets({ outputs: 'beta' }, mask('beta', 'motion'), mask('motion'))).toBeNull();
+    expect(galeaValuesWithSockets({ outputs: 'beta' }, mask('motion'), mask('motion'))).toEqual({ outputs: '' });
+  });
+
+  it('a request for what the node already holds, or a broken one, writes nothing', () => {
+    expect(galeaValuesWithSockets({}, fresh, 0)).toBeNull();
+    expect(galeaValuesWithSockets({ outputs: 'theta' }, mask('theta'), 0)).toBeNull();
+    // Junk in the stored list reads as the defaults, so the defaults are no change.
+    expect(galeaValuesWithSockets({ outputs: 5 }, fresh, 0)).toBeNull();
+    for (const bad of [NaN, 0.5, Infinity]) {
+      expect(galeaValuesWithSockets({}, bad, 0)).toBeNull();
+      expect(galeaValuesWithSockets({}, 0, bad)).toBeNull();
+    }
+    // Bits past the last output are no outputs.
+    expect(galeaValuesWithSockets({}, fresh | (1 << 22), 0)).toBeNull();
+  });
+
+  it('never returns the object it was given', () => {
+    const values = { outputs: 'alpha' };
+    const next = galeaValuesWithSockets(values, mask('beta'), 0);
+    expect(next).not.toBe(values);
+    expect(values).toEqual({ outputs: 'alpha' });
   });
 });
 

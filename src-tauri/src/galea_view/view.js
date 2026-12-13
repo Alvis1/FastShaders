@@ -9,9 +9,11 @@
  * the window allows, so the whole list is in sight where it can be.
  *
  * It may ask for one of the Galea node's six filter settings to change, with
- * two bytes; FastShaders decides. It can start nothing and reach nothing
- * else: the page's policy allows its own two files and its own server. What
- * is folded or picked here is this page's alone and is forgotten with it.
+ * two bytes, or for the node's unwired sockets to be shown or hidden, with
+ * four; FastShaders decides. It can start nothing, remove no wire and reach
+ * nothing else: the page's policy allows its own two files and its own
+ * server. What is folded or picked here is this page's alone and is
+ * forgotten with it.
  *
  * Every frame is a tag byte and fixed-width numbers. Nothing the headset
  * sends arrives as text, and nothing here builds markup from data: every
@@ -132,7 +134,12 @@ const LV = {
   "now": "tagad",
   "{t} s ago": "pirms {t} s",
   "no data": "nav datu",
-  "{a} to {b}": "no {a} līdz {b}"
+  "{a} to {b}": "no {a} līdz {b}",
+  "Sockets": "Ligzdas",
+  "Show socket": "Rādīt ligzdu",
+  "Show this output as a socket on the Galea node.": "Rādīt šo izeju kā ligzdu mezglā “Galea”.",
+  "Show or hide all of this group’s sockets on the Galea node. A socket with a wire stays.": "Rādīt vai paslēpt visas šīs grupas ligzdas mezglā “Galea”. Ligzda ar savienojumu paliek.",
+  "This socket has a wire, so it stays. Only the node’s menu in FastShaders can remove its wires.": "Šai ligzdai ir savienojums, tāpēc tā paliek. Savienojumus var noņemt tikai mezgla izvēlnē programmā FastShaders."
 };
 /* LV-END */
 const said = (text) => (LANG === 'lv' && Object.prototype.hasOwnProperty.call(LV, text) ? LV[text] : text);
@@ -153,10 +160,14 @@ const FRAME_BYTES = new Map([
   [FRAME_SIGNALS, 1 + 8 * TRACE_COUNT],
   [FRAME_QUALITY, 1 + 4 * QUALITY_FIELDS * EXG_COUNT],
   [FRAME_RAW, 1 + 8 * EXG_COUNT],
-  [FRAME_CONFIG, 8],
+  [FRAME_CONFIG, 16],
   [FRAME_IDLE, 1],
 ]);
 const STATE_SEARCHING = 1, STATE_CONNECTING = 2, STATE_STREAMING = 3, STATE_SILENT = 4;
+/** Every output's bit in a mask: bit i is the i-th value of a VALUES frame. */
+const OUTPUT_MASK = (1 << OUTPUT_COUNT) - 1;
+/** The first byte of a request for the sockets: galea.rs `ASK_SOCKETS`. */
+const ASK_SOCKETS = 16;
 const SOURCE_SIMULATED = 1;
 /** The six settings in a CONFIG frame's order, each with its choices in its
  *  vocabulary's order (galea.rs `SETTING_SIZES`). */
@@ -292,6 +303,8 @@ const view = {
   battery: -1,
   end: 0,               // why the last session ended
   config: null,         // [source, six setting indices]
+  shown: 0,             // the outputs the node shows, a mask
+  wired: 0,             // the outputs that carry a wire, a mask
   quality: null,        // per EXG channel [status, offset, raw, filtered, share]
   raw: false,
   paused: false,
@@ -404,6 +417,8 @@ function onFrame(tag, data) {
         const value = data.getUint8(2 + i);
         config.push(value < SETTINGS[i].options.length ? value : 0);
       }
+      view.shown = data.getUint32(2 + SETTINGS.length, true) & OUTPUT_MASK;
+      view.wired = data.getUint32(6 + SETTINGS.length, true) & OUTPUT_MASK;
       view.session = true;
       view.config = config;
       showConfig();
@@ -476,17 +491,19 @@ setInterval(() => {
   if (view.linked && stopStream && performance.now() - view.lastBytes > 4000) stopStream();
 }, 1000);
 
-/** Ask FastShaders to set one of the node's filters. The page shows the
- *  choice once the app's CONFIG frame confirms it. */
+/** Ask FastShaders to change the node: a filter `[field, value]`, or the
+ *  sockets `[ASK_SOCKETS, mask in three bytes]`. Whole numbers of a fixed
+ *  length, nothing else. The page shows the change once the app's CONFIG
+ *  frame confirms it. */
 let asked = 0;
-async function ask(field, value) {
+async function ask(bytes) {
   const mine = ++asked;
   try {
     await fetch('set', {
       method: 'POST',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/octet-stream' },
-      body: new Uint8Array([field, value]),
+      body: new Uint8Array(bytes),
     });
   } catch (_) {
     // Shown below: the control goes back to what is in force.
@@ -530,7 +547,7 @@ const selects = SETTINGS.map((setting, field) => {
   select.disabled = true;
   select.addEventListener('change', () => {
     const value = Number(select.value);
-    if (Number.isInteger(value) && value >= 0 && value < setting.options.length) ask(field, value);
+    if (Number.isInteger(value) && value >= 0 && value < setting.options.length) ask([field, value]);
   });
   return select;
 });
@@ -734,7 +751,10 @@ const OUTPUT_AT = new Map();
 OUTPUT_GROUPS.reduce((at, set) => { OUTPUT_AT.set(set.id, at); return at + set.outputs.length; }, 0);
 /** Every output's cell: its place in a VALUES frame, its number and chart. */
 const cells = [];
-const SPARK_W = 36, SPARK_H = 16, CELL_W = 162, CELL_GAP = 12;
+const SPARK_W = 36, SPARK_H = 16, CELL_W = 180, CELL_GAP = 12;
+/** What a socket tick does, and why a wired one does not move. */
+const SHOW_HINT = t('Show this output as a socket on the Galea node.');
+const WIRED_HINT = t('This socket has a wire, so it stays. Only the node’s menu in FastShaders can remove its wires.');
 
 /** A small chart's pixels, for the screen the window is on. */
 function sizeCell(cell) {
@@ -747,8 +767,10 @@ function sizeCell(cell) {
 // A window moved to another screen keeps its size and changes its pixels.
 addEventListener('resize', () => cells.forEach(sizeCell));
 
-/** What a group makes: a cell per output, with the last ten seconds. */
-function buildOutputs(group, set) {
+/** What a group makes: a cell per output, with its socket tick and the last
+ *  ten seconds. */
+function buildOutputs(band, set) {
+  const group = band.group;
   const grid = el('div', 'outs');
   grid.setAttribute('role', 'group');
   grid.setAttribute('aria-label', t('Outputs'));
@@ -757,7 +779,12 @@ function buildOutputs(group, set) {
   // the head line while it has that much room, and go under it when not.
   grid.style.flexBasis = (set.outputs.length * CELL_W + (set.outputs.length - 1) * CELL_GAP) + 'px';
   set.outputs.forEach(([label, hint], i) => {
-    const cell = el('div', 'orow'), name = el('span', 'name', said(label)), canvas = el('canvas'), value = el('span', 'val', '0.00');
+    const cell = el('div', 'orow'), name = el('label', 'name'), canvas = el('canvas'), value = el('span', 'val', '0.00');
+    const tick = el('input');
+    tick.type = 'checkbox';
+    tick.disabled = true;
+    tick.addEventListener('change', () => { countSockets(band); askSockets(); });
+    name.append(tick, el('span', null, said(label)));
     name.title = typeof hint === 'number' ? t('site {n}').replace('{n}', String(hint)) : said(hint);
     canvas.title = t('What the node’s sockets hold. The small chart is the last 10 seconds.');
     canvas.setAttribute('role', 'meter');
@@ -766,11 +793,39 @@ function buildOutputs(group, set) {
     canvas.setAttribute('aria-valuemax', '1');
     cell.append(name, canvas, value);
     grid.append(cell);
-    const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color };
+    const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color, tick, el: cell };
     sizeCell(entry);
     cells.push(entry);
+    band.cells.push(entry);
   });
   return grid;
+}
+
+/** A band's tick for all its sockets, with how many are shown. */
+function buildSocketsTick(band) {
+  const label = el('label', 'otick');
+  label.title = t('Show or hide all of this group’s sockets on the Galea node. A socket with a wire stays.');
+  band.sockTick = el('input');
+  band.sockTick.type = 'checkbox';
+  band.sockTick.disabled = true;
+  band.sockCount = el('span');
+  label.append(band.sockTick, band.sockCount);
+  // Some or none: all on. All: every socket without a wire off.
+  band.sockTick.addEventListener('change', () => {
+    const free = band.cells.filter((cell) => !cell.tick.disabled);
+    const on = !free.every((cell) => cell.tick.checked);
+    for (const cell of free) cell.tick.checked = on;
+    countSockets(band);
+    askSockets();
+  });
+  return label;
+}
+
+/** Ask for the sockets the ticks show: one request, so one undo step. */
+function askSockets() {
+  let mask = 0;
+  for (const cell of cells) if (cell.tick.checked) mask |= 1 << cell.at;
+  ask([ASK_SOCKETS, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255]);
 }
 
 /** A sensor: its name, how well it sits, its trace and the trace's scale. */
@@ -810,7 +865,7 @@ function buildRow(band, trace) {
 
 const bands = GROUPS.map((group) => {
   // The extra inputs feed no output: their rows start folded away.
-  const band = { group, closed: group.id === 'extra', rows: [] };
+  const band = { group, closed: group.id === 'extra', rows: [], cells: [], sockTick: null, sockCount: null };
   band.el = el('section', 'group');
   band.el.setAttribute('aria-label', said(group.label));
   band.head = el('div', 'ghead');
@@ -837,7 +892,7 @@ const bands = GROUPS.map((group) => {
   controls.append(band.note);
   band.head.append(ident, controls);
   const set = OUTPUT_GROUPS.find((entry) => entry.id === group.id);
-  if (set) band.head.append(buildOutputs(group, set));
+  if (set) band.head.append(buildSocketsTick(band), buildOutputs(band, set));
   const list = el('div', 'sensors');
   list.setAttribute('role', 'group');
   list.setAttribute('aria-label', t('Signals'));
@@ -1107,7 +1162,32 @@ function showHealth() {
   showPicked();
 }
 
-/** The filter controls and each band's note, from the last CONFIG frame. */
+/** A band's sockets tick: on, off or some (a dash), and the count beside it. */
+function countSockets(band) {
+  const known = !!view.config;
+  const on = band.cells.filter((cell) => cell.tick.checked).length, all = band.cells.length;
+  band.sockCount.textContent = t('Sockets') + ' ' + (known ? on : '–') + '/' + all;
+  band.sockTick.checked = known && on === all;
+  band.sockTick.indeterminate = known && on > 0 && on < all;
+  band.sockTick.disabled = band.cells.every((cell) => cell.tick.disabled);
+}
+
+/** Each socket tick from the last CONFIG frame: shown, and locked on when
+ *  it carries a wire. Nothing is ticked while nothing says what the node shows. */
+function showSockets(live) {
+  for (const cell of cells) {
+    const bit = 1 << cell.at, wired = !!view.config && (view.wired & bit) !== 0;
+    cell.tick.checked = !!view.config && (wired || (view.shown & bit) !== 0);
+    cell.tick.disabled = !live || wired;
+    cell.tick.title = wired ? WIRED_HINT : SHOW_HINT;
+    cell.tick.setAttribute('aria-label', t('Show socket'));
+    cell.el.classList.toggle('wired', wired);
+  }
+  for (const band of bands) if (band.sockTick) countSockets(band);
+}
+
+/** The filter controls, the socket ticks and each band's note, from the last
+ *  CONFIG frame. */
 function showConfig() {
   const config = view.config;
   const live = !!config && view.linked;
@@ -1115,6 +1195,7 @@ function showConfig() {
     select.disabled = !live;
     if (config) select.value = String(config[1 + field]);
   });
+  showSockets(live);
   for (const band of bands) {
     const note = traceNote(band.group);
     band.note.textContent = note;

@@ -1,0 +1,360 @@
+{
+  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>` or `sockets <outputs in table order>`. Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
+  "cases": [
+    {
+      "bytes": [
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "setting eegFilter band-blink",
+      "why": "EEG filter, first choice"
+    },
+    {
+      "bytes": [
+        0,
+        1
+      ],
+      "ok": true,
+      "means": "setting eegFilter band",
+      "why": "EEG filter, last choice"
+    },
+    {
+      "bytes": [
+        1,
+        4
+      ],
+      "ok": true,
+      "means": "setting eegRegion occipital",
+      "why": "EEG region, last of five"
+    },
+    {
+      "bytes": [
+        2,
+        1
+      ],
+      "ok": true,
+      "means": "setting emgMode onoff",
+      "why": "EMG filter, last choice"
+    },
+    {
+      "bytes": [
+        3,
+        2
+      ],
+      "ok": true,
+      "means": "setting mains off",
+      "why": "mains, last of three"
+    },
+    {
+      "bytes": [
+        4,
+        3
+      ],
+      "ok": true,
+      "means": "setting smoothing heavy",
+      "why": "smoothing, last of four"
+    },
+    {
+      "bytes": [
+        5,
+        0
+      ],
+      "ok": true,
+      "means": "setting range unit",
+      "why": "range, first choice"
+    },
+    {
+      "bytes": [
+        5,
+        1
+      ],
+      "ok": true,
+      "means": "setting range raw",
+      "why": "range, last choice"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sockets ",
+      "why": "no socket shown"
+    },
+    {
+      "bytes": [
+        16,
+        4,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sockets alpha",
+      "why": "one socket, bit 2"
+    },
+    {
+      "bytes": [
+        16,
+        68,
+        0,
+        10
+      ],
+      "ok": true,
+      "means": "sockets alpha,emg,eda_response,beat",
+      "why": "a fresh node's four"
+    },
+    {
+      "bytes": [
+        16,
+        1,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sockets delta",
+      "why": "the first output, bit 0"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        32
+      ],
+      "ok": true,
+      "means": "sockets motion",
+      "why": "the last output, bit 21"
+    },
+    {
+      "bytes": [
+        16,
+        255,
+        255,
+        63
+      ],
+      "ok": true,
+      "means": "sockets delta,theta,alpha,beta,gamma,engagement,emg,emg1,emg2,emg3,emg4,emg5,emg6,blink,eog_h,eog_v,eda_level,eda_response,hr,beat,beat_phase,motion",
+      "why": "all 22"
+    },
+    {
+      "bytes": [],
+      "ok": false,
+      "why": "nothing"
+    },
+    {
+      "bytes": [
+        0
+      ],
+      "ok": false,
+      "why": "one byte"
+    },
+    {
+      "bytes": [
+        4
+      ],
+      "ok": false,
+      "why": "a setting without its value"
+    },
+    {
+      "bytes": [
+        6,
+        0
+      ],
+      "ok": false,
+      "why": "there is no seventh setting"
+    },
+    {
+      "bytes": [
+        7,
+        0
+      ],
+      "ok": false,
+      "why": "no such setting"
+    },
+    {
+      "bytes": [
+        255,
+        0
+      ],
+      "ok": false,
+      "why": "no such setting"
+    },
+    {
+      "bytes": [
+        0,
+        2
+      ],
+      "ok": false,
+      "why": "the EEG filter has two choices"
+    },
+    {
+      "bytes": [
+        1,
+        5
+      ],
+      "ok": false,
+      "why": "the EEG region has five"
+    },
+    {
+      "bytes": [
+        2,
+        2
+      ],
+      "ok": false,
+      "why": "the EMG filter has two"
+    },
+    {
+      "bytes": [
+        3,
+        3
+      ],
+      "ok": false,
+      "why": "mains has three"
+    },
+    {
+      "bytes": [
+        4,
+        4
+      ],
+      "ok": false,
+      "why": "smoothing has four"
+    },
+    {
+      "bytes": [
+        5,
+        2
+      ],
+      "ok": false,
+      "why": "range has two"
+    },
+    {
+      "bytes": [
+        0,
+        255
+      ],
+      "ok": false,
+      "why": "no such choice"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        64
+      ],
+      "ok": false,
+      "why": "bit 22: past the last output"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        128
+      ],
+      "ok": false,
+      "why": "bit 23"
+    },
+    {
+      "bytes": [
+        16,
+        255,
+        255,
+        255
+      ],
+      "ok": false,
+      "why": "every bit"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sockets request one byte short"
+    },
+    {
+      "bytes": [
+        16,
+        0
+      ],
+      "ok": false,
+      "why": "a sockets request two bytes short"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sockets request one byte long"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "no such request"
+    },
+    {
+      "bytes": [
+        15,
+        4,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "no such request"
+    },
+    {
+      "bytes": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "four bytes that are not the sockets"
+    },
+    {
+      "bytes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a setting padded to four bytes"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0
+      ],
+      "ok": false,
+      "why": "a setting with a byte after it"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "too long for any request"
+    }
+  ]
+}
