@@ -1,7 +1,8 @@
 /**
  * The signal page's one way into the graph (utils/galeaViewEdit.ts): one of
- * the Galea node's five document settings, or its shown sockets, written as
- * the settings menu writes them. Driven against the real store.
+ * the Galea node's five document settings, its shown sockets, or the sensors
+ * its outputs are made from, written as the settings menu writes them. Driven
+ * against the real store.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { applyGaleaViewAsk } from './galeaViewEdit';
@@ -13,6 +14,7 @@ import { HISTORY_IDLE, makeEdge, makeNode } from '@/test-utils';
 const galeaValues = (id = 'g1') => getNodeValues(useAppStore.getState().nodes.find((n) => n.id === id)!);
 const setting = (field: GaleaDocField, value: string) => applyGaleaViewAsk({ kind: 'setting', field, value });
 const sockets = (...outputs: string[]) => applyGaleaViewAsk({ kind: 'sockets', shown: galeaOutputMask(outputs) });
+const sensorsOff = (off: number) => applyGaleaViewAsk({ kind: 'sensors', off });
 
 describe('applyGaleaViewAsk: a setting', () => {
   beforeEach(() => {
@@ -72,6 +74,7 @@ describe('applyGaleaViewAsk: a setting', () => {
     useAppStore.setState({ nodes: [makeNode('f1', 'float', { value: 1 })] });
     setting('smoothing', 'heavy');
     sockets('delta');
+    sensorsOff(1);
     expect(useAppStore.getState().nodes).toHaveLength(1);
     expect(getNodeValues(useAppStore.getState().nodes[0])).toEqual({ value: 1 });
     expect(useAppStore.getState().past).toHaveLength(0);
@@ -81,7 +84,8 @@ describe('applyGaleaViewAsk: a setting', () => {
     useAppStore.setState({ nodes: [makeNode('g1', GALEA_NODE_TYPE), makeNode('g2', GALEA_NODE_TYPE)] });
     setting('smoothing', 'light');
     sockets('motion');
-    expect(galeaValues('g1')).toEqual({ smoothing: 'light', outputs: 'motion' });
+    sensorsOff(1 << 26);
+    expect(galeaValues('g1')).toEqual({ smoothing: 'light', outputs: 'motion', sensorsOff: 'gyro' });
     expect(galeaValues('g2')).toEqual({});
   });
 });
@@ -128,6 +132,46 @@ describe('applyGaleaViewAsk: the sockets', () => {
 
   it('a mask that is no mask writes nothing', () => {
     for (const shown of [NaN, 0.5, Infinity, -0.5]) applyGaleaViewAsk({ kind: 'sockets', shown });
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+    expect(useAppStore.getState().past).toHaveLength(0);
+  });
+});
+
+describe('applyGaleaViewAsk: the sensors', () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      nodes: [makeNode('g1', GALEA_NODE_TYPE, { outputs: 'alpha,emg' }), makeNode('m1', 'multiply')],
+      edges: [makeEdge('g1', 'alpha', 'm1', 'a')],
+      past: [],
+      future: [],
+      ...HISTORY_IDLE,
+    });
+  });
+
+  it('writes the sensors left out as ONE undo entry, and touches no socket or wire', () => {
+    const edges = useAppStore.getState().edges;
+    sensorsOff((1 << 8) | (1 << 14));
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg', sensorsOff: 'f1,o1' });
+    expect(readGaleaSettings(galeaValues()).sensorsOff).toBe((1 << 8) | (1 << 14));
+    expect(useAppStore.getState().edges).toBe(edges);
+    expect(useAppStore.getState().past).toHaveLength(1);
+    useAppStore.getState().undo();
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+  });
+
+  it('every sensor used again is the key deleted, and asking again leaves no undo entry', () => {
+    sensorsOff(1 << 25);
+    sensorsOff(1 << 25);
+    expect(useAppStore.getState().past).toHaveLength(1);
+    sensorsOff(0);
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+    expect(useAppStore.getState().past).toHaveLength(2);
+    sensorsOff(0);
+    expect(useAppStore.getState().past).toHaveLength(2);
+  });
+
+  it('a mask that is no mask, or names only X1–X6, writes nothing', () => {
+    for (const off of [NaN, 0.5, Infinity, -0.5, 1 << 18, 0x3f << 18]) sensorsOff(off);
     expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
     expect(useAppStore.getState().past).toHaveLength(0);
   });

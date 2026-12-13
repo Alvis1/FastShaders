@@ -15,7 +15,9 @@
 //! - It may ASK for one of six filter settings to change (`POST …/set`, two
 //!   bytes: a field and a value, both indices into closed vocabularies) or,
 //!   since the owner's "C yes" of 2026-12-13, for the node's sockets to be
-//!   shown or hidden (four bytes: `ASK_SOCKETS` and an output mask). Every
+//!   shown or hidden (four bytes: `ASK_SOCKETS` and an output mask) or for
+//!   sensors to be used or left out (five bytes: `ASK_SENSORS` and the mask
+//!   of the sensors left out). Every
 //!   request is whole numbers of a fixed length (`galea::valid_ask`). It is
 //!   handed to the main webview as a SETTING frame on the running session's
 //!   own channel; the webview edits the Galea node as its menu would, and
@@ -689,7 +691,7 @@ pub async fn galea_view(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::galea::{ASK_SOCKETS, SETTING_SIZES};
+    use crate::galea::{ASK_SENSORS, ASK_SOCKETS, SETTING_SIZES};
     use std::io::{BufRead, BufReader};
     use std::net::TcpStream;
 
@@ -844,7 +846,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_the_pages_own_script_and_two_to_four_bytes() {
+    fn a_request_is_the_pages_own_script_and_two_to_five_bytes() {
         assert_eq!(decide(&set()), Route::Set);
         for length in 2..=MAX_ASK_BYTES {
             let mut head = set();
@@ -992,11 +994,25 @@ mod tests {
             vec![vec![ASK_SOCKETS, 0xff, 0xff, 0x3f]]
         );
         n += 1;
+        // The sensors: any mask of the 21, never X1–X6 or a bit past the gyroscope.
+        assert_eq!(
+            hub.ask(&[ASK_SENSORS, 0xff, 0xff, 0x03, 0x07], at(n)),
+            Asked::Queued
+        );
+        assert_eq!(
+            hub.take_asks(session),
+            vec![vec![ASK_SENSORS, 0xff, 0xff, 0x03, 0x07]]
+        );
+        n += 1;
         for wrong in [
             &[ASK_SOCKETS, 0, 0, 0x40][..],
             &[ASK_SOCKETS, 0, 0],
             &[ASK_SOCKETS, 0, 0, 0, 0],
-            &[ASK_SOCKETS + 1, 0, 0, 0],
+            &[ASK_SENSORS, 0, 0, 0x04, 0],
+            &[ASK_SENSORS, 0, 0, 0, 0x08],
+            &[ASK_SENSORS, 0, 0, 0],
+            &[ASK_SENSORS, 0, 0, 0, 0, 0],
+            &[ASK_SENSORS + 1, 0, 0, 0, 0],
             &[1, 0, 0, 0],
             &[],
             &[4],
@@ -1196,6 +1212,12 @@ mod tests {
         thread::sleep(SETTING_GAP);
         assert_eq!(post(&[ASK_SOCKETS, 4, 0, 0], &own), 204);
         assert_eq!(hub.take_asks(session), vec![vec![ASK_SOCKETS, 4, 0, 0]]);
+        // The sensors: five bytes, and never one that feeds no output.
+        assert_eq!(post(&[ASK_SENSORS, 0, 0, 0x04, 0], &own), 400);
+        assert_eq!(post(&[ASK_SENSORS, 0, 1, 0, 0, 0], &own), 400);
+        thread::sleep(SETTING_GAP);
+        assert_eq!(post(&[ASK_SENSORS, 0, 1, 0, 0], &own), 204);
+        assert_eq!(hub.take_asks(session), vec![vec![ASK_SENSORS, 0, 1, 0, 0]]);
 
         // The server is stopped: the next start has another address.
         view.stop();

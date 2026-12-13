@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   GALEA_ASK_MAX_BYTES,
+  GALEA_ASK_SENSORS,
   GALEA_ASK_SOCKETS,
   GALEA_DEFAULT_SHOWN,
   GALEA_EEG_FILTERS,
@@ -15,6 +16,8 @@ import {
   GALEA_OUTPUT_LABELS,
   GALEA_OUTPUT_MASK,
   GALEA_RANGES,
+  GALEA_SENSORS,
+  GALEA_SENSOR_MASK,
   GALEA_SETTING_FIELDS,
   GALEA_SETTING_OPTIONS,
   GALEA_SMOOTHINGS,
@@ -23,6 +26,7 @@ import {
   GALEA_VAR_BASE,
   decodeGaleaAsk,
   decodeGaleaChoice,
+  encodeGaleaSensorsOff,
   encodeGaleaShown,
   decodeGaleaSetting,
   galeaConfigKey,
@@ -34,6 +38,7 @@ import {
   galeaOutputOf,
   galeaUniformName,
   galeaUniformNamesIn,
+  galeaValuesWithSensors,
   galeaValuesWithSetting,
   galeaValuesWithSockets,
   galeaWiredMask,
@@ -41,6 +46,7 @@ import {
   isGaleaOutput,
   isGaleaUniformName,
   readGaleaDocKey,
+  readGaleaSensorsOff,
   readGaleaSettings,
   readGaleaShown,
   type GaleaAsk,
@@ -135,7 +141,7 @@ describe('the setting vocabularies', () => {
 
   it('readGaleaSettings: a fresh node, null and junk all read as the defaults', () => {
     const shown = galeaOutputMask(GALEA_DEFAULT_SHOWN);
-    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit', shown };
+    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit', shown, sensorsOff: 0 };
     expect(readGaleaSettings({})).toEqual(defaults);
     expect(readGaleaSettings(null)).toEqual(defaults);
     expect(readGaleaSettings(undefined)).toEqual(defaults);
@@ -143,7 +149,7 @@ describe('the setting vocabularies', () => {
       expect(readGaleaSettings({ eegFilter: v, eegRegion: v, emgMode: v, smoothing: v, range: v })).toEqual(defaults);
     }
     expect(readGaleaSettings({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw' }))
-      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', shown });
+      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', shown, sensorsOff: 0 });
     // The shown outputs are the stored list's mask: none, junk, a choice.
     expect(readGaleaSettings({ outputs: '' }).shown).toBe(0);
     expect(readGaleaSettings({ outputs: 7 }).shown).toBe(shown);
@@ -152,7 +158,7 @@ describe('the setting vocabularies', () => {
 
   it('reads no key a file could use to name a destination', () => {
     const read = readGaleaSettings({ source: 'simulated', ip: '10.0.0.5', mains: '60', address: '10.0.0.5', port: 9 });
-    expect(Object.keys(read).sort()).toEqual(['eegFilter', 'eegRegion', 'emgMode', 'range', 'shown', 'smoothing']);
+    expect(Object.keys(read).sort()).toEqual(['eegFilter', 'eegRegion', 'emgMode', 'range', 'sensorsOff', 'shown', 'smoothing']);
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('source');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('ip');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('mains');
@@ -170,9 +176,10 @@ describe('the setting vocabularies', () => {
       { ...base, range: 'raw' as const },
       { ...base, shown: 0 },
       { ...base, wired: 1 },
+      { ...base, sensorsOff: 1 },
     ];
     for (const v of variants) keys.add(galeaConfigKey(v));
-    expect(keys.size).toBe(9);
+    expect(keys.size).toBe(10);
     expect(galeaConfigKey({ ...base })).toBe(galeaConfigKey(base));
   });
 
@@ -182,13 +189,23 @@ describe('the setting vocabularies', () => {
       readGaleaSettings({ outputs: '' }),
       readGaleaSettings({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', outputs: 'motion' }),
       { ...readGaleaSettings({}), shown: GALEA_OUTPUT_MASK },
+      readGaleaSettings({ sensorsOff: 'emg1,f1,o2,ppg,eda,gyro' }),
+      { ...readGaleaSettings({}), sensorsOff: GALEA_SENSOR_MASK },
     ];
     for (const doc of docs) expect(readGaleaDocKey(galeaDocKey(doc))).toEqual(doc);
     // Junk in a key is the defaults, and a mask no bigger than the outputs.
     expect(readGaleaDocKey('')).toEqual({ ...readGaleaSettings({}), shown: 0 });
-    expect(readGaleaDocKey('a|b|c|d|e|999999999').shown).toBe(0);
-    expect(readGaleaDocKey('a|b|c|d|e|4294967295').shown).toBe(0);
+    // Both masks by one rule: at most ten digits, then only the bits of the table.
+    expect(readGaleaDocKey('a|b|c|d|e|999999999').shown).toBe(999999999 & GALEA_OUTPUT_MASK);
+    expect(readGaleaDocKey('a|b|c|d|e|4294967295').shown).toBe(GALEA_OUTPUT_MASK);
     expect(readGaleaDocKey('a|b|c|d|e|16777215').shown).toBe(GALEA_OUTPUT_MASK);
+    for (const junk of ['99999999999', '-1', '1e3', '0x10', ' 1', '1.5', '']) {
+      expect(readGaleaDocKey(`a|b|c|d|e|${junk}`).shown, junk).toBe(0);
+    }
+    // The sensors the same way: never X1–X6, never a bit past the gyroscope.
+    expect(readGaleaDocKey('a|b|c|d|e|0|4294967295').sensorsOff).toBe(GALEA_SENSOR_MASK);
+    expect(readGaleaDocKey('a|b|c|d|e|0|-1').sensorsOff).toBe(0);
+    expect(readGaleaDocKey('a|b|c|d|e|0|1e3').sensorsOff).toBe(0);
   });
 });
 
@@ -260,12 +277,18 @@ const ASK_VECTORS = fileURLToPath(new URL('../../src-tauri/tests/galea-asks.json
 const askRaw = readFileSync(ASK_VECTORS);
 const askCases = (JSON.parse(askRaw.toString('utf8')) as { cases: AskCase[] }).cases;
 const describeAsk = (ask: GaleaAsk): string =>
-  ask.kind === 'setting' ? `setting ${ask.field} ${ask.value}` : `sockets ${galeaOutputsOfMask(ask.shown).join(',')}`;
+  ask.kind === 'setting'
+    ? `setting ${ask.field} ${ask.value}`
+    : ask.kind === 'sockets'
+      ? `sockets ${galeaOutputsOfMask(ask.shown).join(',')}`
+      : `sensors off ${encodeGaleaSensorsOff(ask.off)}`;
 
 /**
- * Since 2026-12-13 the page may also show and hide the node's sockets: a
- * request is then four bytes, `GALEA_ASK_SOCKETS` and an output mask. Rust's
- * `valid_ask` and `decodeGaleaAsk` are run over the SAME cases.
+ * Since 2026-12-13 the page may also show and hide the node's sockets (four
+ * bytes, `GALEA_ASK_SOCKETS` and an output mask) and choose the sensors the
+ * outputs are made from (five bytes, `GALEA_ASK_SENSORS` and the mask of the
+ * sensors left out). Rust's `valid_ask` and `decodeGaleaAsk` are run over the
+ * SAME cases.
  */
 describe('a request, as Rust and the app both read it', () => {
   it('the shared cases are there, plain ASCII, and hold both verdicts', () => {
@@ -290,14 +313,80 @@ describe('a request, as Rust and the app both read it', () => {
     }
   });
 
-  it('a sockets request is four bytes and the six settings are two, nothing longer', () => {
+  it('a sensors request is five bytes, a sockets request four and the six settings two, nothing longer', () => {
     expect(GALEA_ASK_SOCKETS).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
-    expect(GALEA_ASK_MAX_BYTES).toBe(4);
+    expect(GALEA_ASK_SENSORS).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
+    expect(GALEA_ASK_SENSORS).not.toBe(GALEA_ASK_SOCKETS);
+    expect(GALEA_ASK_MAX_BYTES).toBe(5);
     expect(decodeGaleaAsk([GALEA_ASK_SOCKETS, 0xff, 0xff, 0x3f])).toEqual({ kind: 'sockets', shown: GALEA_OUTPUT_MASK });
+    expect(decodeGaleaAsk([GALEA_ASK_SENSORS, 0xff, 0xff, 0x03, 0x07])).toEqual({ kind: 'sensors', off: GALEA_SENSOR_MASK });
+    // The top bit is a sign bit to JavaScript: still refused, never read negative.
+    expect(decodeGaleaAsk([GALEA_ASK_SENSORS, 0, 0, 0, 0x80])).toBeNull();
     // What is not a byte is no request, whatever it would mean.
     for (const bad of [[0, 0.5], [0, -1], [0, 256], [GALEA_ASK_SOCKETS, 4, 0, NaN], [NaN, 0], ['0', 0]] as unknown as number[][]) {
       expect(decodeGaleaAsk(bad), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+/**
+ * The sensors (owner, 2026-12-13, "A both, B shader"): the page's sensor
+ * ticks choose which sensors the outputs are made from, and the choice is
+ * saved WITH THE SHADER as `values.sensorsOff` — so a value a file holds.
+ */
+describe('the sensors the outputs are made from', () => {
+  it('are the signal page\'s 27 traces in wire order, all but X1–X6 choosable', () => {
+    expect(GALEA_SENSORS).toEqual([
+      'emg1', 'emg2', 'emg3', 'emg4', 'eog_h', 'eog_v', 'emg5', 'emg6',
+      'f1', 'f2', 'c3', 'c4', 'p3', 'p4', 'o1', 'o2', 'cz', 'pz',
+      'x1', 'x2', 'x3', 'x4', 'x5', 'x6',
+      'ppg', 'eda', 'gyro',
+    ]);
+    // galea.rs SENSOR_MASK, the same number.
+    expect(GALEA_SENSOR_MASK).toBe(0x703ffff);
+    for (const s of GALEA_SENSORS) expect(s, s).toMatch(/^[a-z][a-z0-9_]*$/);
+  });
+
+  it('a stored list reads back to its mask, and the mask writes the same list', () => {
+    expect(readGaleaSensorsOff({})).toBe(0);
+    expect(readGaleaSensorsOff(null)).toBe(0);
+    expect(readGaleaSensorsOff({ sensorsOff: 'f1' })).toBe(1 << 8);
+    expect(readGaleaSensorsOff({ sensorsOff: 'gyro,emg1' })).toBe((1 << 26) | 1);
+    expect(encodeGaleaSensorsOff((1 << 26) | 1)).toBe('emg1,gyro');
+    const all = encodeGaleaSensorsOff(GALEA_SENSOR_MASK);
+    expect(all.split(',')).toHaveLength(21);
+    expect(readGaleaSensorsOff({ sensorsOff: all })).toBe(GALEA_SENSOR_MASK);
+    GALEA_SENSORS.forEach((s, i) => {
+      const choosable = (GALEA_SENSOR_MASK & (1 << i)) !== 0;
+      expect(readGaleaSensorsOff({ sensorsOff: s }), s).toBe(choosable ? 1 << i : 0);
+      expect(encodeGaleaSensorsOff(1 << i), s).toBe(choosable ? s : '');
+    });
+    // A mask past the sensors writes only the sensors.
+    expect(encodeGaleaSensorsOff(-1)).toBe(all);
+  });
+
+  it('junk switches NOTHING off: every sensor stays used', () => {
+    for (const v of [
+      ...JUNK, 'F1', ' f1', 'f1 ', 'f1,', ',f1', 'f1,,c3', 'f1;c3', 'f1, c3', 'f1,f1', 'x1', 'f1,x6', 'emg', 'emg7',
+      'all', '1', 256, `${encodeGaleaSensorsOff(GALEA_SENSOR_MASK)},f1`, 'f1,'.repeat(200),
+    ]) {
+      expect(readGaleaSensorsOff({ sensorsOff: v as never }), String(typeof v === 'symbol' ? 'symbol' : JSON.stringify(v))).toBe(0);
+    }
+  });
+
+  it('the page\'s ticks write the list, and what the node holds already writes nothing', () => {
+    expect(galeaValuesWithSensors({}, 1 << 8)).toEqual({ sensorsOff: 'f1' });
+    expect(galeaValuesWithSensors({ alpha: 2 }, (1 << 25) | (1 << 4))).toEqual({ alpha: 2, sensorsOff: 'eog_h,eda' });
+    // Every sensor used again is the key gone, as a fresh node holds it.
+    expect(galeaValuesWithSensors({ sensorsOff: 'f1', alpha: 2 }, 0)).toEqual({ alpha: 2 });
+    expect(galeaValuesWithSensors({}, 0)).toBeNull();
+    expect(galeaValuesWithSensors({ sensorsOff: 'c3,f1' }, (1 << 8) | (1 << 10))).toBeNull();
+    // A junk list reads as none off, so asking for none leaves it alone, and asking for one writes it clean.
+    expect(galeaValuesWithSensors({ sensorsOff: 'bogus' }, 0)).toBeNull();
+    expect(galeaValuesWithSensors({ sensorsOff: 'bogus' }, 1)).toEqual({ sensorsOff: 'emg1' });
+    // X1–X6 are not asked for, and not a whole number is not a mask.
+    expect(galeaValuesWithSensors({}, 1 << 18)).toBeNull();
+    for (const bad of [0.5, NaN, Infinity, '1', null]) expect(galeaValuesWithSensors({}, bad as never)).toBeNull();
   });
 });
 

@@ -158,8 +158,10 @@ describe('showing and hiding an output socket', () => {
 
 describe('Source and IP are session-only: no file can name a destination', () => {
   it('the document vocabulary has no key for them, nor for mains', () => {
+    // `sensorsOff` is saved with the shader (owner, 2026-12-13, "B shader"):
+    // which sensors the outputs are made from, never where they come from.
     expect(Object.keys(GALEA_VALUE_KEYS).sort()).toEqual(
-      ['eegFilter', 'eegRegion', 'emgMode', 'outputs', 'range', 'smoothing'],
+      ['eegFilter', 'eegRegion', 'emgMode', 'outputs', 'range', 'sensorsOff', 'smoothing'],
     );
   });
 

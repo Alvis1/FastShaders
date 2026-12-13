@@ -1,8 +1,8 @@
 /**
  * The signal page's ONE way into the graph: edit the Galea node exactly as its
  * settings menu does — set one of its five document settings (EEG filter, EEG
- * region, EMG filter, smoothing, range) to a listed option, or show and hide
- * its UNWIRED output sockets.
+ * region, EMG filter, smoothing, range) to a listed option, show and hide its
+ * UNWIRED output sockets, or choose the sensors its outputs are made from.
  *
  * The page (src-tauri/src/galea_view.rs — a page in the web browser, served on
  * this computer only) asks through the running stream's channel, and
@@ -25,6 +25,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { getNodeValues } from '@/types';
 import {
   GALEA_NODE_TYPE,
+  galeaValuesWithSensors,
   galeaValuesWithSetting,
   galeaValuesWithSockets,
   galeaWiredMask,
@@ -39,6 +40,7 @@ export function applyGaleaViewAsk(ask: GaleaNodeAsk): void {
   let next: Record<string, string | number> | null = null;
   if (ask.kind === 'setting') next = galeaValuesWithSetting(values, ask.field, ask.value);
   else if (ask.kind === 'sockets') next = galeaValuesWithSockets(values, ask.shown, galeaWiredMask(store.edges, node.id));
+  else if (ask.kind === 'sensors') next = galeaValuesWithSensors(values, ask.off);
   if (next === null) return;
   store.updateNodeData(node.id, { values: next });
 }

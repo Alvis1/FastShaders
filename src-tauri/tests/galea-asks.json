@@ -1,5 +1,5 @@
 {
-  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>` or `sockets <outputs in table order>`. Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
+  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>`, `sockets <outputs in table order>` or `sensors off <sensors in table order>`. Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
   "cases": [
     {
       "bytes": [
@@ -138,6 +138,102 @@
       "ok": true,
       "means": "sockets delta,theta,alpha,beta,gamma,engagement,emg,emg1,emg2,emg3,emg4,emg5,emg6,blink,eog_h,eog_v,eda_level,eda_response,hr,beat,beat_phase,motion",
       "why": "all 22"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off ",
+      "why": "every sensor used"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        1,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off f1",
+      "why": "F1 off, bit 8"
+    },
+    {
+      "bytes": [
+        17,
+        32,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off eog_v",
+      "why": "EOG V off, bit 5"
+    },
+    {
+      "bytes": [
+        17,
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off emg1",
+      "why": "the first sensor, bit 0"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        2,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off pz",
+      "why": "the last EEG sensor, bit 17"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        1
+      ],
+      "ok": true,
+      "means": "sensors off ppg",
+      "why": "the pulse sensor, bit 24"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        4
+      ],
+      "ok": true,
+      "means": "sensors off gyro",
+      "why": "the last sensor, bit 26"
+    },
+    {
+      "bytes": [
+        17,
+        255,
+        255,
+        3,
+        7
+      ],
+      "ok": true,
+      "means": "sensors off emg1,emg2,emg3,emg4,eog_h,eog_v,emg5,emg6,f1,f2,c3,c4,p3,p4,o1,o2,cz,pz,ppg,eda,gyro",
+      "why": "all 21 that feed an output"
     },
     {
       "bytes": [],
@@ -304,7 +400,7 @@
         0
       ],
       "ok": false,
-      "why": "no such request"
+      "why": "a sensors request one byte short"
     },
     {
       "bytes": [
@@ -349,6 +445,96 @@
       "bytes": [
         4,
         3,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a setting padded to five bytes"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        4,
+        0
+      ],
+      "ok": false,
+      "why": "X1 feeds no output, bit 18"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        128,
+        0
+      ],
+      "ok": false,
+      "why": "X6 feeds no output, bit 23"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        8
+      ],
+      "ok": false,
+      "why": "bit 27: past the last sensor"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        128
+      ],
+      "ok": false,
+      "why": "bit 31, the sign bit of a 32-bit number"
+    },
+    {
+      "bytes": [
+        17,
+        255,
+        255,
+        255,
+        255
+      ],
+      "ok": false,
+      "why": "every bit"
+    },
+    {
+      "bytes": [
+        17,
+        255,
+        255,
+        255,
+        7
+      ],
+      "ok": false,
+      "why": "all 21 and X1-X6"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sensors request one byte long"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0,
         0,
         0,
         0

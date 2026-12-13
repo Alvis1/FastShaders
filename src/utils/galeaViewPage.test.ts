@@ -29,11 +29,14 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import * as ipc from './desktopIpc';
 import {
+  GALEA_ASK_SENSORS,
   GALEA_ASK_SOCKETS,
   GALEA_GROUPS,
   GALEA_MAINS,
   GALEA_OUTPUTS,
   GALEA_OUTPUT_LABELS,
+  GALEA_SENSORS,
+  GALEA_SENSOR_MASK,
   GALEA_SETTING_FIELDS,
   GALEA_SETTING_OPTIONS,
   GALEA_SOURCES,
@@ -246,17 +249,27 @@ describe('the signal page names what the app names, in the app\'s order', () => 
     expect(num('SET_RANGE')).toBe(GALEA_SETTING_FIELDS.indexOf('range'));
   });
 
-  it('a request is a few bytes — a setting\'s place and an option\'s, or the sockets\' bits — and nothing else leaves the page', () => {
+  it('a request is a few bytes — a setting\'s place and an option\'s, the sockets\' bits or the sensors\' — and nothing else leaves the page', () => {
     expect(CODE).toMatch(/async function ask\(bytes\) \{\s*const mine = \+\+asked;\s*try \{\s*await fetch\('set', \{\s*method: 'POST',\s*cache: 'no-store',\s*headers: \{ 'Content-Type': 'application\/octet-stream' \},\s*body: new Uint8Array\(bytes\),/);
     expect(CODE.match(/\bfetch\(/g)).toHaveLength(2);
-    // Every call: a setting's two places, or the sockets' kind and mask.
+    // Every call: a setting's two places, the sockets' kind and mask, or the sensors'.
     const calls = [...CODE.matchAll(/\bask\((?!bytes\))([^;]*)\);/g)].map((m) => m[1]);
-    expect(calls).toEqual(['[field, value]', '[ASK_SOCKETS, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255]']);
+    expect(calls).toEqual([
+      '[field, value]',
+      '[ASK_SOCKETS, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255]',
+      '[ASK_SENSORS, off & 255, (off >> 8) & 255, (off >> 16) & 255, (off >>> 24) & 255]',
+    ]);
     expect(num('ASK_SOCKETS')).toBe(GALEA_ASK_SOCKETS);
     expect(num('ASK_SOCKETS')).toBe(rust('ASK_SOCKETS'));
+    expect(num('ASK_SENSORS')).toBe(GALEA_ASK_SENSORS);
+    expect(num('ASK_SENSORS')).toBe(rust('ASK_SENSORS'));
     expect(CODE).toContain('const OUTPUT_MASK = (1 << OUTPUT_COUNT) - 1;');
-    // The mask is the ticks' own: one bit per cell, at its VALUES place.
+    // The masks are the ticks' own: one bit per cell, at its VALUES place, and
+    // one per sensor left out, at its trace's place.
     expect(CODE).toContain('for (const cell of cells) if (cell.tick.checked) mask |= 1 << cell.at;');
+    expect(CODE).toContain('for (const row of rows) if (row.choosable && !row.use.checked) off |= 1 << row.trace;');
+    expect(CODE).toContain(`const SENSOR_MASK = 0x${GALEA_SENSOR_MASK.toString(16)};`);
+    expect(CODE).toContain('row.choosable = (SENSOR_MASK & (1 << trace)) !== 0;');
     expect(CODE).toMatch(/fetch\('stream'/);
     // The page holds no address of its own and no way to name one.
     expect(PAGE_JS).not.toMatch(/https?:\/\/|\bws:\/\/|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
@@ -281,13 +294,14 @@ describe('the signal page is one band per signal group', () => {
 
   it('an output\'s cell reads its own place in a VALUES frame, whatever order the bands are drawn in', () => {
     expect(CODE).toContain('OUTPUT_GROUPS.reduce((at, set) => { OUTPUT_AT.set(set.id, at); return at + set.outputs.length; }, 0);');
-    expect(CODE).toContain("const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color, tick, el: cell };");
+    expect(CODE).toContain("const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color, tick, el: cell, name, hint: name.title };");
     expect(CODE).toContain('cells.push(entry);');
     // The CONFIG frame's two masks are read where Rust writes them: after
     // the source and the six settings.
     expect(CODE).toContain('view.shown = data.getUint32(2 + SETTINGS.length, true) & OUTPUT_MASK;');
     expect(CODE).toContain('view.wired = data.getUint32(6 + SETTINGS.length, true) & OUTPUT_MASK;');
-    expect(GALEA_RS).toMatch(/frame\.extend_from_slice\(&config\.indices\(\)\);\s*frame\.extend_from_slice\(&config\.shown\.to_le_bytes\(\)\);\s*frame\.extend_from_slice\(&config\.wired\.to_le_bytes\(\)\);/);
+    expect(CODE).toContain('view.sensorsOff = data.getUint32(10 + SETTINGS.length, true) & SENSOR_MASK;');
+    expect(GALEA_RS).toMatch(/frame\.extend_from_slice\(&config\.indices\(\)\);\s*frame\.extend_from_slice\(&config\.shown\.to_le_bytes\(\)\);\s*frame\.extend_from_slice\(&config\.wired\.to_le_bytes\(\)\);\s*frame\.extend_from_slice\(&config\.sensors_off\.to_le_bytes\(\)\);/);
     expect(CODE).toMatch(/const v = view\.session \? out\.last\[i\] : 0;/);
     expect(CODE).toMatch(/const c = o\.c, i = o\.at;/);
   });
@@ -310,7 +324,7 @@ describe('the signal page is one band per signal group', () => {
     expect(CODE).toContain('const streamSettings = SETTINGS.map((_, field) => field).filter((field) => !SETTING_BAND.has(field));');
     // …and every one asks through the same two bytes.
     expect(CODE).toMatch(/if \(Number\.isInteger\(value\) && value >= 0 && value < setting\.options\.length\) ask\(\[field, value\]\);/);
-    expect(CODE.match(/\bask\(/g)).toHaveLength(3);
+    expect(CODE.match(/\bask\(/g)).toHaveLength(4);
   });
 
   it('each output has ONE socket tick, a band one for all of them, and a wired one is locked on', () => {
@@ -326,10 +340,65 @@ describe('the signal page is one band per signal group', () => {
     expect(CODE.match(/\baskSockets\(\)/g)).toHaveLength(3);
   });
 
+  it('each sensor has ONE tick, a band one for all of them, and X1–X6 have none that moves', () => {
+    expect(CODE.match(/row\.use\.type = 'checkbox';/g)).toHaveLength(1);
+    expect(CODE.match(/band\.useTick\.type = 'checkbox';/g)).toHaveLength(1);
+    expect(CODE).toContain('ident.append(band.useTick, band.fold, band.sum);');
+    // A sensor an output is not made from is never ticked and never pressable.
+    expect(CODE).toContain('row.use.checked = row.choosable && used;');
+    expect(CODE).toContain('row.use.disabled = !live || !row.choosable;');
+    expect(CODE).toContain('const free = band.rows.filter((row) => row.choosable && !row.use.disabled);');
+    // Every tick (a row's, a band's) asks through ONE function, all ticks at once.
+    expect(CODE).toMatch(/function sensorsTicked\(band\) \{[^}]*askSensors\(\);\s*\}/);
+    expect(CODE.match(/\baskSensors\(\)/g)).toHaveLength(2);
+    expect(CODE.match(/\bsensorsTicked\(band\)/g)).toHaveLength(3);
+    // The tick is not part of the row's button, and its click is not a pick.
+    expect(CODE).toContain("row.use.addEventListener('click', (event) => event.stopPropagation());");
+    expect(CODE).toContain("name.setAttribute('role', 'button');");
+    expect(CODE).not.toContain("row.el.setAttribute('role'");
+    // The extra inputs are the traces outside the mask, and the only ones.
+    const extra = /\{ id: 'extra'[^}]*traces: \[([\d, ]+)\]/.exec(table('GROUPS'));
+    const outside = GALEA_SENSORS.map((_, i) => i).filter((i) => (GALEA_SENSOR_MASK & (1 << i)) === 0);
+    expect(extra![1].split(',').map((x) => Number(x.trim()))).toEqual(outside);
+  });
+
+  it('an output is grey exactly when none of the sensors Rust makes it from is ticked', () => {
+    const lists = (text: string): (number[] | null)[] =>
+      [...text.matchAll(/null|\[([\d, ]+)\]/g)].map((m) => (m[0] === 'null' ? null : m[1].split(',').map((x) => Number(x.trim()))));
+    // The regions: galea.rs `EegRegion::channels`, as traces, in the setting's order.
+    const arms = /fn channels\(self\) -> &'static \[usize\] \{\s*match self \{([\s\S]*?)\n\s*\}\s*\}/.exec(GALEA_RS);
+    expect(arms).not.toBeNull();
+    const first = rust('EEG_FIRST_CHANNEL');
+    const rustRegions = [...arms![1].matchAll(/EegRegion::(\w+) => &\[([\d, ]+)\]/g)].map((m) => ({
+      name: m[1].toLowerCase(),
+      traces: m[2].split(',').map((x) => first + Number(x.trim())),
+    }));
+    expect(rustRegions.map((r) => r.name)).toEqual([...GALEA_SETTING_OPTIONS.eegRegion]);
+    expect(lists(table('REGION_TRACES').slice(table('REGION_TRACES').indexOf('[')))).toEqual(rustRegions.map((r) => r.traces));
+    // The outputs, in a VALUES frame's order: what galea.rs reads each from.
+    const emg = /const EMG_CHANNELS: \[usize; 6\] = \[([\d, ]+)\];/.exec(GALEA_RS)![1].split(',').map((x) => Number(x.trim()));
+    const from: Record<string, number[] | null> = {
+      delta: null, theta: null, alpha: null, beta: null, gamma: null, engagement: null,
+      emg,
+      blink: [rust('EOG_V_CHANNEL')], eog_h: [rust('EOG_H_CHANNEL')], eog_v: [rust('EOG_V_CHANNEL')],
+      eda_level: [rust('TRACE_EDA')], eda_response: [rust('TRACE_EDA')],
+      hr: [rust('TRACE_PPG')], beat: [rust('TRACE_PPG')], beat_phase: [rust('TRACE_PPG')],
+      motion: [rust('TRACE_GYRO')],
+    };
+    emg.forEach((trace, i) => { from[`emg${i + 1}`] = [trace]; });
+    expect(lists(table('OUTPUT_TRACES').slice(table('OUTPUT_TRACES').indexOf('[')))).toEqual(GALEA_OUTPUTS.map((o) => from[o]));
+    // Each of those traces has a row, and its tick is what the cell reads.
+    expect(CODE).toContain('const unused = !!config && !traces.some((trace) => ROW_AT[trace].use.checked);');
+    expect(CODE).toContain("const region = config ? REGION_TRACES[config[1 + SET_EEG_REGION]] || REGION_TRACES[0] : null;");
+  });
+
   it('what is folded or picked is this page\'s alone: no request, no storage, nothing kept', () => {
     // The Rust test sweeps the file for storage and for a third fetch; here,
     // that the two new gestures reach neither `ask` nor a fetch.
-    for (const name of ['setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen', 'showSockets', 'countSockets', 'showConfig']) {
+    for (const name of [
+      'setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen', 'showSockets', 'countSockets', 'showConfig',
+      'showSensors', 'countSensors', 'showUnused', 'setOff',
+    ]) {
       const at = CODE.indexOf(`function ${name}(`);
       expect(at, name).toBeGreaterThan(-1);
       const body = CODE.slice(at, CODE.indexOf('\n}\n', at));
@@ -354,9 +423,18 @@ describe('the signal page is one band per signal group', () => {
     expect(CODE).toContain("root.setProperty('--rowh', h + 'px')");
     expect(num('ROW_MIN')).toBeLessThan(num('ROW_SCROLL'));
     expect(num('ROW_SCROLL')).toBeLessThan(num('ROW_MAX'));
-    // The time axis sits under the traces: the same columns as a row.
+    // The time axis sits under the traces: the same columns as a row, one
+    // element per column (tick, name, status, trace, scale; no scale when narrow).
     expect(PAGE_CSS).toMatch(/\.srow \{ display: grid; grid-template-columns: var\(--cols\);/);
     expect(PAGE_CSS).toMatch(/\.axis \{[^}]*grid-template-columns: var\(--cols\);/);
+    const cols = [...PAGE_CSS.matchAll(/--cols: ([^;]+);/g)].map((m) => m[1].trim().split(/\s+(?![^(]*\))/));
+    expect(cols.map((c) => c.length)).toEqual([5, 4]);
+    expect(cols.every((c) => c[0] === '18px')).toBe(true);
+    expect(CODE).toContain("axis.append(el('span'), el('span'), el('span'), ticks, el('span', 'pad'));");
+    expect(CODE).toContain('row.el.append(row.use, name, row.glyph, canvas, row.scaleEl);');
+    // An unused sensor's row is a thin line; its trace is not drawn.
+    expect(PAGE_CSS).toContain('.srow.off { height: min(var(--rowh), 17px); }');
+    expect(CODE).toContain('for (const row of rows) if (!row.band.closed && !row.off) row.plot.draw();');
     // The page's parts the script fills.
     for (const id of ['bar', 'title', 'conn', 'banner', 'main', 'insp']) expect(PAGE_HTML, id).toContain(`id="${id}"`);
   });

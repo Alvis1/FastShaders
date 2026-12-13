@@ -16,9 +16,9 @@
   --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d;
   /* A sensor row's height: view.js sets it so the list fits the window. */
   --rowh: 28px;
-  /* A sensor row's columns: name, status, trace, scale. The time axis under
-     the list uses the same ones, so its ticks sit under the traces. */
-  --cols: 46px 14px minmax(0, 1fr) 88px;
+  /* A sensor row's columns: tick, name, status, trace, scale. The time axis
+     under the list uses the same ones, so its ticks sit under the traces. */
+  --cols: 18px 46px 14px minmax(0, 1fr) 88px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -94,6 +94,9 @@ input[type=checkbox] { margin: 0; width: 13px; height: 13px; flex: none; accent-
 input[type=checkbox]:not(:disabled) { cursor: pointer; }
 /* A socket with a wire stays: its tick is locked on and its name is bold. */
 .orow.wired .name span { font-weight: 600; }
+/* An output none of whose sensors is used reads 0: it is drawn grey. */
+.orow.unused .name span, .orow.unused .val { color: var(--ink2); }
+.orow.unused canvas { opacity: .35; }
 .otick { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .orow canvas { width: 36px; height: 16px; display: block; }
 .orow .val { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -103,8 +106,12 @@ input[type=checkbox]:not(:disabled) { cursor: pointer; }
 .srow:last-child { border-bottom: 0; }
 .srow:hover { background: var(--plane); }
 .srow.sel { background: var(--pick); box-shadow: inset 2px 0 0 var(--s1); }
-.srow:focus-visible { outline-offset: -2px; }
 .srow .name { font-weight: 600; white-space: nowrap; }
+/* A sensor that is not used is a thin line with no trace; its status mark
+   stays, so a loose electrode can be seen to be fine again. */
+.srow.off { height: min(var(--rowh), 17px); }
+.srow.off canvas, .srow.off .scale { visibility: hidden; }
+.srow.off .name { font-weight: 400; color: var(--ink2); }
 .srow canvas { width: 100%; height: 100%; min-height: 0; display: block; align-self: stretch; }
 .scale { text-align: right; padding-right: 8px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-variant-numeric: tabular-nums; }
 /* One time axis for every row, kept in sight at the bottom of the list. */
@@ -113,7 +120,7 @@ input[type=checkbox]:not(:disabled) { cursor: pointer; }
 .tick { position: absolute; top: 0; transform: translateX(50%); font-size: 11px; color: var(--ink2); white-space: nowrap; }
 .tick.now { transform: none; }
 @media (max-width: 660px) {
-  :root { --cols: 46px 14px minmax(0, 1fr); }
+  :root { --cols: 18px 46px 14px minmax(0, 1fr); }
   .srow .scale, .axis .pad, .fnote { display: none; }
 }
 

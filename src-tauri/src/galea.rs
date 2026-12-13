@@ -47,7 +47,8 @@
 //!   the same frames plus the page-only ones below through `Hub`, and may ask
 //!   for one of six filter settings to change (`SETTING_SIZES`) or, since the
 //!   owner's "C yes" of 2026-12-13, for the node's unwired sockets to be
-//!   shown or hidden (`valid_ask`). It can start nothing, stop nothing, remove
+//!   shown or hidden and for the sensors its outputs are made from
+//!   (`valid_ask`). It can start nothing, stop nothing, remove
 //!   no wire and name no source or address: its request reaches the webview
 //!   as a SETTING frame on a RUNNING session's channel, and the webview edits
 //!   the Galea node as its own menu would.
@@ -66,8 +67,9 @@
 //! - `[FRAME_SETTING, request…]`: the signal page asked for something, its
 //!   request as `valid_ask` takes it (2 to `MAX_ASK_BYTES` bytes): a setting
 //!   `[field, value]` — `field` an index into `SETTING_SIZES`, `value` the
-//!   place of a choice in its vocabulary — or `[ASK_SOCKETS, mask: 3 bytes
-//!   LE]`, the outputs to show. Only while a session streams or is silent.
+//!   place of a choice in its vocabulary — `[ASK_SOCKETS, mask: 3 bytes
+//!   LE]`, the outputs to show, or `[ASK_SENSORS, mask: 4 bytes LE]`, the
+//!   sensors to leave out. Only while a session streams or is silent.
 //!
 //! Every frame is under 1 KiB, so the webview receives them in order (larger
 //! channel messages are fetched asynchronously).
@@ -87,10 +89,10 @@
 //!   raw spread and filtered spread in µV, and the mains share (-1 when the
 //!   mains choice is off). See `Monitor`.
 //! - `[FRAME_CONFIG, source, eeg filter, eeg region, emg mode, mains,
-//!   smoothing, range, shown: u32 LE, wired: u32 LE]` (16 bytes: an index
-//!   into each vocabulary, then the outputs the node shows and the ones that
-//!   carry a wire, as masks) when a session starts and whenever its settings
-//!   change.
+//!   smoothing, range, shown: u32 LE, wired: u32 LE, sensors off: u32 LE]`
+//!   (20 bytes: an index into each vocabulary, then the outputs the node
+//!   shows, the ones that carry a wire and the sensors left out, as masks)
+//!   when a session starts and whenever its settings change.
 //! - `[FRAME_IDLE]`: the page server's own heartbeat (galea_view.rs).
 //!
 //! ## One session
@@ -246,12 +248,20 @@ pub(crate) const SETTING_SIZES: [u8; 6] = [EEG_FILTERS.len() as u8, EEG_REGIONS.
 /// output sockets whose bits are set (bit i is `OUTPUTS[i]`), three bytes
 /// little-end first. The webview keeps a wired socket shown whatever it says.
 pub(crate) const ASK_SOCKETS: u8 = 16;
+/// The first byte of a page request for the sensors the outputs are made
+/// from: leave out exactly the sensors whose bits are set (bit i is trace i,
+/// `TRACE_COUNT`'s order), four bytes little-end first. A document setting,
+/// saved with the shader (owner, 2026-12-13, "B shader").
+pub(crate) const ASK_SENSORS: u8 = 17;
 /// The longest request the page may make, in bytes.
-pub(crate) const MAX_ASK_BYTES: usize = 4;
+pub(crate) const MAX_ASK_BYTES: usize = 5;
 
 const OUTPUT_COUNT: usize = OUTPUTS.len();
 /// Every output's bit.
 const OUTPUT_MASK: u32 = (1 << OUTPUT_COUNT) - 1;
+/// Every sensor an output is made from: every trace but X1–X6, which feed
+/// none and so cannot be left out either.
+const SENSOR_MASK: u32 = ((1 << TRACE_COUNT) - 1) & !(0x3f << EXTRA_FIRST_CHANNEL);
 
 /// Whether `ask` is a request the signal page may make: whole, and naming
 /// only places that exist. Its one reader is `Hub::ask`; the webview reads
@@ -263,6 +273,7 @@ pub(crate) fn valid_ask(ask: &[u8]) -> bool {
             .get(usize::from(field))
             .is_some_and(|size| value < *size),
         [ASK_SOCKETS, a, b, c] => u32::from_le_bytes([a, b, c, 0]) <= OUTPUT_MASK,
+        [ASK_SENSORS, a, b, c, d] => u32::from_le_bytes([a, b, c, d]) & !SENSOR_MASK == 0,
         _ => false,
     }
 }
@@ -279,7 +290,7 @@ const TRACE_EDA: usize = 25;
 const TRACE_GYRO: usize = 26;
 const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;
 const RAW_FRAME_BYTES: usize = 1 + EXG_COUNT * 2 * 4;
-const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len() + 2 * 4;
+const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len() + 3 * 4;
 /// The numbers a QUALITY frame holds per EXG channel: status, offset, raw
 /// spread, filtered spread, mains share.
 const QUALITY_FIELDS: usize = 5;
@@ -461,8 +472,8 @@ impl Range {
     }
 }
 
-/// The settings as the webview sends them: one vocabulary string each, and
-/// two output masks the signal page shows.
+/// The settings as the webview sends them: one vocabulary string each, two
+/// output masks the signal page shows, and the sensors left out.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigArgs {
@@ -482,6 +493,8 @@ pub struct ConfigArgs {
     shown: u32,
     #[serde(default)]
     wired: u32,
+    #[serde(default)]
+    sensors_off: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -496,6 +509,11 @@ struct Config {
     /// signal page's ticks alone. Nothing in the stream reads them.
     shown: u32,
     wired: u32,
+    /// The sensors the outputs are NOT made from (bit i is trace i): a left
+    /// out EEG electrode leaves the band averages, a left out sensor's own
+    /// outputs read 0, and a left out EOG channel leaves the blink removal
+    /// too. Its health is still measured. None by default.
+    sensors_off: u32,
 }
 
 impl Config {
@@ -509,7 +527,13 @@ impl Config {
             range: Range::decode(&args.range),
             shown: args.shown & OUTPUT_MASK,
             wired: args.wired & OUTPUT_MASK,
+            sensors_off: args.sensors_off & SENSOR_MASK,
         }
+    }
+
+    /// Whether the outputs are made from trace `trace`.
+    fn uses(self, trace: usize) -> bool {
+        self.sensors_off & (1 << trace) == 0
     }
 
     /// The six settings as indices into their vocabularies, in
@@ -2007,9 +2031,15 @@ impl Pipeline {
         }
         self.blink.push(self.eog[1].value, t);
 
+        // A left-out EOG channel is no reference: its taps stay 0 (the filter
+        // starts P over while a reference is silent, so this cannot overflow).
         let mut u = [0.0; RLS_WEIGHTS];
-        u[..RLS_TAPS].copy_from_slice(&self.reference[0]);
-        u[RLS_TAPS..].copy_from_slice(&self.reference[1]);
+        if self.config.uses(EOG_H_CHANNEL) {
+            u[..RLS_TAPS].copy_from_slice(&self.reference[0]);
+        }
+        if self.config.uses(EOG_V_CHANNEL) {
+            u[RLS_TAPS..].copy_from_slice(&self.reference[1]);
+        }
         let smooth = pole(FS, 1.0);
         for (i, channel) in self.eeg.iter_mut().enumerate() {
             let x = channel.notch.step(exg[EEG_FIRST_CHANNEL + i]);
@@ -2088,11 +2118,16 @@ impl Pipeline {
         let unit = self.config.range == Range::Unit;
         let mut out = [0.0f64; OUTPUT_COUNT];
 
+        // The band powers average over the region's electrodes that are used;
+        // with none, every band reads 0.
+        let config = self.config;
+        let used = |channel: &&usize| config.uses(EEG_FIRST_CHANNEL + **channel);
         let region = self.config.eeg_region.channels();
+        let count = region.iter().filter(used).count();
         let mut power = [0.0; 5];
-        for &channel in region {
+        for &channel in region.iter().filter(used) {
             for (sum, value) in power.iter_mut().zip(self.eeg[channel].power) {
-                *sum += value / region.len() as f64;
+                *sum += value / count as f64;
             }
         }
         let total: f64 = power.iter().sum();
@@ -2113,6 +2148,9 @@ impl Pipeline {
 
         let mut strongest = 0.0f64;
         for (i, channel) in self.emg.iter().enumerate() {
+            if !config.uses(EMG_CHANNELS[i]) {
+                continue;
+            }
             let value = match self.config.emg_mode {
                 EmgMode::OnOff => f64::from(u8::from(channel.on)),
                 EmgMode::Envelope if unit => channel.tracker.unit(channel.envelope),
@@ -2123,9 +2161,17 @@ impl Pipeline {
         }
         out[OUT_EMG] = strongest;
 
-        out[OUT_BLINK] = pulse_value(self.blink.last_fire, now);
-        for (slot, channel) in [OUT_EOG_H, OUT_EOG_V].into_iter().zip(&self.eog) {
-            out[slot] = if unit {
+        if config.uses(EOG_V_CHANNEL) {
+            out[OUT_BLINK] = pulse_value(self.blink.last_fire, now);
+        }
+        for ((slot, channel), k) in [OUT_EOG_H, OUT_EOG_V]
+            .into_iter()
+            .zip(&self.eog)
+            .zip(EOG_CHANNELS)
+        {
+            out[slot] = if !config.uses(k) {
+                0.0
+            } else if unit {
                 channel.tracker.centred(channel.value)
             } else if channel.tracker.ready {
                 channel.value - channel.tracker.mid()
@@ -2134,18 +2180,23 @@ impl Pipeline {
             };
         }
 
-        out[OUT_EDA_LEVEL] = if unit {
+        out[OUT_EDA_LEVEL] = if !config.uses(TRACE_EDA) {
+            0.0
+        } else if unit {
             self.eda.level_tracker.unit(self.eda.level)
         } else {
             self.eda.level
         };
-        out[OUT_EDA_RESPONSE] = if unit {
+        out[OUT_EDA_RESPONSE] = if !config.uses(TRACE_EDA) {
+            0.0
+        } else if unit {
             self.eda.response_tracker.unit(self.eda.response)
         } else {
             self.eda.response
         };
 
-        if let Some(interval) = self.pulse.interval(now) {
+        let pulse_used = config.uses(TRACE_PPG);
+        if let Some(interval) = self.pulse.interval(now).filter(|_| pulse_used) {
             let bpm = 60.0 / interval;
             out[OUT_HR] = if unit { hr_unit(bpm) } else { bpm };
             if let Some(last) = self.pulse.last_peak {
@@ -2156,11 +2207,13 @@ impl Pipeline {
             .pulse
             .last_peak
             .is_some_and(|last| now - last <= BEAT_LOST_S);
-        if pulse_live {
+        if pulse_live && pulse_used {
             out[OUT_BEAT] = pulse_value(self.pulse.fired_at, now);
         }
 
-        out[OUT_MOTION] = if unit {
+        out[OUT_MOTION] = if !config.uses(TRACE_GYRO) {
+            0.0
+        } else if unit {
             motion_unit(self.motion_dps)
         } else {
             self.motion_dps
@@ -2413,6 +2466,7 @@ fn config_frame(source: Source, config: Config) -> Vec<u8> {
     frame.extend_from_slice(&config.indices());
     frame.extend_from_slice(&config.shown.to_le_bytes());
     frame.extend_from_slice(&config.wired.to_le_bytes());
+    frame.extend_from_slice(&config.sensors_off.to_le_bytes());
     debug_assert_eq!(frame.len(), CONFIG_FRAME_BYTES);
     frame
 }
@@ -3921,7 +3975,7 @@ mod tests {
     #[test]
     fn the_settings_arrive_as_camel_case_strings() {
         let args: ConfigArgs = serde_json::from_str(
-            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","shown":5,"wired":4294967295}"#,
+            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","shown":5,"wired":4294967295,"sensorsOff":4294967295}"#,
         )
         .unwrap();
         assert_eq!(
@@ -3936,6 +3990,8 @@ mod tests {
                 shown: 5,
                 // No bit past the last output survives.
                 wired: OUTPUT_MASK,
+                // Nor a sensor that feeds no output (X1–X6).
+                sensors_off: SENSOR_MASK,
             }
         );
         // A mask is a whole number that fits: anything else is no config.
@@ -3944,6 +4000,8 @@ mod tests {
             r#"{"shown":1.5}"#,
             r#"{"wired":4294967296}"#,
             r#"{"wired":"4"}"#,
+            r#"{"sensorsOff":-1}"#,
+            r#"{"sensorsOff":"f1"}"#,
         ] {
             assert!(serde_json::from_str::<ConfigArgs>(text).is_err(), "{text}");
         }
@@ -3956,6 +4014,7 @@ mod tests {
             range: Range::Unit,
             shown: 0,
             wired: 0,
+            sensors_off: 0,
         };
         assert_eq!(Config::default(), defaults);
         // A missing key, an unknown key (the retired `monitor` among them)
@@ -4076,7 +4135,13 @@ mod tests {
         }
         // A first byte that is a setting's place never begins a longer request.
         assert!(usize::from(ASK_SOCKETS) >= SETTING_SIZES.len());
+        assert!(usize::from(ASK_SENSORS) >= SETTING_SIZES.len());
+        assert_ne!(ASK_SOCKETS, ASK_SENSORS);
         assert_eq!(OUTPUT_MASK, 0x3f_ffff);
+        // Every trace but X1–X6: the EXG channels 0–17, then the pulse wave,
+        // the skin conductance and the gyroscope.
+        assert_eq!(SENSOR_MASK, 0x703_ffff);
+        assert_eq!(SENSOR_MASK.count_ones(), 21);
     }
 
     #[test]
@@ -5082,6 +5147,101 @@ mod tests {
         assert_eq!(pipeline.battery, Some(100));
     }
 
+    #[test]
+    fn a_left_out_sensor_feeds_no_output() {
+        // Raw and unsmoothed, so every reading is the value itself.
+        let raw = |off: u32| {
+            config(|c| {
+                c.range = Range::Raw;
+                c.smoothing = Smoothing::Off;
+                c.sensors_off = off;
+            })
+        };
+        let (mut pipeline, _) = simulate(raw(0), 20.0);
+        let now = pipeline.time();
+        let all = pipeline.outputs(now);
+        let with = |pipeline: &mut Pipeline, off: u32| {
+            pipeline.set_config(raw(off));
+            pipeline.outputs(now)
+        };
+        let eeg_off = ((1 << EEG_COUNT) - 1) << EEG_FIRST_CHANNEL;
+
+        // The band powers average over the used electrodes of the region…
+        let o1 = 6;
+        let out = with(&mut pipeline, eeg_off & !(1 << (EEG_FIRST_CHANNEL + o1)));
+        for band in 0..5 {
+            assert_eq!(out[OUT_BAND0 + band], pipeline.eeg[o1].power[band] as f32);
+        }
+        // …and with none used every band and the engagement read 0.
+        let out = with(&mut pipeline, eeg_off);
+        assert_eq!(out[OUT_BAND0..=OUT_ENGAGEMENT], [0.0; 6]);
+        assert!(all[OUT_BAND0..=OUT_ENGAGEMENT].iter().all(|v| *v > 0.0));
+
+        // An EMG site: its own output reads 0 and "EMG" is the strongest of the rest.
+        let out = with(&mut pipeline, 1 << EMG_CHANNELS[1]);
+        assert_eq!(out[OUT_EMG1 + 1], 0.0);
+        let rest = (0..6)
+            .filter(|i| *i != 1)
+            .map(|i| all[OUT_EMG1 + i])
+            .fold(0.0f32, f32::max);
+        assert_eq!(out[OUT_EMG], rest);
+        assert_eq!(
+            out[OUT_EMG1..OUT_EMG1 + 6]
+                .iter()
+                .filter(|v| **v == 0.0)
+                .count(),
+            1
+        );
+
+        // EOG V carries the blink; EOG H only itself.
+        let out = with(&mut pipeline, 1 << EOG_V_CHANNEL);
+        assert_eq!([out[OUT_BLINK], out[OUT_EOG_V]], [0.0, 0.0]);
+        assert_eq!(out[OUT_EOG_H], all[OUT_EOG_H]);
+        let out = with(&mut pipeline, 1 << EOG_H_CHANNEL);
+        assert_eq!(out[OUT_EOG_H], 0.0);
+        assert_eq!(out[OUT_EOG_V], all[OUT_EOG_V]);
+
+        // The skin, the pulse and the head each feed their own outputs only.
+        let out = with(&mut pipeline, 1 << TRACE_EDA);
+        assert_eq!([out[OUT_EDA_LEVEL], out[OUT_EDA_RESPONSE]], [0.0, 0.0]);
+        assert!(all[OUT_EDA_LEVEL] > 0.0);
+        let out = with(&mut pipeline, 1 << TRACE_PPG);
+        assert_eq!([out[OUT_HR], out[OUT_BEAT], out[OUT_BEAT_PHASE]], [0.0; 3]);
+        assert!(all[OUT_HR] > 0.0);
+        let out = with(&mut pipeline, 1 << TRACE_GYRO);
+        assert_eq!(out[OUT_MOTION], 0.0);
+        assert!(all[OUT_MOTION] > 0.0);
+
+        // Every sensor used again: the outputs are what they were.
+        assert_eq!(with(&mut pipeline, 0), all);
+    }
+
+    #[test]
+    fn a_left_out_eog_channel_leaves_the_blink_removal() {
+        let mut simulator = Simulator::new();
+        let mut pipeline = Pipeline::new(Config::default());
+        let mut run = |pipeline: &mut Pipeline, seconds: f64| {
+            for _ in 0..(seconds * FS).round() as u64 {
+                for packet in parse_datagram(&simulator.datagram(1)).expect("a legal datagram") {
+                    pipeline.push_packet(&packet);
+                }
+            }
+        };
+        run(&mut pipeline, 10.0);
+        let learned = pipeline.rls[0].w;
+        assert!(learned.iter().any(|w| *w != 0.0));
+        // Both left out: no reference, so nothing more is learned…
+        pipeline.set_config(config(|c| {
+            c.sensors_off = (1 << EOG_H_CHANNEL) | (1 << EOG_V_CHANNEL)
+        }));
+        run(&mut pipeline, 5.0);
+        assert_eq!(pipeline.rls[0].w, learned);
+        // …and used again, it learns on.
+        pipeline.set_config(Config::default());
+        run(&mut pipeline, 2.0);
+        assert_ne!(pipeline.rls[0].w, learned);
+    }
+
     // ---- settings, bad data --------------------------------------------------------
 
     #[test]
@@ -5099,6 +5259,7 @@ mod tests {
             range: Range::Raw,
             shown: OUTPUT_MASK,
             wired: 1,
+            sensors_off: 1 << 8,
         });
         assert_eq!(pipeline.eeg[3].power, power);
         assert_eq!(
@@ -5961,6 +6122,7 @@ mod tests {
             c.mains = Mains::Off;
             c.shown = 0b101;
             c.wired = 1 << 21;
+            c.sensors_off = (1 << 8) | (1 << 26);
         }));
         stream.sync(&control, &mut emitter);
         stream.sync(&control, &mut emitter);
@@ -5982,7 +6144,11 @@ mod tests {
                 0,
                 0,
                 0x20,
-                0
+                0,
+                0,
+                1,
+                0,
+                4
             ]]
         );
         assert_eq!(tags(&frames).len(), 5);
@@ -6057,7 +6223,28 @@ mod tests {
         let seen = page_frames(&page);
         assert_eq!(
             seen[0],
-            [FRAME_CONFIG, 1, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]
+            [
+                FRAME_CONFIG,
+                1,
+                0,
+                4,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ]
         );
         assert_eq!(seen[1][..2], [FRAME_STATE, STATE_STREAMING]);
         assert_eq!(seen.last().unwrap(), &[FRAME_END, END_STOPPED]);
@@ -6124,7 +6311,8 @@ mod tests {
         // A fresh node's four sockets: alpha, emg, eda_response, beat.
         let mut shown: u32 = (1 << 2) | (1 << 6) | (1 << 17) | (1 << 19);
         let wired = (seconds("GALEA_VIEW_WIRED", 1 << 2) as u32) & OUTPUT_MASK;
-        let settings = move |indices: &[u8; SETTING_SIZES.len()], shown: u32| {
+        let mut sensors_off: u32 = 0;
+        let settings = move |indices: &[u8; SETTING_SIZES.len()], shown: u32, sensors_off: u32| {
             let word = |vocabulary: &[&str], i: usize| vocabulary[usize::from(indices[i])].into();
             Config::decode(&ConfigArgs {
                 eeg_filter: word(&EEG_FILTERS, 0),
@@ -6135,9 +6323,10 @@ mod tests {
                 range: word(&RANGES, 5),
                 shown,
                 wired,
+                sensors_off,
             })
         };
-        let first = settings(&indices, shown);
+        let first = settings(&indices, shown, sensors_off);
         let sink: Sink = Box::new(move |frame| {
             match frame[..] {
                 [FRAME_SETTING, field, value] => {
@@ -6149,9 +6338,13 @@ mod tests {
                     println!("GALEA_VIEW_SOCKETS {asked}");
                     shown = (asked & !wired) | (shown & wired);
                 }
+                [FRAME_SETTING, ASK_SENSORS, a, b, c, d] => {
+                    sensors_off = u32::from_le_bytes([a, b, c, d]);
+                    println!("GALEA_VIEW_SENSORS {sensors_off}");
+                }
                 _ => return true,
             }
-            webview.configure(1, settings(&indices, shown));
+            webview.configure(1, settings(&indices, shown, sensors_off));
             true
         });
         assert!(shared.start(1, Job::Simulated, first, sink));

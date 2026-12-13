@@ -294,7 +294,7 @@ function zeroValues(): void {
 function applyAsk(bytes: Uint8Array): void {
   const asked = decodeGaleaAsk(bytes);
   if (asked === null) return;
-  let ask: GaleaNodeAsk = asked.kind === 'sockets' ? asked : { kind: 'sockets', shown: 0 };
+  let ask: GaleaNodeAsk;
   if (asked.kind === 'setting') {
     const field = asked.field;
     if (field === 'mains') {
@@ -302,7 +302,7 @@ function applyAsk(bytes: Uint8Array): void {
       return;
     }
     ask = { kind: 'setting', field, value: asked.value };
-  }
+  } else ask = asked;
   try {
     askSink?.(ask);
   } catch {

@@ -152,6 +152,9 @@ export interface GaleaDocSettings {
   /** The outputs the node has chosen to show (`readGaleaShown`), as a mask.
    *  Changes nothing in the stream: the signal page shows it as its ticks. */
   shown: number;
+  /** The sensors the outputs are NOT made from (`readGaleaSensorsOff`), as a
+   *  mask over `GALEA_SENSORS`; 0, every sensor used, by default. */
+  sensorsOff: number;
 }
 
 /** The `values` keys those settings live under, and the shown-outputs key. */
@@ -162,6 +165,7 @@ export const GALEA_VALUE_KEYS = {
   emgMode: 'emgMode',
   smoothing: 'smoothing',
   range: 'range',
+  sensorsOff: 'sensorsOff',
 } as const;
 
 type ValueMap = Readonly<Record<string, unknown>> | null | undefined;
@@ -177,6 +181,7 @@ export function readGaleaSettings(values: ValueMap): GaleaDocSettings {
     smoothing: decodeGaleaChoice(GALEA_SMOOTHINGS, v[GALEA_VALUE_KEYS.smoothing]),
     range: decodeGaleaChoice(GALEA_RANGES, v[GALEA_VALUE_KEYS.range]),
     shown: galeaOutputMask(readGaleaShown(values)),
+    sensorsOff: readGaleaSensorsOff(values),
   };
 }
 
@@ -198,18 +203,24 @@ export interface GaleaConfig extends GaleaDocSettings {
  * trip is exact.
  */
 export function galeaDocKey(d: GaleaDocSettings): string {
-  return [d.eegFilter, d.eegRegion, d.emgMode, d.smoothing, d.range, d.shown].join('|');
+  return [d.eegFilter, d.eegRegion, d.emgMode, d.smoothing, d.range, d.shown, d.sensorsOff].join('|');
 }
 
 export function readGaleaDocKey(key: string): GaleaDocSettings {
-  const [eegFilter, eegRegion, emgMode, smoothing, range, shown] = key.split('|');
-  return { ...readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range }), shown: decodeGaleaMask(shown) };
+  const [eegFilter, eegRegion, emgMode, smoothing, range, shown, sensorsOff] = key.split('|');
+  return {
+    ...readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range }),
+    shown: decodeMaskText(shown, GALEA_OUTPUT_MASK),
+    sensorsOff: decodeMaskText(sensorsOff, GALEA_SENSOR_MASK),
+  };
 }
 
 /** A cheap value-comparable key of a config, for effect deps and no-op bails:
- *  the six settings in `GALEA_SETTING_FIELDS` order, then the two masks. */
+ *  the six settings in `GALEA_SETTING_FIELDS` order, then the three masks. */
 export function galeaConfigKey(c: GaleaConfig): string {
-  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range, c.shown, c.wired].join('|');
+  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range, c.shown, c.wired, c.sensorsOff].join(
+    '|',
+  );
 }
 
 // --- Output masks -------------------------------------------------------------
@@ -237,8 +248,8 @@ export function galeaOutputsOfMask(mask: number): GaleaOutput[] {
 }
 
 /** A mask written as decimal text (a key this file made), or 0. */
-function decodeGaleaMask(text: unknown): number {
-  return typeof text === 'string' && /^\d{1,8}$/.test(text) ? Number(text) & GALEA_OUTPUT_MASK : 0;
+function decodeMaskText(text: unknown, mask: number): number {
+  return typeof text === 'string' && /^\d{1,10}$/.test(text) ? Number(text) & mask : 0;
 }
 
 /**
@@ -260,12 +271,102 @@ export function galeaWiredMask(
   return mask;
 }
 
+// --- Sensors -----------------------------------------------------------------
+// The headset's sensors, in the order the signal page's traces come in
+// (galea.rs `TRACE_COUNT`): the 24 electrode channels as a packet carries
+// them, then the pulse wave, the skin conductance and the gyroscope. A set of
+// sensors crosses to Rust and the page as ONE whole number: bit i is
+// `GALEA_SENSORS[i]`. Never reorder: the position is the wire format.
+
+export const GALEA_SENSORS = [
+  'emg1',
+  'emg2',
+  'emg3',
+  'emg4',
+  'eog_h',
+  'eog_v',
+  'emg5',
+  'emg6',
+  'f1',
+  'f2',
+  'c3',
+  'c4',
+  'p3',
+  'p4',
+  'o1',
+  'o2',
+  'cz',
+  'pz',
+  'x1',
+  'x2',
+  'x3',
+  'x4',
+  'x5',
+  'x6',
+  'ppg',
+  'eda',
+  'gyro',
+] as const;
+export type GaleaSensor = (typeof GALEA_SENSORS)[number];
+
+const SENSOR_INDEX: ReadonlyMap<string, number> = new Map(GALEA_SENSORS.map((s, i) => [s, i]));
+/** X1–X6 feed no output, so they cannot be switched off either. */
+const EXTRA_SENSORS: ReadonlySet<string> = new Set(['x1', 'x2', 'x3', 'x4', 'x5', 'x6']);
+
+/** Every sensor an output is made from: all but X1–X6. galea.rs `SENSOR_MASK`. */
+export const GALEA_SENSOR_MASK = GALEA_SENSORS.reduce((mask, s, i) => (EXTRA_SENSORS.has(s) ? mask : mask | (1 << i)), 0);
+
+/** The stored form of a set of sensors switched off: their ids in table order,
+ *  only the ones an output is made from. '' for none. */
+export function encodeGaleaSensorsOff(mask: number): string {
+  return GALEA_SENSORS.filter((_, i) => (mask & GALEA_SENSOR_MASK & (1 << i)) !== 0).join(',');
+}
+
+/** Longer than every sensor off at once is no value this file wrote. */
+const SENSORS_OFF_MAX_CHARS = encodeGaleaSensorsOff(GALEA_SENSOR_MASK).length;
+
+/**
+ * The sensors a node's outputs are NOT made from, as a mask. Saved WITH THE
+ * SHADER (owner, 2026-12-13, "B shader"), so a value a FILE holds: ONE string
+ * of sensor ids (`f1,c3`). Read strictly, and junk switches nothing off: an
+ * absent key, a non-string, an empty or over-long string, or any id that is
+ * not a sensor an output is made from, or that comes twice, reads as 0 —
+ * every sensor used. Never a coercion.
+ */
+export function readGaleaSensorsOff(values: ValueMap): number {
+  const raw = values?.[GALEA_VALUE_KEYS.sensorsOff];
+  if (typeof raw !== 'string' || raw === '' || raw.length > SENSORS_OFF_MAX_CHARS) return 0;
+  let mask = 0;
+  for (const id of raw.split(',')) {
+    const i = SENSOR_INDEX.get(id);
+    if (i === undefined || (GALEA_SENSOR_MASK & (1 << i)) === 0 || (mask & (1 << i)) !== 0) return 0;
+    mask |= 1 << i;
+  }
+  return mask;
+}
+
+/**
+ * A node's `values` with the sensors switched off set from the signal page's
+ * sensor ticks (`off`, a mask), or null when that changes nothing (no write,
+ * so no undo entry). None off is the key deleted, as a fresh node holds it.
+ */
+export function galeaValuesWithSensors(
+  values: Record<string, string | number>,
+  off: number,
+): Record<string, string | number> | null {
+  if (!Number.isInteger(off)) return null;
+  const next = off & GALEA_SENSOR_MASK;
+  if (next === readGaleaSensorsOff(values)) return null;
+  return withGaleaChoice(values, GALEA_VALUE_KEYS.sensorsOff, encodeGaleaSensorsOff(next), '');
+}
+
 // --- What the signal page may ask for ---------------------------------------
 // The signal page (src-tauri/src/galea_view.rs: a page in the web browser,
 // served on this computer only) shows these six settings and may ask for a
 // change of one: two small numbers — a place in this list and a place in that
 // setting's vocabulary. Since 2026-12-13 (the owner's "C yes") it may also ask
-// for the node's sockets to be shown or hidden (`decodeGaleaAsk`). Every
+// for the node's sockets to be shown or hidden, and which sensors the outputs
+// are made from (`decodeGaleaAsk`). Every
 // request is a few whole numbers of a fixed length, so the page can name
 // nothing else: no source, no address, no wire, no start.
 
@@ -313,18 +414,26 @@ export function decodeGaleaSetting(
  * bytes follow, the output mask little-end first. galea.rs `ASK_SOCKETS`.
  */
 export const GALEA_ASK_SOCKETS = 16;
+/**
+ * The first byte of a request for the sensors the outputs are made from: four
+ * bytes follow, the mask of the sensors switched OFF (bit i is
+ * `GALEA_SENSORS[i]`), little-end first. galea.rs `ASK_SENSORS`.
+ */
+export const GALEA_ASK_SENSORS = 17;
 /** The longest request the page may make, in bytes. galea.rs `MAX_ASK_BYTES`. */
-export const GALEA_ASK_MAX_BYTES = 4;
+export const GALEA_ASK_MAX_BYTES = 5;
 
 /** One request of the signal page, read. */
 export type GaleaAsk =
   | { readonly kind: 'setting'; readonly field: GaleaSettingField; readonly value: string }
-  | { readonly kind: 'sockets'; readonly shown: number };
+  | { readonly kind: 'sockets'; readonly shown: number }
+  | { readonly kind: 'sensors'; readonly off: number };
 
 /** A request that edits the NODE: every one but mains, this machine's own. */
 export type GaleaNodeAsk =
   | { readonly kind: 'setting'; readonly field: GaleaDocField; readonly value: string }
-  | { readonly kind: 'sockets'; readonly shown: number };
+  | { readonly kind: 'sockets'; readonly shown: number }
+  | { readonly kind: 'sensors'; readonly off: number };
 
 /**
  * Read one request's bytes (the SETTING frame after its tag), exactly as Rust's
@@ -347,6 +456,12 @@ export function decodeGaleaAsk(bytes: ArrayLike<number>): GaleaAsk | null {
   if (n === 4 && bytes[0] === GALEA_ASK_SOCKETS) {
     const mask = bytes[1] | (bytes[2] << 8) | (bytes[3] << 16);
     return mask <= GALEA_OUTPUT_MASK ? { kind: 'sockets', shown: mask } : null;
+  }
+  if (n === 5 && bytes[0] === GALEA_ASK_SENSORS) {
+    // The fourth byte shifted by 24 can set the sign bit: what matters is that
+    // no bit lies outside the sensors an output is made from.
+    const mask = bytes[1] | (bytes[2] << 8) | (bytes[3] << 16) | (bytes[4] << 24);
+    return (mask & ~GALEA_SENSOR_MASK) === 0 ? { kind: 'sensors', off: mask } : null;
   }
   return null;
 }

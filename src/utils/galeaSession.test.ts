@@ -44,6 +44,7 @@ import {
   GALEA_STATE_STREAMING,
 } from './desktopIpc';
 import {
+  GALEA_ASK_SENSORS,
   GALEA_ASK_SOCKETS,
   GALEA_DEFAULT_SHOWN,
   GALEA_OUTPUTS,
@@ -163,9 +164,16 @@ const settingFrame = (field: number, value: number) => new Uint8Array([GALEA_FRA
 /** A SETTING frame carrying the page's socket ticks, as an output mask. */
 const socketsFrame = (mask: number) =>
   new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS, mask & 0xff, (mask >> 8) & 0xff, (mask >> 16) & 0xff]);
-/** What a sink was handed, as `field value` or `sockets <mask>`. */
+/** A SETTING frame carrying the page's sensor ticks, as the mask of the sensors left out. */
+const sensorsFrame = (off: number) =>
+  new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SENSORS, off & 0xff, (off >> 8) & 0xff, (off >> 16) & 0xff, (off >>> 24) & 0xff]);
+/** What a sink was handed, as `field value`, `sockets <mask>` or `sensors <mask>`. */
 const said = (ask: GaleaNodeAsk): [string, string] =>
-  ask.kind === 'setting' ? [ask.field, ask.value] : ['sockets', String(ask.shown)];
+  ask.kind === 'setting'
+    ? [ask.field, ask.value]
+    : ask.kind === 'sockets'
+      ? ['sockets', String(ask.shown)]
+      : ['sensors', String(ask.off)];
 
 const endFrame = (reason: number) => new Uint8Array([GALEA_FRAME_END, reason]);
 const DOC = readGaleaSettings({});
@@ -271,7 +279,7 @@ describe('only armGalea starts a stream', () => {
 
   it('arm sends ONE start carrying the session, the source, the address and the config', () => {
     setGaleaIp('192.168.1.20');
-    expect(armGalea(readGaleaSettings({ eegRegion: 'frontal', smoothing: 'heavy' }))).toBe(true);
+    expect(armGalea(readGaleaSettings({ eegRegion: 'frontal', smoothing: 'heavy', sensorsOff: 'o1,eda' }))).toBe(true);
     expect(fake.starts).toHaveLength(1);
     const start = fake.starts[0];
     expect(start.source).toBe('galea');
@@ -285,6 +293,7 @@ describe('only armGalea starts a stream', () => {
       shown: galeaOutputMask(GALEA_DEFAULT_SHOWN),
       mains: '50',
       wired: 0,
+      sensorsOff: (1 << 14) | (1 << 25),
     });
     expect(Number.isInteger(start.session) && start.session > 0).toBe(true);
     expect(start.onEvent).not.toBeNull();
@@ -521,6 +530,8 @@ describe('the signal page watches a stream and never starts one', () => {
     fake.send(settingFrame(5, 0));
     fake.send(socketsFrame(galeaOutputMask(['alpha', 'motion'])));
     fake.send(socketsFrame(0));
+    fake.send(sensorsFrame((1 << 8) | (1 << 26)));
+    fake.send(sensorsFrame(0));
     expect(asked).toEqual([
       ['eegFilter', 'band'],
       ['eegRegion', 'occipital'],
@@ -530,6 +541,8 @@ describe('the signal page watches a stream and never starts one', () => {
       ['range', 'unit'],
       ['sockets', String(4 | (1 << 21))],
       ['sockets', '0'],
+      ['sensors', String((1 << 8) | (1 << 26))],
+      ['sensors', '0'],
     ]);
     // A request is not a start, a stop or — by itself — a configure: the node
     // edit the sink makes is what reconfigures (the preview pump's effect).
@@ -568,11 +581,15 @@ describe('the signal page watches a stream and never starts one', () => {
       new Uint8Array([GALEA_FRAME_SETTING, 0]),
       new Uint8Array([GALEA_FRAME_SETTING, 0, 1, 0]),
       new Uint8Array([GALEA_FRAME_SETTING]),
-      // Sockets: a bit past the outputs, one byte short, one long, another kind.
+      // Sockets: a bit past the outputs, one byte short, one long.
       socketsFrame(1 << 22),
       new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS, 4, 0]),
       new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS, 4, 0, 0, 0]),
-      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SOCKETS + 1, 4, 0, 0]),
+      // Sensors: X1 (no output is made from it), the top bit, one byte short, one long.
+      sensorsFrame(1 << 18),
+      sensorsFrame(1 << 31),
+      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SENSORS, 0, 1, 0]),
+      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SENSORS, 0, 1, 0, 0, 0]),
     ]) {
       fake.send(frame);
     }
@@ -591,6 +608,7 @@ describe('the signal page watches a stream and never starts one', () => {
     fake.send(settingFrame(0, 1), 0);
     fake.send(settingFrame(3, 2), 0);
     fake.send(socketsFrame(1), 0);
+    fake.send(sensorsFrame(1), 0);
     disarmGalea();
     fake.send(settingFrame(0, 1), 1);
     fake.send(settingFrame(3, 2), 1);

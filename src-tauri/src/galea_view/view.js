@@ -139,7 +139,13 @@ const LV = {
   "Show socket": "Rādīt ligzdu",
   "Show this output as a socket on the Galea node.": "Rādīt šo izeju kā ligzdu mezglā “Galea”.",
   "Show or hide all of this group’s sockets on the Galea node. A socket with a wire stays.": "Rādīt vai paslēpt visas šīs grupas ligzdas mezglā “Galea”. Ligzda ar savienojumu paliek.",
-  "This socket has a wire, so it stays. Only the node’s menu in FastShaders can remove its wires.": "Šai ligzdai ir savienojums, tāpēc tā paliek. Savienojumus var noņemt tikai mezgla izvēlnē programmā FastShaders."
+  "This socket has a wire, so it stays. Only the node’s menu in FastShaders can remove its wires.": "Šai ligzdai ir savienojums, tāpēc tā paliek. Savienojumus var noņemt tikai mezgla izvēlnē programmā FastShaders.",
+  "Use sensor": "Izmantot sensoru",
+  "Use this sensor: the outputs are made from it. Its trace and its health are shown either way.": "Izmantot šo sensoru: no tā veido izejas. Tā līkni un stāvokli rāda jebkurā gadījumā.",
+  "X1–X6 feed no output, so there is nothing to switch.": "Ieejas X1–X6 nedod datus nevienai izejai, tāpēc šeit nav ko pārslēgt.",
+  "Use all or none of this group’s sensors.": "Izmantot visus vai nevienu no šīs grupas sensoriem.",
+  "{n} of {m} sensors are used": "Izmanto {n} no {m} sensoriem",
+  "None of the sensors this output is made from is used, so it reads 0.": "Netiek izmantots neviens no sensoriem, no kuriem veido šo izeju, tāpēc tā rāda 0."
 };
 /* LV-END */
 const said = (text) => (LANG === 'lv' && Object.prototype.hasOwnProperty.call(LV, text) ? LV[text] : text);
@@ -160,7 +166,7 @@ const FRAME_BYTES = new Map([
   [FRAME_SIGNALS, 1 + 8 * TRACE_COUNT],
   [FRAME_QUALITY, 1 + 4 * QUALITY_FIELDS * EXG_COUNT],
   [FRAME_RAW, 1 + 8 * EXG_COUNT],
-  [FRAME_CONFIG, 16],
+  [FRAME_CONFIG, 20],
   [FRAME_IDLE, 1],
 ]);
 const STATE_SEARCHING = 1, STATE_CONNECTING = 2, STATE_STREAMING = 3, STATE_SILENT = 4;
@@ -168,6 +174,12 @@ const STATE_SEARCHING = 1, STATE_CONNECTING = 2, STATE_STREAMING = 3, STATE_SILE
 const OUTPUT_MASK = (1 << OUTPUT_COUNT) - 1;
 /** The first byte of a request for the sockets: galea.rs `ASK_SOCKETS`. */
 const ASK_SOCKETS = 16;
+/** The first byte of a request for the sensors the outputs are made from:
+ *  galea.rs `ASK_SENSORS`. Four bytes follow, the sensors left OUT. */
+const ASK_SENSORS = 17;
+/** Every sensor an output is made from, a bit per trace in a SIGNALS frame's
+ *  order: all but X1–X6 (galea.rs `SENSOR_MASK`). */
+const SENSOR_MASK = 0x703ffff;
 const SOURCE_SIMULATED = 1;
 /** The six settings in a CONFIG frame's order, each with its choices in its
  *  vocabulary's order (galea.rs `SETTING_SIZES`). */
@@ -187,6 +199,26 @@ const MAINS_HZ = [50, 60, 0];
 /** "Light" alone would be a lamp; the smoothing preset is shown by this word. */
 const SHOWN_AS = new Map([[T('Light smoothing'), LANG === 'lv' ? 'Viegla' : 'Light']]);
 const shown = (text) => SHOWN_AS.get(text) || said(text);
+/** The EEG electrodes of each region, as traces, in the EEG region setting's
+ *  order (galea.rs `EegRegion::channels`): the band outputs average over the
+ *  region's electrodes that are used. */
+const REGION_TRACES = [
+  [8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+  [8, 9],
+  [10, 11, 16],
+  [12, 13, 17],
+  [14, 15],
+];
+/** The traces each output is made from, in a VALUES frame's order; null is
+ *  the EEG region's electrodes. With none of them used, the output reads 0. */
+const OUTPUT_TRACES = [
+  null, null, null, null, null, null,
+  [0, 1, 2, 3, 6, 7], [0], [1], [2], [3], [6], [7],
+  [5], [4], [5],
+  [25], [25],
+  [24], [24], [24],
+  [26],
+];
 
 // Electrode sites and abbreviations: never translated. A SIGNALS frame's order.
 const NAMES = [
@@ -305,6 +337,7 @@ const view = {
   config: null,         // [source, six setting indices]
   shown: 0,             // the outputs the node shows, a mask
   wired: 0,             // the outputs that carry a wire, a mask
+  sensorsOff: 0,        // the sensors the outputs are not made from, a mask
   quality: null,        // per EXG channel [status, offset, raw, filtered, share]
   raw: false,
   paused: false,
@@ -419,6 +452,7 @@ function onFrame(tag, data) {
       }
       view.shown = data.getUint32(2 + SETTINGS.length, true) & OUTPUT_MASK;
       view.wired = data.getUint32(6 + SETTINGS.length, true) & OUTPUT_MASK;
+      view.sensorsOff = data.getUint32(10 + SETTINGS.length, true) & SENSOR_MASK;
       view.session = true;
       view.config = config;
       showConfig();
@@ -491,9 +525,10 @@ setInterval(() => {
   if (view.linked && stopStream && performance.now() - view.lastBytes > 4000) stopStream();
 }, 1000);
 
-/** Ask FastShaders to change the node: a filter `[field, value]`, or the
- *  sockets `[ASK_SOCKETS, mask in three bytes]`. Whole numbers of a fixed
- *  length, nothing else. The page shows the change once the app's CONFIG
+/** Ask FastShaders to change the node: a filter `[field, value]`, the
+ *  sockets `[ASK_SOCKETS, mask in three bytes]` or the sensors
+ *  `[ASK_SENSORS, mask of the sensors left out in four bytes]`. Whole numbers
+ *  of a fixed length, nothing else. The page shows the change once the app's CONFIG
  *  frame confirms it. */
 let asked = 0;
 async function ask(bytes) {
@@ -793,7 +828,7 @@ function buildOutputs(band, set) {
     canvas.setAttribute('aria-valuemax', '1');
     cell.append(name, canvas, value);
     grid.append(cell);
-    const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color, tick, el: cell };
+    const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color, tick, el: cell, name, hint: name.title };
     sizeCell(entry);
     cells.push(entry);
     band.cells.push(entry);
@@ -828,23 +863,70 @@ function askSockets() {
   ask([ASK_SOCKETS, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255]);
 }
 
-/** A sensor: its name, how well it sits, its trace and the trace's scale. */
+/** What a sensor tick does, and why X1–X6 have none that moves. */
+const USE_HINT = t('Use this sensor: the outputs are made from it. Its trace and its health are shown either way.');
+const EXTRA_HINT = t('X1–X6 feed no output, so there is nothing to switch.');
+/** Why an output's cell is grey. */
+const UNUSED_HINT = t('None of the sensors this output is made from is used, so it reads 0.');
+
+/** Ask for the sensors the ticks leave out: one request, so one undo step. */
+function askSensors() {
+  let off = 0;
+  for (const row of rows) if (row.choosable && !row.use.checked) off |= 1 << row.trace;
+  ask([ASK_SENSORS, off & 255, (off >> 8) & 255, (off >> 16) & 255, (off >>> 24) & 255]);
+}
+
+/** A sensor row unticked is a thin line with no trace (or back). True when
+ *  it changed, so the rows are fitted again. */
+function setOff(row, off) {
+  if (row.off === off) return false;
+  row.off = off;
+  row.el.classList.toggle('off', off);
+  if (hover && hover.plot === row.plot) hover = null;
+  stale = true;
+  return true;
+}
+
+/** A sensor tick changed here: the row, its band and the outputs at once,
+ *  then the request; the next CONFIG frame says what is in force. */
+function sensorsTicked(band) {
+  countSensors(band);
+  showUnused();
+  fit();
+  askSensors();
+}
+
+/** A sensor: its tick, its name, how well it sits, its trace and the
+ *  trace's scale. The name is the row's button; the tick is not part of it. */
 function buildRow(band, trace) {
-  const row = { trace, name: NAMES[trace], group: band.group, band, scale: null, status: null };
+  const row = { trace, name: NAMES[trace], group: band.group, band, scale: null, status: null, off: false };
+  row.choosable = (SENSOR_MASK & (1 << trace)) !== 0;
   row.el = el('div', 'srow');
-  row.el.tabIndex = 0;
-  row.el.setAttribute('role', 'button');
-  row.el.setAttribute('aria-pressed', 'false');
-  row.el.setAttribute('aria-label', row.name);
+  row.use = el('input');
+  row.use.type = 'checkbox';
+  row.use.disabled = true;
+  row.use.title = row.choosable ? USE_HINT : EXTRA_HINT;
+  row.use.setAttribute('aria-label', t('Use sensor') + ' ' + row.name);
+  // A tick is not a pick: the row's click opens the details, the tick's does not.
+  row.use.addEventListener('click', (event) => event.stopPropagation());
+  row.use.addEventListener('change', () => {
+    setOff(row, !row.use.checked);
+    sensorsTicked(band);
+  });
   const name = el('span', 'name', row.name), canvas = el('canvas');
   name.title = t('Numbers and a larger trace');
+  name.tabIndex = 0;
+  name.setAttribute('role', 'button');
+  name.setAttribute('aria-pressed', 'false');
+  name.setAttribute('aria-label', row.name);
+  row.nameEl = name;
   row.glyph = el('span', 'ic');
   row.scaleEl = el('span', 'scale');
-  row.el.append(name, row.glyph, canvas, row.scaleEl);
+  row.el.append(row.use, name, row.glyph, canvas, row.scaleEl);
   row.plot = new Plot(canvas, row);
   row.el.addEventListener('click', () => pick(picked === row ? null : row));
-  row.el.addEventListener('keydown', (event) => {
-    if (event.target !== row.el) return;
+  name.addEventListener('keydown', (event) => {
+    if (event.target !== name) return;
     if (event.key === 'Enter' || event.key === ' ') {
       // Space on a row picks it; everywhere else it pauses.
       event.preventDefault();
@@ -855,7 +937,7 @@ function buildRow(band, trace) {
       const next = open[open.indexOf(row) + (event.key === 'ArrowDown' ? 1 : -1)];
       if (!next) return;
       event.preventDefault();
-      next.el.focus();
+      next.nameEl.focus();
       if (picked) pick(next);
     }
   });
@@ -866,6 +948,22 @@ function buildRow(band, trace) {
 const bands = GROUPS.map((group) => {
   // The extra inputs feed no output: their rows start folded away.
   const band = { group, closed: group.id === 'extra', rows: [], cells: [], sockTick: null, sockCount: null };
+  // The band's sensor tick: all, none or some of its sensors used.
+  band.useTick = el('input');
+  band.useTick.type = 'checkbox';
+  band.useTick.disabled = true;
+  band.useTick.title = group.id === 'extra' ? EXTRA_HINT : t('Use all or none of this group’s sensors.');
+  band.useTick.setAttribute('aria-label', band.useTick.title);
+  // Some or none: all on. All: all off.
+  band.useTick.addEventListener('change', () => {
+    const free = band.rows.filter((row) => row.choosable && !row.use.disabled);
+    const on = !free.every((row) => row.use.checked);
+    for (const row of free) {
+      row.use.checked = on;
+      setOff(row, !on);
+    }
+    sensorsTicked(band);
+  });
   band.el = el('section', 'group');
   band.el.setAttribute('aria-label', said(group.label));
   band.head = el('div', 'ghead');
@@ -875,7 +973,7 @@ const bands = GROUPS.map((group) => {
   swatch.style.background = 'var(--' + group.color + ')';
   band.fold.append(band.arrow, swatch, el('b', null, said(group.label)));
   band.sum = el('span', 'sum');
-  ident.append(band.fold, band.sum);
+  ident.append(band.useTick, band.fold, band.sum);
   const controls = el('span', 'gctl');
   controls.setAttribute('role', 'group');
   controls.setAttribute('aria-label', t('Filters'));
@@ -907,6 +1005,10 @@ const bands = GROUPS.map((group) => {
   return band;
 });
 
+/** Each trace's row. */
+const ROW_AT = [];
+for (const row of rows) ROW_AT[row.trace] = row;
+
 function setClosed(band, closed) {
   band.closed = closed;
   band.el.classList.toggle('closed', closed);
@@ -919,7 +1021,7 @@ function setClosed(band, closed) {
 // One time axis for every row, under the traces.
 const ticks = el('div', 'ticks'), axis = el('div', 'axis');
 axis.title = TRACES_HINT;
-axis.append(el('span'), el('span'), ticks, el('span', 'pad'));
+axis.append(el('span'), el('span'), el('span'), ticks, el('span', 'pad'));
 main.append(axis);
 function showAxis() {
   ticks.textContent = '';
@@ -1080,7 +1182,7 @@ function showPicked() {
 function pick(row) {
   if (picked) {
     picked.el.classList.remove('sel');
-    picked.el.setAttribute('aria-pressed', 'false');
+    picked.nameEl.setAttribute('aria-pressed', 'false');
   }
   // The details take their room from the list: keep the picked row in sight.
   reveal = !!row && !picked;
@@ -1089,7 +1191,7 @@ function pick(row) {
   insp.hidden = !row;
   if (row) {
     row.el.classList.add('sel');
-    row.el.setAttribute('aria-pressed', 'true');
+    row.nameEl.setAttribute('aria-pressed', 'true');
     showPicked();
   }
   bigScale.textContent = row ? scaleText(row) : '';
@@ -1102,7 +1204,7 @@ function unpick() {
   if (!row) return;
   const held = insp.contains(document.activeElement) || document.activeElement === document.body;
   pick(null);
-  if (held) row.el.focus();
+  if (held) row.nameEl.focus();
 }
 closeBtn.addEventListener('click', unpick);
 
@@ -1145,21 +1247,63 @@ function showHealth() {
     row.glyph.textContent = status ? status[0] : '';
     row.glyph.className = status ? 'ic ' + status[1] : 'ic';
     row.glyph.title = status ? said(status[2]) + ': ' + said(status[3]) : '';
-    row.el.setAttribute('aria-label', status ? row.name + ', ' + said(status[2]) : row.name);
+    row.nameEl.setAttribute('aria-label', status ? row.name + ', ' + said(status[2]) : row.name);
   }
-  // A band says how many of its sensors are in trouble, folded or not.
-  for (const band of bands) {
-    const lines = [];
-    band.sum.textContent = '';
-    for (const kind of ['warn', 'crit']) {
-      const bad = band.rows.filter((row) => row.status && row.status[1] === kind);
-      if (!bad.length) continue;
-      band.sum.append(el('span', 'ic ' + kind, bad[0].status[0]), document.createTextNode(String(bad.length)));
-      for (const row of bad) lines.push(row.name + ': ' + said(row.status[2]));
-    }
-    band.sum.title = lines.join('\n');
-  }
+  for (const band of bands) countSensors(band);
   showPicked();
+}
+
+/** A band's head: its sensor tick (all, none or some, a dash), how many of
+ *  its sensors are used, and how many of the used ones are in trouble —
+ *  folded or not. An unused sensor keeps its own mark on its row. */
+function countSensors(band) {
+  const known = !!view.config;
+  const choosable = band.rows.filter((row) => row.choosable);
+  const used = choosable.filter((row) => row.use.checked).length, all = choosable.length;
+  band.useTick.checked = known && all > 0 && used === all;
+  band.useTick.indeterminate = known && used > 0 && used < all;
+  band.useTick.disabled = choosable.every((row) => row.use.disabled);
+  const lines = [];
+  band.sum.textContent = '';
+  if (all) {
+    band.sum.append(document.createTextNode((known ? used : '–') + '/' + all));
+    if (known) lines.push(t('{n} of {m} sensors are used').replace('{n}', String(used)).replace('{m}', String(all)));
+  }
+  for (const kind of ['warn', 'crit']) {
+    const bad = band.rows.filter((row) => !row.off && row.status && row.status[1] === kind);
+    if (!bad.length) continue;
+    band.sum.append(el('span', 'ic ' + kind, bad[0].status[0]), document.createTextNode(String(bad.length)));
+    for (const row of bad) lines.push(row.name + ': ' + said(row.status[2]));
+  }
+  band.sum.title = lines.join('\n');
+}
+
+/** Each sensor tick from the last CONFIG frame: used unless the node leaves
+ *  it out. Nothing is ticked while nothing says what the node uses. */
+function showSensors(live) {
+  let moved = false;
+  for (const row of rows) {
+    const used = !!view.config && (view.sensorsOff & (1 << row.trace)) === 0;
+    row.use.checked = row.choosable && used;
+    row.use.disabled = !live || !row.choosable;
+    if (setOff(row, row.choosable && !!view.config && !used)) moved = true;
+  }
+  for (const band of bands) countSensors(band);
+  showUnused();
+  if (moved) fit();
+}
+
+/** An output none of whose sensors is ticked reads 0: its cell is grey and
+ *  its name says why. */
+function showUnused() {
+  const config = view.config;
+  const region = config ? REGION_TRACES[config[1 + SET_EEG_REGION]] || REGION_TRACES[0] : null;
+  for (const cell of cells) {
+    const traces = OUTPUT_TRACES[cell.at] || region;
+    const unused = !!config && !traces.some((trace) => ROW_AT[trace].use.checked);
+    cell.el.classList.toggle('unused', unused);
+    cell.name.title = cell.hint + (unused ? '\n' + UNUSED_HINT : '');
+  }
 }
 
 /** A band's sockets tick: on, off or some (a dash), and the count beside it. */
@@ -1196,6 +1340,7 @@ function showConfig() {
     if (config) select.value = String(config[1 + field]);
   });
   showSockets(live);
+  showSensors(live);
   for (const band of bands) {
     const note = traceNote(band.group);
     band.note.textContent = note;
@@ -1264,7 +1409,7 @@ let frame = 0;
 function loop() {
   if (stale) {
     stale = false;
-    for (const row of rows) if (!row.band.closed) row.plot.draw();
+    for (const row of rows) if (!row.band.closed && !row.off) row.plot.draw();
     if (picked) big.draw();
     showTip();
   }

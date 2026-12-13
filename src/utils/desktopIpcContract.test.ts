@@ -943,20 +943,38 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(args![1]).toContain('rename_all = "camelCase"');
     const fields = [...args![2].matchAll(/^\s*(\w+): String,/gm)].map((m) => m[1]);
     const masks = [...args![2].matchAll(/^\s*(\w+): u32,/gm)].map((m) => m[1]);
-    // Nothing else: a field is a vocabulary string or an output mask.
+    // Nothing else: a field is a vocabulary string or a mask.
     expect([...args![2].matchAll(/^\s*(\w+):/gm)]).toHaveLength(fields.length + masks.length);
     const toCamel = (f: string) => f.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
     const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50', wired: 0 };
     expect([...fields, ...masks].map(toCamel).sort()).toEqual(Object.keys(sample).sort());
-    expect(masks.map(toCamel).sort()).toEqual(['shown', 'wired']);
+    expect(masks.map(toCamel).sort()).toEqual(['sensorsOff', 'shown', 'wired']);
     // Every string is decoded through its enum, none is used as text, and
-    // every mask keeps no bit past the outputs.
+    // every mask keeps no bit past its table: the outputs, or the sensors an
+    // output is made from.
     const decode = /fn decode\(args: &ConfigArgs\) -> Self \{([\s\S]*?)\n    \}/.exec(galeaRs);
     expect(decode).not.toBeNull();
     for (const f of fields) expect(decode![1], f).toMatch(new RegExp(String.raw`::decode\(&args\.${f}\)`));
-    for (const f of masks) expect(decode![1], f).toContain(`${f}: args.${f} & OUTPUT_MASK,`);
+    for (const f of masks) {
+      const table = f === 'sensors_off' ? 'SENSOR_MASK' : 'OUTPUT_MASK';
+      expect(decode![1], f).toContain(`${f}: args.${f} & ${table},`);
+    }
     expect(galeaRs).toContain('const OUTPUT_MASK: u32 = (1 << OUTPUT_COUNT) - 1;');
     expect(galea.GALEA_OUTPUT_MASK).toBe(2 ** galea.GALEA_OUTPUTS.length - 1);
+    // The sensors: every trace but X1–X6, the page's trace order on both sides.
+    expect(galeaRs).toContain('const SENSOR_MASK: u32 = ((1 << TRACE_COUNT) - 1) & !(0x3f << EXTRA_FIRST_CHANNEL);');
+    expect(rustConst('TRACE_COUNT', 'usize')).toBe(galea.GALEA_SENSORS.length);
+    expect(rustConst('EXTRA_FIRST_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('x1'));
+    expect(rustConst('TRACE_PPG', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('ppg'));
+    expect(rustConst('TRACE_EDA', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('eda'));
+    expect(rustConst('TRACE_GYRO', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('gyro'));
+    expect(rustConst('EOG_H_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('eog_h'));
+    expect(rustConst('EOG_V_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('eog_v'));
+    expect(rustConst('EEG_FIRST_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('f1'));
+    const emg = /const EMG_CHANNELS: \[usize; 6\] = \[([^\]]*)\];/.exec(galeaRs);
+    expect(emg![1].split(',').map((n) => Number(n.trim()))).toEqual(
+      ['emg1', 'emg2', 'emg3', 'emg4', 'emg5', 'emg6'].map((id) => galea.GALEA_SENSORS.indexOf(id as galea.GaleaSensor)),
+    );
   });
 
   it('the frame tags, states, end reasons and the port are the same on both sides', () => {
@@ -1044,8 +1062,9 @@ describe('the Galea bridge (galea.rs)', () => {
     );
     expect(camel).toEqual([...galea.GALEA_SETTING_FIELDS]);
     // A request is its bytes behind the tag, as `valid_ask` passed them; the
-    // longest and the sockets kind are the same number on both sides.
+    // longest, the sockets kind and the sensors kind are the same number on both sides.
     expect(rustConst('ASK_SOCKETS', 'u8')).toBe(galea.GALEA_ASK_SOCKETS);
+    expect(rustConst('ASK_SENSORS', 'u8')).toBe(galea.GALEA_ASK_SENSORS);
     expect(rustConst('MAX_ASK_BYTES', 'usize')).toBe(galea.GALEA_ASK_MAX_BYTES);
     expect(shipped).toMatch(
       /fn setting_frame\(ask: &\[u8\]\) -> Vec<u8> \{\s*let mut frame = Vec::with_capacity\(1 \+ MAX_ASK_BYTES\);\s*frame\.push\(FRAME_SETTING\);\s*frame\.extend_from_slice\(ask\);\s*frame\s*\}/,
