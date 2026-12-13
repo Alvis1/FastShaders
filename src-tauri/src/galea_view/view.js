@@ -1050,6 +1050,7 @@ function buildBand(band, controls) {
   band.bandAt = g;
   band.editing = false;  // the fields were opened here, by "Custom band…"
   band.typed = false;    // the fields hold text not yet checked
+  band.asked = false;    // a band typed here is asked for, not yet confirmed
   band.mark = el('span', 'mark');
   band.mark.title = t('Changed from the default');
   band.reset = el('button', 'reset', '↺');
@@ -1058,6 +1059,7 @@ function buildBand(band, controls) {
   band.reset.addEventListener('click', () => {
     band.editing = false;
     band.typed = false;
+    band.asked = false;
     askBand(g, [0, 0]);
   });
   const field = FILTER_SETTING.get(band.group.id);
@@ -1134,12 +1136,16 @@ function commitBand(band) {
   // The group's own band typed in is the fields' work undone: they close.
   const own = sameBand([low, high], BAND_PRESETS[g]);
   if (own) band.editing = false;
+  band.asked = !own;
   askBand(g, own ? [0, 0] : [low, high]);
 }
 
 /** A group's band controls from the last CONFIG frame. */
 function showBand(band, live) {
   const g = band.bandAt, chosen = !!view.config && !isOwn(view.bands[g]);
+  // The band typed here is in force: the fields stay because it is chosen,
+  // and close when anything (↺, the app's undo, the node's Reset) ends it.
+  if (chosen && band.asked) band.asked = band.editing = false;
   band.mark.hidden = !chosen;
   band.reset.hidden = !chosen;
   band.reset.disabled = !live;

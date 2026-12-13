@@ -498,6 +498,14 @@ describe('the signal page chooses a band per group', () => {
     expect(CODE).toContain('askBand(g, [0, 0]);');
     expect(CODE).toMatch(/const ok = low !== null && high !== null && validBand\(g, \[low, high\]\);[\s\S]{0,400}if \(!ok\) return;/);
   });
+
+  it('fields opened by "Custom band…" close once the band typed there is confirmed, so an undo in the app closes them', () => {
+    // Run 6 in the desktop window (2026-12-13): the app's undo put EEG back to
+    // its own band and the fields stayed open on "1–40" with no dot or ↺.
+    expect(CODE).toContain('band.asked = !own;');
+    expect(CODE).toMatch(/function showBand\(band, live\) \{\s*const g = band\.bandAt, chosen = [^\n]+\n(?:\s*\/\/[^\n]*\n)*\s*if \(chosen && band\.asked\) band\.asked = band\.editing = false;/);
+    expect(CODE).toContain('band.bandBox.hidden = !(chosen || band.editing);');
+  });
 });
 
 describe('the signal page\'s Latvian', () => {
