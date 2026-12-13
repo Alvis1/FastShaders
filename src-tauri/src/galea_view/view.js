@@ -9,8 +9,10 @@
  * the window allows, so the whole list is in sight where it can be.
  *
  * It may ask for one of the Galea node's six filter settings to change, with
- * two bytes, or for the node's unwired sockets to be shown or hidden, with
- * four; FastShaders decides. It can start nothing, remove no wire and reach
+ * two bytes, for the node's unwired sockets to be shown or hidden, with four,
+ * for the sensors its outputs are made from, with five, or for a group's
+ * frequency band, with six; FastShaders decides. It can start nothing, remove
+ * no wire and reach
  * nothing else: the page's policy allows its own two files and its own
  * server. What is folded or picked here is this page's alone and is
  * forgotten with it.
@@ -45,13 +47,13 @@ const LV = {
   "Mains": "Elektrotīkls",
   "Smoothing": "Gludināšana",
   "Range": "Diapazons",
-  "1–40 Hz + blink removal": "1–40 Hz + mirkšķu noņemšana",
+  "{band} + blink removal": "{band} + mirkšķu noņemšana",
   "All": "Visi",
   "Frontal": "Pieres",
   "Central": "Centrālais",
   "Parietal": "Paura",
   "Occipital": "Pakauša",
-  "20–120 Hz envelope": "20–120 Hz apliecēja",
+  "{band} envelope": "{band} apliecēja",
   "On-off": "Ieslēgts/izslēgts",
   "Off": "Izslēgts",
   "Light smoothing": "Viegla",
@@ -83,8 +85,16 @@ const LV = {
   "Pulse (PPG)": "Pulss (PPG)",
   "EDA (skin conductance)": "EDA (ādas vadītspēja)",
   "Head motion": "Galvas kustība",
-  "10 Hz low-pass": "10 Hz zemfrekvenču filtrs",
-  "3 Hz low-pass": "3 Hz zemfrekvenču filtrs",
+  "{hz} Hz low-pass": "{hz} Hz zemfrekvenču filtrs",
+  "Custom: {band}": "Sava josla: {band}",
+  "Custom band…": "Sava frekvenču josla…",
+  "Frequency band": "Frekvenču josla",
+  "From, Hz": "No, Hz",
+  "To, Hz": "Līdz, Hz",
+  "From 0 to {top} Hz, at least 1 Hz apart, one decimal at most": "No 0 līdz {top} Hz, robežas vismaz 1 Hz attālumā, ne vairāk kā viens cipars aiz punkta",
+  "Changed from the default": "Atšķiras no noklusējuma",
+  "Back to the default band": "Atpakaļ uz noklusējuma joslu",
+  "Its frequencies are outside the EEG band, so it reads close to 0.": "Tās frekvences ir ārpus EEG joslas, tāpēc tā rāda gandrīz 0.",
   "mains {n} Hz removed": "bez {n} Hz tīkla dūkoņas",
   "raw, offset removed for display": "nefiltrēts, nobīde noņemta tikai attēlošanai",
   "Theta": "Tēta",
@@ -166,7 +176,8 @@ const FRAME_BYTES = new Map([
   [FRAME_SIGNALS, 1 + 8 * TRACE_COUNT],
   [FRAME_QUALITY, 1 + 4 * QUALITY_FIELDS * EXG_COUNT],
   [FRAME_RAW, 1 + 8 * EXG_COUNT],
-  [FRAME_CONFIG, 20],
+  // The source, the six settings, three masks and five bands.
+  [FRAME_CONFIG, 40],
   [FRAME_IDLE, 1],
 ]);
 const STATE_SEARCHING = 1, STATE_CONNECTING = 2, STATE_STREAMING = 3, STATE_SILENT = 4;
@@ -177,16 +188,39 @@ const ASK_SOCKETS = 16;
 /** The first byte of a request for the sensors the outputs are made from:
  *  galea.rs `ASK_SENSORS`. Four bytes follow, the sensors left OUT. */
 const ASK_SENSORS = 17;
+/** The first byte of a request for one group's band: galea.rs `ASK_BAND`.
+ *  The group's place in BAND_GROUPS follows, then the lower and the upper
+ *  edge in tenths of a hertz, two bytes each, low byte first; 0, 0 is the
+ *  group's own band. */
+const ASK_BAND = 18;
+/** The groups with a band, in a band request's and a CONFIG frame's order,
+ *  each one's own band and its highest upper edge, all in tenths of a hertz
+ *  (galea.rs `BAND_GROUPS`, `BAND_PRESETS`, `BAND_TOPS`). */
+const BAND_GROUPS = ['eeg', 'emg', 'eog', 'eda', 'pulse'];
+const BAND_PRESETS = [[10, 400], [200, 1200], [0, 100], [0, 30], [5, 40]];
+const BAND_TOPS = [1200, 1200, 1200, 200, 200];
+/** A band is at least 1 Hz wide: galea.rs `BAND_MIN_WIDTH`. */
+const BAND_MIN_WIDTH = 10;
+/** On their way to this page the EOG traces also lose their electrode offset,
+ *  below this many tenths of a hertz: galea.rs `EOG_VIEW_HZ`. */
+const EOG_VIEW_TENTHS = 3;
+/** Delta to Gamma's own bands, in hertz: galea.rs `BANDS`. A chosen EEG band
+ *  does not move them. */
+const EEG_OUTPUT_BANDS = [[1, 4], [4, 8], [8, 13], [13, 30], [30, 40]];
+/** The option of a filter control that opens the band fields. */
+const CUSTOM = 'custom';
 /** Every sensor an output is made from, a bit per trace in a SIGNALS frame's
  *  order: all but X1–X6 (galea.rs `SENSOR_MASK`). */
 const SENSOR_MASK = 0x703ffff;
 const SOURCE_SIMULATED = 1;
 /** The six settings in a CONFIG frame's order, each with its choices in its
  *  vocabulary's order (galea.rs `SETTING_SIZES`). */
+// `{band}` is the group's band in force (`bandWords`): 1–40 Hz and 20–120 Hz
+// unless a band was chosen.
 const SETTINGS = [
-  { label: T('EEG filter'), options: [T('1–40 Hz + blink removal'), '1–40 Hz'] },
+  { label: T('EEG filter'), options: [T('{band} + blink removal'), '{band}'] },
   { label: T('EEG region'), options: [T('All'), T('Frontal'), T('Central'), T('Parietal'), T('Occipital')] },
-  { label: T('EMG filter'), options: [T('20–120 Hz envelope'), T('On-off')] },
+  { label: T('EMG filter'), options: [T('{band} envelope'), T('On-off')] },
   { label: T('Mains'), options: ['50 Hz', '60 Hz', T('Off')] },
   { label: T('Smoothing'), options: [T('Off'), T('Light smoothing'), T('Medium'), T('Heavy')] },
   { label: T('Range'), options: ['0–1', T('Raw units')] },
@@ -195,6 +229,9 @@ const SET_EEG_FILTER = 0, SET_EEG_REGION = 1, SET_EMG_MODE = 2, SET_MAINS = 3, S
 /** The band a setting's control sits in. The other three settings act on the
  *  whole stream and sit in the top bar. */
 const SETTING_BAND = new Map([[SET_EEG_FILTER, 'eeg'], [SET_EEG_REGION, 'eeg'], [SET_EMG_MODE, 'emg']]);
+/** The setting whose control is also its group's band control. A group with
+ *  a band and none of these gets a band control of its own. */
+const FILTER_SETTING = new Map([['eeg', SET_EEG_FILTER], ['emg', SET_EMG_MODE]]);
 const MAINS_HZ = [50, 60, 0];
 /** "Light" alone would be a lamp; the smoothing preset is shown by this word. */
 const SHOWN_AS = new Map([[T('Light smoothing'), LANG === 'lv' ? 'Viegla' : 'Light']]);
@@ -228,21 +265,22 @@ const NAMES = [
   'PPG', 'EDA', 'Gyro',
 ];
 /** The bands, top to bottom: a signal group's sensors, and how they are drawn.
- *  `filter` is what the Filtered trace went through; `exg` marks electrode
- *  channels, which also have a raw trace and health numbers. */
+ *  `filter` is what the Filtered trace went through, for a group with no
+ *  frequency band of its own (a group with one: its band, `filterWords`);
+ *  `exg` marks electrode channels, which also have a raw trace and health
+ *  numbers. */
 const GROUPS = [
-  { id: 'eeg', label: T('EEG (brain)'), color: 's1', min: 10, unit: 'µV', mode: 'centred', filter: '1–40 Hz', exg: true, traces: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
-  { id: 'emg', label: T('EMG (facial muscles)'), color: 's2', min: 10, unit: 'µV', mode: 'centred', filter: '20–120 Hz', exg: true, traces: [0, 1, 2, 3, 6, 7] },
-  { id: 'eog', label: T('EOG (eyes)'), color: 's3', min: 25, unit: 'µV', mode: 'centred', filter: '0.3–10 Hz', exg: true, traces: [4, 5] },
-  { id: 'eda', label: T('EDA (skin conductance)'), color: 's4', min: 0.1, unit: 'µS', mode: 'range', filter: T('3 Hz low-pass'), exg: false, traces: [25] },
-  { id: 'pulse', label: T('Pulse (PPG)'), color: 's5', min: 2, unit: '', mode: 'centred', filter: '0.5–4 Hz', exg: false, traces: [24] },
+  { id: 'eeg', label: T('EEG (brain)'), color: 's1', min: 10, unit: 'µV', mode: 'centred', exg: true, traces: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+  { id: 'emg', label: T('EMG (facial muscles)'), color: 's2', min: 10, unit: 'µV', mode: 'centred', exg: true, traces: [0, 1, 2, 3, 6, 7] },
+  { id: 'eog', label: T('EOG (eyes)'), color: 's3', min: 25, unit: 'µV', mode: 'centred', exg: true, traces: [4, 5] },
+  { id: 'eda', label: T('EDA (skin conductance)'), color: 's4', min: 0.1, unit: 'µS', mode: 'range', exg: false, traces: [25] },
+  { id: 'pulse', label: T('Pulse (PPG)'), color: 's5', min: 2, unit: '', mode: 'centred', exg: false, traces: [24] },
   { id: 'motion', label: T('Head motion'), color: 's6', min: 20, unit: '°/s', mode: 'zero', filter: '', exg: false, traces: [26] },
   { id: 'extra', label: T('Extra inputs X1–X6'), color: 'ink2', min: 10, unit: 'µV', mode: 'centred', filter: '20–120 Hz', exg: true, traces: [18, 19, 20, 21, 22, 23] },
 ];
-/** The outputs in a VALUES frame's order, by the band that shows them.
- *  `note` is the fixed filter of a group that has no filter setting. */
+/** The outputs in a VALUES frame's order, by the band that shows them. */
 const OUTPUT_GROUPS = [
-  { id: 'eeg', note: '', outputs: [
+  { id: 'eeg', outputs: [
     ['Delta', T('share of 1–4 Hz power; also movement')],
     [T('Theta'), T('share of 4–8 Hz power')],
     [T('Alpha'), T('8–13 Hz; rises when you close your eyes')],
@@ -250,25 +288,25 @@ const OUTPUT_GROUPS = [
     ['Gamma', T('30–40 Hz; picks up muscle noise too')],
     [T('Engagement'), T('beta / (alpha + theta)')],
   ] },
-  { id: 'emg', note: '', outputs: [
+  { id: 'emg', outputs: [
     ['EMG', T('the strongest site: clench your jaw, raise your brows')],
     ['EMG 1', 1], ['EMG 2', 2], ['EMG 3', 3], ['EMG 4', 4], ['EMG 5', 5], ['EMG 6', 6],
   ] },
-  { id: 'eog', note: T('10 Hz low-pass'), outputs: [
+  { id: 'eog', outputs: [
     [T('Blink'), T('a short pulse that fades')],
     ['EOG H', T('left and right; rests at the middle')],
     ['EOG V', T('up and down; rests at the middle')],
   ] },
-  { id: 'eda', note: T('3 Hz low-pass'), outputs: [
+  { id: 'eda', outputs: [
     [T('EDA level'), T('slow arousal level, over minutes')],
     [T('EDA response'), T('a startle or a deep breath: a bump after 1–3 s')],
   ] },
-  { id: 'pulse', note: '0.5–4 Hz', outputs: [
+  { id: 'pulse', outputs: [
     [T('Heart rate'), T('40–180 beats a minute')],
     [T('Beat'), T('a pulse on every heartbeat')],
     [T('Beat phase'), T('ramps from 0 to 1 between beats')],
   ] },
-  { id: 'motion', note: '', outputs: [
+  { id: 'motion', outputs: [
     [T('Motion'), T('turn or nod your head')],
   ] },
 ];
@@ -338,6 +376,7 @@ const view = {
   shown: 0,             // the outputs the node shows, a mask
   wired: 0,             // the outputs that carry a wire, a mask
   sensorsOff: 0,        // the sensors the outputs are not made from, a mask
+  bands: BAND_GROUPS.map(() => [0, 0]), // each group's band in tenths of a hertz; [0, 0] its own
   quality: null,        // per EXG channel [status, offset, raw, filtered, share]
   raw: false,
   paused: false,
@@ -453,6 +492,11 @@ function onFrame(tag, data) {
       view.shown = data.getUint32(2 + SETTINGS.length, true) & OUTPUT_MASK;
       view.wired = data.getUint32(6 + SETTINGS.length, true) & OUTPUT_MASK;
       view.sensorsOff = data.getUint32(10 + SETTINGS.length, true) & SENSOR_MASK;
+      // A band no group may run under, or a group's own spelt out, is its own.
+      view.bands = BAND_GROUPS.map((_, g) => {
+        const band = [data.getUint16(14 + SETTINGS.length + 4 * g, true), data.getUint16(16 + SETTINGS.length + 4 * g, true)];
+        return validBand(g, band) && !sameBand(band, BAND_PRESETS[g]) ? band : [0, 0];
+      });
       view.session = true;
       view.config = config;
       showConfig();
@@ -526,9 +570,10 @@ setInterval(() => {
 }, 1000);
 
 /** Ask FastShaders to change the node: a filter `[field, value]`, the
- *  sockets `[ASK_SOCKETS, mask in three bytes]` or the sensors
- *  `[ASK_SENSORS, mask of the sensors left out in four bytes]`. Whole numbers
- *  of a fixed length, nothing else. The page shows the change once the app's CONFIG
+ *  sockets `[ASK_SOCKETS, mask in three bytes]`, the sensors
+ *  `[ASK_SENSORS, mask of the sensors left out in four bytes]` or a band
+ *  `[ASK_BAND, group, two edges in two bytes each]`. Whole numbers of a fixed
+ *  length, nothing else. The page shows the change once the app's CONFIG
  *  frame confirms it. */
 let asked = 0;
 async function ask(bytes) {
@@ -574,13 +619,57 @@ winSelect.title = t('Time window');
 for (const seconds of [5, 10, 20]) winSelect.append(new Option(seconds + ' s', String(seconds)));
 winSelect.value = '10';
 
+// ------------------------------------------------------------------ bands of frequencies
+/** Whether `[low, high]` (tenths of a hertz) is a band group `g` may run
+ *  under: whole numbers inside its range, at least 1 Hz wide (galea.rs
+ *  `valid_band`). */
+const validBand = (g, [low, high]) =>
+  Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= BAND_TOPS[g] && low + BAND_MIN_WIDTH <= high;
+const sameBand = (a, b) => a[0] === b[0] && a[1] === b[1];
+const isOwn = (band) => band[0] === 0 && band[1] === 0;
+/** Tenths of a hertz as text: 5 is `0.5`, 400 is `40`. */
+const hzText = (tenths) => (tenths % 10 ? (tenths / 10).toFixed(1) : String(tenths / 10));
+/** A band in words: `8 Hz low-pass` with no lower edge, else `2–30 Hz`. */
+function rangeWords([low, high]) {
+  return low === 0 ? t('{hz} Hz low-pass').replace('{hz}', hzText(high)) : hzText(low) + '–' + hzText(high) + ' Hz';
+}
+/** Group `g`'s band in force: the node's, or its own. */
+const bandInForce = (g) => (isOwn(view.bands[g]) ? BAND_PRESETS[g] : view.bands[g]);
+/** What group `g`'s band is called: its own band's words, or `Custom: …`. */
+function bandWords(g) {
+  return isOwn(view.bands[g]) ? rangeWords(BAND_PRESETS[g]) : t('Custom: {band}').replace('{band}', rangeWords(view.bands[g]));
+}
+/** What a group's Filtered trace went through on its way here. */
+function filterWords(group) {
+  const g = BAND_GROUPS.indexOf(group.id);
+  if (g < 0) return group.filter ? said(group.filter) : '';
+  const [low, high] = bandInForce(g);
+  return rangeWords([group.id === 'eog' ? Math.max(low, EOG_VIEW_TENTHS) : low, high]);
+}
+/** Tenths of a hertz from a field: `2`, `0.5`, `2,5` (one decimal at most), or null. */
+function tenths(text) {
+  const m = /^(\d{1,3})(?:[.,](\d))?$/.exec(text.trim());
+  return m ? Number(m[1]) * 10 + (m[2] ? Number(m[2]) : 0) : null;
+}
+/** Ask for group `g`'s band, [0, 0] for its own: one request, so one undo step. */
+function askBand(g, [low, high]) {
+  ask([ASK_BAND, g, low & 255, low >> 8, high & 255, high >> 8]);
+}
+
+/** A setting's option as its control shows it: `{band}` is its group's band. */
+function optionText(field, value) {
+  const text = shown(SETTINGS[field].options[value]), g = BAND_GROUPS.indexOf(SETTING_BAND.get(field));
+  return g < 0 ? text : text.replace('{band}', bandWords(g));
+}
+
 /** One control per setting, in a CONFIG frame's order. */
 const selects = SETTINGS.map((setting, field) => {
   const select = el('select');
   select.title = SETTINGS_HINT;
-  setting.options.forEach((option, value) => select.append(new Option(shown(option), String(value))));
+  setting.options.forEach((_, value) => select.append(new Option(optionText(field, value), String(value))));
   select.disabled = true;
   select.addEventListener('change', () => {
+    if (select.value === CUSTOM) { openBand(SETTING_BAND.get(field)); return; }
     const value = Number(select.value);
     if (Number.isInteger(value) && value >= 0 && value < setting.options.length) ask([field, value]);
   });
@@ -774,7 +863,8 @@ function scaleText(row) {
 function traceNote(group) {
   if (view.raw && group.exg) return t('raw, offset removed for display');
   const parts = [];
-  if (group.filter) parts.push(said(group.filter));
+  const filter = filterWords(group);
+  if (filter) parts.push(filter);
   const hz = group.exg && view.config ? MAINS_HZ[view.config[1 + SET_MAINS]] : 0;
   if (hz) parts.push(t('mains {n} Hz removed').replace('{n}', String(hz)));
   return parts.join(' · ');
@@ -809,7 +899,7 @@ function buildOutputs(band, set) {
   const grid = el('div', 'outs');
   grid.setAttribute('role', 'group');
   grid.setAttribute('aria-label', t('Outputs'));
-  if (set.note) grid.title = said(set.note);
+  band.outs = grid;
   // As wide as its cells in one row (view.css `.outs`): the cells stay on
   // the head line while it has that much room, and go under it when not.
   grid.style.flexBasis = (set.outputs.length * CELL_W + (set.outputs.length - 1) * CELL_GAP) + 'px';
@@ -868,6 +958,7 @@ const USE_HINT = t('Use this sensor: the outputs are made from it. Its trace and
 const EXTRA_HINT = t('X1–X6 feed no output, so there is nothing to switch.');
 /** Why an output's cell is grey. */
 const UNUSED_HINT = t('None of the sensors this output is made from is used, so it reads 0.');
+const CUT_HINT = t('Its frequencies are outside the EEG band, so it reads close to 0.');
 
 /** Ask for the sensors the ticks leave out: one request, so one undo step. */
 function askSensors() {
@@ -945,9 +1036,132 @@ function buildRow(band, trace) {
   return row;
 }
 
+/** What a band's fields and its ↺ do. */
+const BAND_HINT = SETTINGS_HINT;
+/**
+ * A group's band controls: the mark and ↺ shown while a band of its own
+ * choosing is in force, the group's filter control (its setting's, with
+ * "Custom band…" added, or one of its own naming the band) and two fields,
+ * from and to, shown while a band is chosen or being chosen. Only the fields'
+ * check and a request leave them; the next CONFIG frame says what is in force.
+ */
+function buildBand(band, controls) {
+  const g = BAND_GROUPS.indexOf(band.group.id);
+  band.bandAt = g;
+  band.editing = false;  // the fields were opened here, by "Custom band…"
+  band.typed = false;    // the fields hold text not yet checked
+  band.mark = el('span', 'mark');
+  band.mark.title = t('Changed from the default');
+  band.reset = el('button', 'reset', '↺');
+  band.reset.title = t('Back to the default band');
+  band.reset.setAttribute('aria-label', t('Back to the default band'));
+  band.reset.addEventListener('click', () => {
+    band.editing = false;
+    band.typed = false;
+    askBand(g, [0, 0]);
+  });
+  const field = FILTER_SETTING.get(band.group.id);
+  if (field === undefined) {
+    band.bandSelect = el('select');
+    band.bandSelect.title = BAND_HINT;
+    band.bandSelect.setAttribute('aria-label', t('Frequency band'));
+    band.bandSelect.append(new Option('', 'own'), new Option(t('Custom band…'), CUSTOM));
+    band.bandSelect.disabled = true;
+    band.bandSelect.addEventListener('change', () => { if (band.bandSelect.value === CUSTOM) openBand(band.group.id); });
+  } else {
+    band.bandSelect = selects[field];
+    band.bandSelect.append(new Option(t('Custom band…'), CUSTOM));
+  }
+  band.bandBox = el('span', 'bandf');
+  band.from = el('input');
+  band.to = el('input');
+  band.msg = el('span', 'msg');
+  band.msg.setAttribute('role', 'status');
+  for (const [input, label] of [[band.from, t('From, Hz')], [band.to, t('To, Hz')]]) {
+    input.type = 'text';
+    input.inputMode = 'decimal';
+    input.maxLength = 5;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.title = BAND_HINT;
+    input.setAttribute('aria-label', label);
+    input.addEventListener('input', () => { band.typed = true; });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') commitBand(band);
+      else if (event.key === 'Escape') {
+        // Back to what is in force; fields opened here and never used close.
+        event.stopPropagation();
+        band.typed = false;
+        band.editing = false;
+        showBand(band, !!view.config && view.linked);
+        if (band.bandBox.hidden) band.bandSelect.focus();
+      }
+    });
+  }
+  // Checked once the keyboard leaves both fields (or on Enter): one request
+  // for the two edges, so one undo step.
+  band.bandBox.addEventListener('focusout', (event) => {
+    if (!band.bandBox.contains(event.relatedTarget)) commitBand(band);
+  });
+  band.bandBox.append(band.from, '–', band.to, ' Hz', band.msg);
+  // A press on ↺ is not a band typed and left: never both, one undo step.
+  band.reset.addEventListener('pointerdown', () => { band.typed = false; });
+  controls.append(band.mark, band.reset);
+  // The fields follow the filter control: a setting's is placed with it.
+  if (field === undefined) controls.append(band.bandSelect, band.bandBox);
+}
+
+/** "Custom band…": the fields open on the band in force, ready to type. */
+function openBand(id) {
+  const band = bands.find((entry) => entry.group.id === id);
+  band.editing = true;
+  // Every control back to what is in force: the dropdown leaves "Custom band…".
+  showConfig();
+  band.from.focus();
+  band.from.select();
+}
+
+/** The fields' band, checked as Rust will check it: asked for when it is one
+ *  the group may run under, and otherwise kept as typed, with the reason. */
+function commitBand(band) {
+  if (!band.typed) return;
+  const g = band.bandAt, low = tenths(band.from.value), high = tenths(band.to.value);
+  const ok = low !== null && high !== null && validBand(g, [low, high]);
+  band.bandBox.classList.toggle('bad', !ok);
+  band.msg.textContent = ok ? '' : t('From 0 to {top} Hz, at least 1 Hz apart, one decimal at most').replace('{top}', hzText(BAND_TOPS[g]));
+  if (!ok) return;
+  band.typed = false;
+  // The group's own band typed in is the fields' work undone: they close.
+  const own = sameBand([low, high], BAND_PRESETS[g]);
+  if (own) band.editing = false;
+  askBand(g, own ? [0, 0] : [low, high]);
+}
+
+/** A group's band controls from the last CONFIG frame. */
+function showBand(band, live) {
+  const g = band.bandAt, chosen = !!view.config && !isOwn(view.bands[g]);
+  band.mark.hidden = !chosen;
+  band.reset.hidden = !chosen;
+  band.reset.disabled = !live;
+  if (FILTER_SETTING.get(band.group.id) === undefined) {
+    band.bandSelect.options[0].textContent = bandWords(g);
+    band.bandSelect.value = 'own';
+    band.bandSelect.disabled = !live;
+  }
+  band.bandBox.hidden = !(chosen || band.editing);
+  band.from.disabled = band.to.disabled = !live;
+  if (!band.typed) {
+    const [low, high] = bandInForce(g);
+    band.from.value = hzText(low);
+    band.to.value = hzText(high);
+    band.bandBox.classList.remove('bad');
+    band.msg.textContent = '';
+  }
+}
+
 const bands = GROUPS.map((group) => {
   // The extra inputs feed no output: their rows start folded away.
-  const band = { group, closed: group.id === 'extra', rows: [], cells: [], sockTick: null, sockCount: null };
+  const band = { group, closed: group.id === 'extra', rows: [], cells: [], sockTick: null, sockCount: null, outs: null };
   // The band's sensor tick: all, none or some of its sensors used.
   band.useTick = el('input');
   band.useTick.type = 'checkbox';
@@ -977,6 +1191,7 @@ const bands = GROUPS.map((group) => {
   const controls = el('span', 'gctl');
   controls.setAttribute('role', 'group');
   controls.setAttribute('aria-label', t('Filters'));
+  if (BAND_GROUPS.includes(group.id)) buildBand(band, controls);
   SETTINGS.forEach((setting, field) => {
     if (SETTING_BAND.get(field) !== group.id) return;
     // A filter's choices say what it is; a region's "All" does not.
@@ -984,6 +1199,7 @@ const bands = GROUPS.map((group) => {
     else {
       selects[field].setAttribute('aria-label', said(setting.label));
       controls.append(selects[field]);
+      if (FILTER_SETTING.get(group.id) === field) controls.append(band.bandBox);
     }
   });
   band.note = el('span', 'fnote');
@@ -1293,16 +1509,19 @@ function showSensors(live) {
   if (moved) fit();
 }
 
-/** An output none of whose sensors is ticked reads 0: its cell is grey and
- *  its name says why. */
+/** An output none of whose sensors is ticked reads 0, and a band output
+ *  outside the EEG band close to it: its cell is grey and its name says why. */
 function showUnused() {
-  const config = view.config;
+  const config = view.config, eeg = bandInForce(BAND_GROUPS.indexOf('eeg'));
   const region = config ? REGION_TRACES[config[1 + SET_EEG_REGION]] || REGION_TRACES[0] : null;
   for (const cell of cells) {
     const traces = OUTPUT_TRACES[cell.at] || region;
     const unused = !!config && !traces.some((trace) => ROW_AT[trace].use.checked);
-    cell.el.classList.toggle('unused', unused);
-    cell.name.title = cell.hint + (unused ? '\n' + UNUSED_HINT : '');
+    // Delta…Gamma keep their own bands: one wholly outside the EEG band reads close to 0.
+    const own = EEG_OUTPUT_BANDS[cell.at];
+    const cut = !!config && !unused && !!own && (eeg[1] <= own[0] * 10 || eeg[0] >= own[1] * 10);
+    cell.el.classList.toggle('unused', unused || cut);
+    cell.name.title = cell.hint + (unused ? '\n' + UNUSED_HINT : cut ? '\n' + CUT_HINT : '');
   }
 }
 
@@ -1337,8 +1556,16 @@ function showConfig() {
   const live = !!config && view.linked;
   selects.forEach((select, field) => {
     select.disabled = !live;
+    SETTINGS[field].options.forEach((_, value) => { select.options[value].textContent = optionText(field, value); });
     if (config) select.value = String(config[1 + field]);
   });
+  for (const band of bands) {
+    if (band.bandBox) showBand(band, live);
+    // A group with no filter setting says its outputs' band where they are.
+    if (band.outs && band.bandSelect && FILTER_SETTING.get(band.group.id) === undefined) {
+      band.outs.title = rangeWords(bandInForce(band.bandAt));
+    }
+  }
   showSockets(live);
   showSensors(live);
   for (const band of bands) {

@@ -2,7 +2,8 @@
  * The signal page's ONE way into the graph: edit the Galea node exactly as its
  * settings menu does — set one of its five document settings (EEG filter, EEG
  * region, EMG filter, smoothing, range) to a listed option, show and hide its
- * UNWIRED output sockets, or choose the sensors its outputs are made from.
+ * UNWIRED output sockets, choose the sensors its outputs are made from, or give
+ * one of five groups a frequency band of its own.
  *
  * The page (src-tauri/src/galea_view.rs — a page in the web browser, served on
  * this computer only) asks through the running stream's channel, and
@@ -25,6 +26,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { getNodeValues } from '@/types';
 import {
   GALEA_NODE_TYPE,
+  galeaValuesWithBand,
   galeaValuesWithSensors,
   galeaValuesWithSetting,
   galeaValuesWithSockets,
@@ -41,6 +43,7 @@ export function applyGaleaViewAsk(ask: GaleaNodeAsk): void {
   if (ask.kind === 'setting') next = galeaValuesWithSetting(values, ask.field, ask.value);
   else if (ask.kind === 'sockets') next = galeaValuesWithSockets(values, ask.shown, galeaWiredMask(store.edges, node.id));
   else if (ask.kind === 'sensors') next = galeaValuesWithSensors(values, ask.off);
+  else if (ask.kind === 'band') next = galeaValuesWithBand(values, ask.group, ask.band);
   if (next === null) return;
   store.updateNodeData(node.id, { values: next });
 }

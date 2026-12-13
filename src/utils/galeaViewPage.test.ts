@@ -29,8 +29,13 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import * as ipc from './desktopIpc';
 import {
+  GALEA_ASK_BAND,
   GALEA_ASK_SENSORS,
   GALEA_ASK_SOCKETS,
+  GALEA_BAND_GROUPS,
+  GALEA_BAND_MIN_WIDTH,
+  GALEA_BAND_PRESETS,
+  GALEA_BAND_TOPS,
   GALEA_GROUPS,
   GALEA_MAINS,
   GALEA_OUTPUTS,
@@ -94,6 +99,7 @@ function rust(name: string): number {
         if (/^\d+$/.test(token)) return p * Number(token);
         if (token === 'OUTPUTS.len()') return p * GALEA_OUTPUTS.length;
         if (token === 'SETTING_SIZES.len()') return p * GALEA_SETTING_FIELDS.length;
+        if (token === 'BAND_GROUPS.len()') return p * GALEA_BAND_GROUPS.length;
         return p * rust(token);
       }, 1)
     );
@@ -249,16 +255,20 @@ describe('the signal page names what the app names, in the app\'s order', () => 
     expect(num('SET_RANGE')).toBe(GALEA_SETTING_FIELDS.indexOf('range'));
   });
 
-  it('a request is a few bytes — a setting\'s place and an option\'s, the sockets\' bits or the sensors\' — and nothing else leaves the page', () => {
+  it('a request is a few bytes — a setting\'s place and an option\'s, the sockets\' bits, the sensors\' or a band\'s edges — and nothing else leaves the page', () => {
     expect(CODE).toMatch(/async function ask\(bytes\) \{\s*const mine = \+\+asked;\s*try \{\s*await fetch\('set', \{\s*method: 'POST',\s*cache: 'no-store',\s*headers: \{ 'Content-Type': 'application\/octet-stream' \},\s*body: new Uint8Array\(bytes\),/);
     expect(CODE.match(/\bfetch\(/g)).toHaveLength(2);
-    // Every call: a setting's two places, the sockets' kind and mask, or the sensors'.
+    // Every call: a setting's two places, the sockets' kind and mask, the
+    // sensors', or a band's group and its two edges.
     const calls = [...CODE.matchAll(/\bask\((?!bytes\))([^;]*)\);/g)].map((m) => m[1]);
     expect(calls).toEqual([
+      '[ASK_BAND, g, low & 255, low >> 8, high & 255, high >> 8]',
       '[field, value]',
       '[ASK_SOCKETS, mask & 255, (mask >> 8) & 255, (mask >> 16) & 255]',
       '[ASK_SENSORS, off & 255, (off >> 8) & 255, (off >> 16) & 255, (off >>> 24) & 255]',
     ]);
+    expect(num('ASK_BAND')).toBe(GALEA_ASK_BAND);
+    expect(num('ASK_BAND')).toBe(rust('ASK_BAND'));
     expect(num('ASK_SOCKETS')).toBe(GALEA_ASK_SOCKETS);
     expect(num('ASK_SOCKETS')).toBe(rust('ASK_SOCKETS'));
     expect(num('ASK_SENSORS')).toBe(GALEA_ASK_SENSORS);
@@ -317,14 +327,15 @@ describe('the signal page is one band per signal group', () => {
     ]);
     for (const [, band] of where) expect(bands.map((b) => b.id)).toContain(band);
     // One <select> per setting, built once from the list; a band takes the
-    // ones placed in it and the bar takes every other one.
-    expect(CODE.match(/el\('select'\)/g)).toHaveLength(2);
+    // ones placed in it and the bar takes every other one. The third is the
+    // band control of a group whose only filter is its band (EOG, EDA, Pulse).
+    expect(CODE.match(/el\('select'\)/g)).toHaveLength(3);
     expect(CODE).toContain('const selects = SETTINGS.map((setting, field) => {');
     expect(CODE).toContain('if (SETTING_BAND.get(field) !== group.id) return;');
     expect(CODE).toContain('const streamSettings = SETTINGS.map((_, field) => field).filter((field) => !SETTING_BAND.has(field));');
     // …and every one asks through the same two bytes.
     expect(CODE).toMatch(/if \(Number\.isInteger\(value\) && value >= 0 && value < setting\.options\.length\) ask\(\[field, value\]\);/);
-    expect(CODE.match(/\bask\(/g)).toHaveLength(4);
+    expect(CODE.match(/\bask\(/g)).toHaveLength(5);
   });
 
   it('each output has ONE socket tick, a band one for all of them, and a wired one is locked on', () => {
@@ -397,7 +408,7 @@ describe('the signal page is one band per signal group', () => {
     // that the two new gestures reach neither `ask` nor a fetch.
     for (const name of [
       'setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen', 'showSockets', 'countSockets', 'showConfig',
-      'showSensors', 'countSensors', 'showUnused', 'setOff',
+      'showSensors', 'countSensors', 'showUnused', 'setOff', 'showBand', 'openBand', 'buildBand', 'bandWords', 'filterWords',
     ]) {
       const at = CODE.indexOf(`function ${name}(`);
       expect(at, name).toBeGreaterThan(-1);
@@ -437,6 +448,55 @@ describe('the signal page is one band per signal group', () => {
     expect(CODE).toContain('for (const row of rows) if (!row.band.closed && !row.off) row.plot.draw();');
     // The page's parts the script fills.
     for (const id of ['bar', 'title', 'conn', 'banner', 'main', 'insp']) expect(PAGE_HTML, id).toContain(`id="${id}"`);
+  });
+});
+
+/**
+ * Since 2026-12-13 (step 4 of the page's design) five groups may be given a
+ * frequency band of their own from the page: two fields behind "Custom
+ * band…" in the group's filter control. The page checks a band as Rust does
+ * before it asks, and reads the bands in force from the CONFIG frame.
+ */
+describe('the signal page chooses a band per group', () => {
+  const tableNumbers = (name: string): number[] => [...(new RegExp(String.raw`const ${name} = (\[[^;]*\]);`).exec(CODE)?.[1] ?? '').matchAll(/\d+/g)].map((m) => Number(m[0]));
+
+  it('the groups, their own bands, their tops and the least width are the app\'s and Rust\'s', () => {
+    expect(strings(/const BAND_GROUPS = (\[[^\]]*\]);/.exec(CODE)![1])).toEqual([...GALEA_BAND_GROUPS]);
+    expect(tableNumbers('BAND_PRESETS')).toEqual(GALEA_BAND_GROUPS.flatMap((g) => [...GALEA_BAND_PRESETS[g]]));
+    expect(tableNumbers('BAND_TOPS')).toEqual(GALEA_BAND_GROUPS.map((g) => GALEA_BAND_TOPS[g]));
+    expect(num('BAND_MIN_WIDTH')).toBe(GALEA_BAND_MIN_WIDTH);
+    expect(num('BAND_MIN_WIDTH')).toBe(rust('BAND_MIN_WIDTH'));
+    // The page's check is Rust's `valid_band`, edge for edge.
+    expect(CODE).toContain('Number.isInteger(low) && Number.isInteger(high) && low >= 0 && high <= BAND_TOPS[g] && low + BAND_MIN_WIDTH <= high;');
+    expect(GALEA_RS).toMatch(/fn valid_band\(group: usize, \[low, high\]: \[u16; 2\]\) -> bool \{\s*BAND_TOPS\.get\(group\)\.is_some_and\(\|top\| high <= \*top\)\s*&& low\s*\.checked_add\(BAND_MIN_WIDTH\)\s*\.is_some_and\(\|least\| least <= high\)/);
+    // A field takes whole and one-decimal hertz only, so a band is whole tenths.
+    expect(CODE).toContain("const m = /^(\\d{1,3})(?:[.,](\\d))?$/.exec(text.trim());");
+  });
+
+  it('the CONFIG frame\'s bands are read where Rust writes them, and a band no group may run under is its own', () => {
+    expect(CODE).toContain('const band = [data.getUint16(14 + SETTINGS.length + 4 * g, true), data.getUint16(16 + SETTINGS.length + 4 * g, true)];');
+    expect(CODE).toContain('return validBand(g, band) && !sameBand(band, BAND_PRESETS[g]) ? band : [0, 0];');
+    expect(GALEA_RS).toMatch(/frame\.extend_from_slice\(&config\.sensors_off\.to_le_bytes\(\)\);\s*for \[low, high\] in config\.bands \{\s*frame\.extend_from_slice\(&low\.to_le_bytes\(\)\);\s*frame\.extend_from_slice\(&high\.to_le_bytes\(\)\);\s*\}/);
+  });
+
+  it('what the traces went through follows the band, and Delta…Gamma keep their own', () => {
+    // The EOG traces lose their offset below galea.rs EOG_VIEW_HZ on the way here.
+    const eogView = /const EOG_VIEW_HZ: f64 = ([\d.]+);/.exec(GALEA_RS);
+    expect(eogView).not.toBeNull();
+    expect(num('EOG_VIEW_TENTHS')).toBe(Math.round(Number(eogView![1]) * 10));
+    const rustBands = /const BANDS: \[\(f64, f64\); 5\] = \[([\s\S]*?)\];/.exec(GALEA_RS);
+    expect(rustBands).not.toBeNull();
+    expect(tableNumbers('EEG_OUTPUT_BANDS')).toEqual([...rustBands![1].matchAll(/([\d.]+)/g)].map((m) => Number(m[1])));
+    // Only a group with no band keeps a fixed note.
+    expect([...table('GROUPS').matchAll(/\{ id: '(\w+)'[^}]*\bfilter: /g)].map((m) => m[1])).toEqual(['motion', 'extra']);
+  });
+
+  it('a band is asked for in ONE place, from a check, and ↺ asks for the group\'s own', () => {
+    expect(CODE.match(/\baskBand\(/g)).toHaveLength(3); // the function, the fields' check and ↺
+    expect(CODE).toContain('const own = sameBand([low, high], BAND_PRESETS[g]);');
+    expect(CODE).toContain('askBand(g, own ? [0, 0] : [low, high]);');
+    expect(CODE).toContain('askBand(g, [0, 0]);');
+    expect(CODE).toMatch(/const ok = low !== null && high !== null && validBand\(g, \[low, high\]\);[\s\S]{0,400}if \(!ok\) return;/);
   });
 });
 

@@ -357,16 +357,19 @@ describe('Latvian', () => {
       for (const m of text.matchAll(/_(?:LABELS|HINTS): [^=]*= \{([\s\S]*?)\};/g)) {
         for (const v of m[1].matchAll(/: '((?:\\.|[^'\\])*)'/g)) keys.add(v[1]);
       }
-      for (const m of text.matchAll(/FIXED_FILTER: [^=]*= \{([\s\S]*?)\};/g)) {
-        for (const v of m[1].matchAll(/: '((?:\\.|[^'\\])*)'/g)) keys.add(v[1]);
-      }
     }
     // The signal page's button and its one failure line are among them.
     for (const text of ['Signals…', 'The signal page could not be opened in a web browser.']) expect(keys.has(text), text).toBe(true);
     expect(keys.size).toBeGreaterThan(50);
-    // Same word in both languages, or a unit/abbreviation that is not a word.
-    const untranslated = [...keys].filter((k) => !shared.has(k) && !/^[\d.–\s]+Hz$|^0–1$/.test(k) && !ui[k]);
+    // Same word in both languages, a unit/abbreviation that is not a word, or a
+    // bare slot (the EEG band option is the band in force, `{band}`, alone).
+    const untranslated = [...keys].filter((k) => !shared.has(k) && !/^[\d.–\s]+Hz$|^0–1$|^\{\w+\}$/.test(k) && !ui[k]);
     expect(untranslated).toEqual([]);
+    // The band templates keep their slot in Latvian.
+    for (const key of ['{band} + blink removal', '{band} envelope', '{hz} Hz low-pass', 'Custom: {band}']) {
+      expect(keys.has(key), key).toBe(true);
+      for (const slot of key.match(/\{\w+\}/g) ?? []) expect(ui[key], key).toContain(slot);
+    }
   });
 
   it('"Light" smoothing does not reuse the lamp\'s translation', () => {

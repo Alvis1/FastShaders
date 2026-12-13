@@ -1,5 +1,5 @@
 {
-  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>`, `sockets <outputs in table order>` or `sensors off <sensors in table order>`. Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
+  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>`, `sockets <outputs in table order>`, `sensors off <sensors in table order>` or `band <group> <low>-<high>` (hertz, as the node stores it; `own` for the group's own band). Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
   "cases": [
     {
       "bytes": [
@@ -534,6 +534,281 @@
       "bytes": [
         4,
         3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a setting padded to six bytes"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "band eeg own",
+      "why": "EEG back to its own band"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        20,
+        0,
+        44,
+        1
+      ],
+      "ok": true,
+      "means": "band eeg 2-30",
+      "why": "EEG 2\u201330 Hz, edges in tenths of a hertz, little-end first"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        144,
+        1
+      ],
+      "ok": true,
+      "means": "band eeg 1-40",
+      "why": "EEG's own band spelt out"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        176,
+        4
+      ],
+      "ok": true,
+      "means": "band eeg 0-120",
+      "why": "no high-pass, up to the top of a 250 Hz group"
+    },
+    {
+      "bytes": [
+        18,
+        1,
+        44,
+        1,
+        232,
+        3
+      ],
+      "ok": true,
+      "means": "band emg 30-100",
+      "why": "EMG 30\u2013100 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        1,
+        0,
+        0,
+        10,
+        0
+      ],
+      "ok": true,
+      "means": "band emg 0-1",
+      "why": "the narrowest band from 0: 1 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        2,
+        0,
+        0,
+        80,
+        0
+      ],
+      "ok": true,
+      "means": "band eog 0-8",
+      "why": "EOG: an 8 Hz low-pass"
+    },
+    {
+      "bytes": [
+        18,
+        3,
+        5,
+        0,
+        200,
+        0
+      ],
+      "ok": true,
+      "means": "band eda 0.5-20",
+      "why": "EDA up to its top, 20 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        4,
+        7,
+        0,
+        30,
+        0
+      ],
+      "ok": true,
+      "means": "band pulse 0.7-3",
+      "why": "pulse 0.7\u20133 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        4,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "band pulse own",
+      "why": "the pulse back to its own band, the last group"
+    },
+    {
+      "bytes": [
+        18,
+        5,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sixth group: head motion has no filter"
+    },
+    {
+      "bytes": [
+        18,
+        255,
+        10,
+        0,
+        144,
+        1
+      ],
+      "ok": false,
+      "why": "group 255"
+    },
+    {
+      "bytes": [
+        18,
+        4,
+        0,
+        0,
+        201,
+        0
+      ],
+      "ok": false,
+      "why": "the pulse above 20 Hz, past its top"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        177,
+        4
+      ],
+      "ok": false,
+      "why": "EEG above 120 Hz, past its top"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        19,
+        0
+      ],
+      "ok": false,
+      "why": "1\u20131.9 Hz: less than 1 Hz wide"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        9,
+        0
+      ],
+      "ok": false,
+      "why": "0\u20130.9 Hz: less than 1 Hz wide"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        30,
+        0,
+        20,
+        0
+      ],
+      "ok": false,
+      "why": "the lower edge above the upper"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a lower edge and no upper one"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        255,
+        255,
+        255,
+        255
+      ],
+      "ok": false,
+      "why": "both edges at 6553.5 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        144
+      ],
+      "ok": false,
+      "why": "a band request one byte short"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        144,
+        1,
+        0
+      ],
+      "ok": false,
+      "why": "a band request one byte long"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0,
         0,
         0,
         0,

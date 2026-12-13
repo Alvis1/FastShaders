@@ -159,7 +159,7 @@ describe('graphToCode — Galea node emission', () => {
     expect(code).toContain('vec3(galea1_alpha)');
   });
 
-  it('no stored setting changes a byte of the code: filters, range and the shown list stay out of the shader', () => {
+  it('no stored setting changes a byte of the code: filters, bands, sensors, range and the shown list stay out of the shader', () => {
     // The whole pipeline runs in the desktop shell; what the shader holds is a
     // number per wire. A setting that reached emission would make the module
     // differ between two machines with the same graph.
@@ -173,7 +173,9 @@ describe('graphToCode — Galea node emission', () => {
       { range: 'raw' },
       { outputs: 'delta,theta' },
       { outputs: '' },
-      { eegFilter: 'nonsense', range: 7, outputs: 'alpha,alpha,zzz' },
+      { sensorsOff: 'f1,o1' },
+      { eegBand: '2-30', emgBand: '30-100', eogBand: '0-8', edaBand: '0.5-20', pulseBand: '1-3' },
+      { eegFilter: 'nonsense', range: 7, outputs: 'alpha,alpha,zzz', eegBand: { toString: 1 } as unknown as string },
     ];
     for (const values of settings) {
       const { nodes, edges } = galeaGraph(['alpha', 'emg'], values);

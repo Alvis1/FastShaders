@@ -15,9 +15,10 @@
 //! - It may ASK for one of six filter settings to change (`POST …/set`, two
 //!   bytes: a field and a value, both indices into closed vocabularies) or,
 //!   since the owner's "C yes" of 2026-12-13, for the node's sockets to be
-//!   shown or hidden (four bytes: `ASK_SOCKETS` and an output mask) or for
+//!   shown or hidden (four bytes: `ASK_SOCKETS` and an output mask), for
 //!   sensors to be used or left out (five bytes: `ASK_SENSORS` and the mask
-//!   of the sensors left out). Every
+//!   of the sensors left out) or for a group's frequency band (six bytes:
+//!   `ASK_BAND`, the group and two edges in tenths of a hertz). Every
 //!   request is whole numbers of a fixed length (`galea::valid_ask`). It is
 //!   handed to the main webview as a SETTING frame on the running session's
 //!   own channel; the webview edits the Galea node as its menu would, and
@@ -691,7 +692,7 @@ pub async fn galea_view(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::galea::{ASK_SENSORS, ASK_SOCKETS, SETTING_SIZES};
+    use crate::galea::{ASK_BAND, ASK_SENSORS, ASK_SOCKETS, SETTING_SIZES};
     use std::io::{BufRead, BufReader};
     use std::net::TcpStream;
 
@@ -846,7 +847,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_the_pages_own_script_and_two_to_five_bytes() {
+    fn a_request_is_the_pages_own_script_and_two_to_six_bytes() {
         assert_eq!(decide(&set()), Route::Set);
         for length in 2..=MAX_ASK_BYTES {
             let mut head = set();
@@ -1004,6 +1005,18 @@ mod tests {
             vec![vec![ASK_SENSORS, 0xff, 0xff, 0x03, 0x07]]
         );
         n += 1;
+        // A band: the EMG's 30–100 Hz, or a group's own band again.
+        assert_eq!(hub.ask(&[ASK_BAND, 1, 44, 1, 232, 3], at(n)), Asked::Queued);
+        n += 1;
+        assert_eq!(hub.ask(&[ASK_BAND, 4, 0, 0, 0, 0], at(n)), Asked::Queued);
+        assert_eq!(
+            hub.take_asks(session),
+            vec![
+                vec![ASK_BAND, 1, 44, 1, 232, 3],
+                vec![ASK_BAND, 4, 0, 0, 0, 0]
+            ]
+        );
+        n += 1;
         for wrong in [
             &[ASK_SOCKETS, 0, 0, 0x40][..],
             &[ASK_SOCKETS, 0, 0],
@@ -1013,6 +1026,13 @@ mod tests {
             &[ASK_SENSORS, 0, 0, 0],
             &[ASK_SENSORS, 0, 0, 0, 0, 0],
             &[ASK_SENSORS + 1, 0, 0, 0, 0],
+            // A sixth group; the pulse above 20 Hz; a band under 1 Hz wide;
+            // a request a byte short or long.
+            &[ASK_BAND, 5, 0, 0, 0, 0],
+            &[ASK_BAND, 4, 0, 0, 201, 0],
+            &[ASK_BAND, 0, 10, 0, 19, 0],
+            &[ASK_BAND, 0, 10, 0, 144],
+            &[ASK_BAND, 0, 10, 0, 144, 1, 0],
             &[1, 0, 0, 0],
             &[],
             &[4],
@@ -1218,6 +1238,16 @@ mod tests {
         thread::sleep(SETTING_GAP);
         assert_eq!(post(&[ASK_SENSORS, 0, 1, 0, 0], &own), 204);
         assert_eq!(hub.take_asks(session), vec![vec![ASK_SENSORS, 0, 1, 0, 0]]);
+        // A band: six bytes, inside the group's range (EDA: 30 Hz is past
+        // its top of 20, 10 Hz is not).
+        assert_eq!(post(&[ASK_BAND, 3, 0, 0, 44, 1], &own), 400);
+        assert_eq!(post(&[ASK_BAND, 3, 0, 0, 100, 0, 0], &own), 400);
+        thread::sleep(SETTING_GAP);
+        assert_eq!(post(&[ASK_BAND, 3, 0, 0, 100, 0], &own), 204);
+        assert_eq!(
+            hub.take_asks(session),
+            vec![vec![ASK_BAND, 3, 0, 0, 100, 0]]
+        );
 
         // The server is stopped: the next start has another address.
         view.stop();

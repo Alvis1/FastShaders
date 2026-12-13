@@ -26,6 +26,7 @@ import {
   GALEA_VAR_BASE,
   decodeGaleaAsk,
   decodeGaleaChoice,
+  encodeGaleaBand,
   encodeGaleaSensorsOff,
   encodeGaleaShown,
   decodeGaleaSetting,
@@ -38,6 +39,10 @@ import {
   galeaOutputOf,
   galeaUniformName,
   galeaUniformNamesIn,
+  galeaBandInForce,
+  galeaBandRange,
+  galeaHzText,
+  galeaValuesWithBand,
   galeaValuesWithSensors,
   galeaValuesWithSetting,
   galeaValuesWithSockets,
@@ -45,11 +50,22 @@ import {
   isGaleaNodeType,
   isGaleaOutput,
   isGaleaUniformName,
+  isGaleaBand,
+  readGaleaBand,
   readGaleaDocKey,
   readGaleaSensorsOff,
   readGaleaSettings,
   readGaleaShown,
+  GALEA_ASK_BAND,
+  GALEA_BAND_GROUPS,
+  GALEA_BAND_KEYS,
+  GALEA_BAND_MIN_WIDTH,
+  GALEA_BAND_PRESETS,
+  GALEA_BAND_TOPS,
+  GALEA_OWN_BAND,
   type GaleaAsk,
+  type GaleaBand,
+  type GaleaBandGroup,
 } from './galeaOutputs';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
 
@@ -141,7 +157,8 @@ describe('the setting vocabularies', () => {
 
   it('readGaleaSettings: a fresh node, null and junk all read as the defaults', () => {
     const shown = galeaOutputMask(GALEA_DEFAULT_SHOWN);
-    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit', shown, sensorsOff: 0 };
+    const bands = GALEA_BAND_GROUPS.map(() => [0, 0]);
+    const defaults = { eegFilter: 'band-blink', eegRegion: 'all', emgMode: 'envelope', smoothing: 'off', range: 'unit', shown, sensorsOff: 0, bands };
     expect(readGaleaSettings({})).toEqual(defaults);
     expect(readGaleaSettings(null)).toEqual(defaults);
     expect(readGaleaSettings(undefined)).toEqual(defaults);
@@ -149,7 +166,7 @@ describe('the setting vocabularies', () => {
       expect(readGaleaSettings({ eegFilter: v, eegRegion: v, emgMode: v, smoothing: v, range: v })).toEqual(defaults);
     }
     expect(readGaleaSettings({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw' }))
-      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', shown, sensorsOff: 0 });
+      .toEqual({ eegFilter: 'band', eegRegion: 'occipital', emgMode: 'onoff', smoothing: 'heavy', range: 'raw', shown, sensorsOff: 0, bands });
     // The shown outputs are the stored list's mask: none, junk, a choice.
     expect(readGaleaSettings({ outputs: '' }).shown).toBe(0);
     expect(readGaleaSettings({ outputs: 7 }).shown).toBe(shown);
@@ -158,7 +175,7 @@ describe('the setting vocabularies', () => {
 
   it('reads no key a file could use to name a destination', () => {
     const read = readGaleaSettings({ source: 'simulated', ip: '10.0.0.5', mains: '60', address: '10.0.0.5', port: 9 });
-    expect(Object.keys(read).sort()).toEqual(['eegFilter', 'eegRegion', 'emgMode', 'range', 'sensorsOff', 'shown', 'smoothing']);
+    expect(Object.keys(read).sort()).toEqual(['bands', 'eegFilter', 'eegRegion', 'emgMode', 'range', 'sensorsOff', 'shown', 'smoothing']);
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('source');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('ip');
     expect(Object.values(GALEA_VALUE_KEYS)).not.toContain('mains');
@@ -177,9 +194,11 @@ describe('the setting vocabularies', () => {
       { ...base, shown: 0 },
       { ...base, wired: 1 },
       { ...base, sensorsOff: 1 },
+      { ...base, bands: [[0, 0], [300, 1000], [0, 0], [0, 0], [0, 0]] as GaleaBand[] },
+      { ...base, bands: [[0, 0], [0, 0], [0, 0], [0, 0], [7, 30]] as GaleaBand[] },
     ];
     for (const v of variants) keys.add(galeaConfigKey(v));
-    expect(keys.size).toBe(10);
+    expect(keys.size).toBe(12);
     expect(galeaConfigKey({ ...base })).toBe(galeaConfigKey(base));
   });
 
@@ -191,6 +210,7 @@ describe('the setting vocabularies', () => {
       { ...readGaleaSettings({}), shown: GALEA_OUTPUT_MASK },
       readGaleaSettings({ sensorsOff: 'emg1,f1,o2,ppg,eda,gyro' }),
       { ...readGaleaSettings({}), sensorsOff: GALEA_SENSOR_MASK },
+      readGaleaSettings({ eegBand: '2-30', emgBand: '0-1', eogBand: '0.5-8', edaBand: '0-20', pulseBand: '0.7-3' }),
     ];
     for (const doc of docs) expect(readGaleaDocKey(galeaDocKey(doc))).toEqual(doc);
     // Junk in a key is the defaults, and a mask no bigger than the outputs.
@@ -206,6 +226,13 @@ describe('the setting vocabularies', () => {
     expect(readGaleaDocKey('a|b|c|d|e|0|4294967295').sensorsOff).toBe(GALEA_SENSOR_MASK);
     expect(readGaleaDocKey('a|b|c|d|e|0|-1').sensorsOff).toBe(0);
     expect(readGaleaDocKey('a|b|c|d|e|0|1e3').sensorsOff).toBe(0);
+    // The bands: each pair alone, read as the node would run it; junk is the group's own.
+    expect(readGaleaDocKey('a|b|c|d|e|0|0|0-0,300-1000,0-0,0-0,7-30').bands).toEqual([[0, 0], [300, 1000], [0, 0], [0, 0], [7, 30]]);
+    for (const junk of ['0-0,0-1201', '0-0,300-305', '-1-40', '10-400,,', '1e1-400', '0x10-400', '10-400 ', '99999-99999']) {
+      const bands = readGaleaDocKey(`a|b|c|d|e|0|0|${junk}`).bands;
+      expect(bands.slice(1), junk).toEqual([[0, 0], [0, 0], [0, 0], [0, 0]]);
+      if (!junk.startsWith('10-400')) expect(bands[0], junk).toEqual([0, 0]);
+    }
   });
 });
 
@@ -281,7 +308,9 @@ const describeAsk = (ask: GaleaAsk): string =>
     ? `setting ${ask.field} ${ask.value}`
     : ask.kind === 'sockets'
       ? `sockets ${galeaOutputsOfMask(ask.shown).join(',')}`
-      : `sensors off ${encodeGaleaSensorsOff(ask.off)}`;
+      : ask.kind === 'sensors'
+        ? `sensors off ${encodeGaleaSensorsOff(ask.off)}`
+        : `band ${ask.group} ${ask.band[0] === 0 && ask.band[1] === 0 ? 'own' : encodeGaleaBand(ask.band)}`;
 
 /**
  * Since 2026-12-13 the page may also show and hide the node's sockets (four
@@ -313,11 +342,20 @@ describe('a request, as Rust and the app both read it', () => {
     }
   });
 
-  it('a sensors request is five bytes, a sockets request four and the six settings two, nothing longer', () => {
+  it('a band request is six bytes, a sensors request five, a sockets request four and the six settings two, nothing longer', () => {
     expect(GALEA_ASK_SOCKETS).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
     expect(GALEA_ASK_SENSORS).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
-    expect(GALEA_ASK_SENSORS).not.toBe(GALEA_ASK_SOCKETS);
-    expect(GALEA_ASK_MAX_BYTES).toBe(5);
+    expect(GALEA_ASK_BAND).toBeGreaterThanOrEqual(GALEA_SETTING_FIELDS.length);
+    expect(new Set([GALEA_ASK_SOCKETS, GALEA_ASK_SENSORS, GALEA_ASK_BAND]).size).toBe(3);
+    expect(GALEA_ASK_MAX_BYTES).toBe(6);
+    // Both edges little-end first, in tenths of a hertz; 0, 0 is the group's own band.
+    expect(decodeGaleaAsk([GALEA_ASK_BAND, 1, 44, 1, 232, 3])).toEqual({ kind: 'band', group: 'emg', band: [300, 1000] });
+    expect(decodeGaleaAsk([GALEA_ASK_BAND, 4, 0, 0, 0, 0])).toEqual({ kind: 'band', group: 'pulse', band: [0, 0] });
+    // An edge past the group's top, or a band under 1 Hz, or a group past the five, is no request.
+    expect(decodeGaleaAsk([GALEA_ASK_BAND, 3, 0, 0, 201, 0])).toBeNull();
+    expect(decodeGaleaAsk([GALEA_ASK_BAND, 0, 10, 0, 19, 0])).toBeNull();
+    expect(decodeGaleaAsk([GALEA_ASK_BAND, 5, 0, 0, 0, 0])).toBeNull();
+    expect(decodeGaleaAsk([GALEA_ASK_BAND, 0, 0, 0, 0, 0x80])).toBeNull();
     expect(decodeGaleaAsk([GALEA_ASK_SOCKETS, 0xff, 0xff, 0x3f])).toEqual({ kind: 'sockets', shown: GALEA_OUTPUT_MASK });
     expect(decodeGaleaAsk([GALEA_ASK_SENSORS, 0xff, 0xff, 0x03, 0x07])).toEqual({ kind: 'sensors', off: GALEA_SENSOR_MASK });
     // The top bit is a sign bit to JavaScript: still refused, never read negative.
@@ -387,6 +425,117 @@ describe('the sensors the outputs are made from', () => {
     // X1–X6 are not asked for, and not a whole number is not a mask.
     expect(galeaValuesWithSensors({}, 1 << 18)).toBeNull();
     for (const bad of [0.5, NaN, Infinity, '1', null]) expect(galeaValuesWithSensors({}, bad as never)).toBeNull();
+  });
+});
+
+/**
+ * Since 2026-12-13 the signal page may give five groups a frequency band of
+ * their own, saved WITH THE SHADER as `values.<group>Band` (`2-30`, `0.5-4`):
+ * a value a file holds, so read strictly, and anything but the exact text
+ * `encodeGaleaBand` writes is the group's own band.
+ */
+describe('the band each group is filtered to', () => {
+  const OWN: GaleaBand = [0, 0];
+
+  it('five groups, each with its own band inside its range, held as the Rust table holds them', () => {
+    expect(GALEA_BAND_GROUPS).toEqual(['eeg', 'emg', 'eog', 'eda', 'pulse']);
+    expect(GALEA_BAND_PRESETS).toEqual({ eeg: [10, 400], emg: [200, 1200], eog: [0, 100], eda: [0, 30], pulse: [5, 40] });
+    expect(GALEA_BAND_TOPS).toEqual({ eeg: 1200, emg: 1200, eog: 1200, eda: 200, pulse: 200 });
+    expect(GALEA_BAND_MIN_WIDTH).toBe(10);
+    expect(GALEA_OWN_BAND).toEqual(OWN);
+    for (const group of GALEA_BAND_GROUPS) {
+      const [low, high] = GALEA_BAND_PRESETS[group];
+      expect(isGaleaBand(group, low, high), group).toBe(true);
+      expect(GALEA_BAND_KEYS[group], group).toBe(`${group}Band`);
+      expect(Object.values(GALEA_VALUE_KEYS), group).toContain(GALEA_BAND_KEYS[group]);
+    }
+  });
+
+  it('a band is whole tenths inside the group\'s range, at least 1 Hz wide', () => {
+    expect(isGaleaBand('eeg', 0, 10)).toBe(true);
+    expect(isGaleaBand('eeg', 0, 9)).toBe(false);
+    expect(isGaleaBand('eeg', 1190, 1200)).toBe(true);
+    expect(isGaleaBand('eeg', 0, 1201)).toBe(false);
+    expect(isGaleaBand('eda', 0, 200)).toBe(true);
+    expect(isGaleaBand('eda', 0, 201)).toBe(false);
+    expect(isGaleaBand('pulse', 0, 201)).toBe(false);
+    for (const [low, high] of [[-10, 40], [10.5, 40], [10, 40.5], [NaN, 40], [10, Infinity], ['10', 40], [10, null]]) {
+      expect(isGaleaBand('eeg', low, high), `${low} ${high}`).toBe(false);
+    }
+    expect(isGaleaBand('motion' as GaleaBandGroup, 10, 40)).toBe(false);
+  });
+
+  it('writes hertz with at most one decimal, never a trailing .0, and reads back what it wrote', () => {
+    expect([0, 5, 7, 10, 15, 400, 1195, 1200].map(galeaHzText)).toEqual(['0', '0.5', '0.7', '1', '1.5', '40', '119.5', '120']);
+    expect(encodeGaleaBand([20, 300])).toBe('2-30');
+    expect(encodeGaleaBand([5, 40])).toBe('0.5-4');
+    expect(encodeGaleaBand([0, 80])).toBe('0-8');
+    expect(galeaBandRange([20, 300])).toBe('2–30 Hz');
+    // Every band of every group, on a coarse grid, reads back as itself — or as the
+    // group's own band, when it is the group's own band spelt out.
+    for (const group of GALEA_BAND_GROUPS) {
+      const own = GALEA_BAND_PRESETS[group];
+      for (let low = 0; low <= GALEA_BAND_TOPS[group]; low += 35) {
+        for (let high = low + 10; high <= GALEA_BAND_TOPS[group]; high += 45) {
+          const read = readGaleaBand({ [GALEA_BAND_KEYS[group]]: encodeGaleaBand([low, high]) }, group);
+          const isOwn = low === own[0] && high === own[1];
+          expect(read, `${group} ${low} ${high}`).toEqual(isOwn ? OWN : [low, high]);
+        }
+      }
+    }
+  });
+
+  it('junk, a band past the range, a malformed one or the group\'s own spelt out, is the group\'s own band', () => {
+    expect(readGaleaBand({}, 'eeg')).toEqual(OWN);
+    expect(readGaleaBand(null, 'eeg')).toEqual(OWN);
+    expect(readGaleaBand({ eegBand: '1-40' }, 'eeg')).toEqual(OWN);
+    expect(readGaleaBand({ pulseBand: '0.5-4' }, 'pulse')).toEqual(OWN);
+    for (const v of [
+      ...JUNK, '2-30 ', ' 2-30', '2 -30', '2--30', '-2-30', '2-30-40', '2.0-30', '2-30.0', '02-30', '2-030', '2.50-30',
+      '30-2', '2-2.5', '2,5-30', '2-1e2', '0x2-30', '٢-30', '2-30\n', '2–30', '2-121', 'Infinity-2', '2-'.repeat(50),
+      200, [20, 300], { low: 2, high: 30 },
+    ]) {
+      expect(readGaleaBand({ eegBand: v as never }, 'eeg'), typeof v === 'symbol' ? 'symbol' : JSON.stringify(v)).toEqual(OWN);
+    }
+    // EDA and the pulse are sampled 50 times a second: nothing above 20 Hz.
+    expect(readGaleaBand({ edaBand: '0-21' }, 'eda')).toEqual(OWN);
+    expect(readGaleaBand({ edaBand: '0-20' }, 'eda')).toEqual([0, 200]);
+    // Each group reads only its own key.
+    expect(readGaleaBand({ eegBand: '2-30' }, 'emg')).toEqual(OWN);
+    expect(readGaleaBand({ eegBand: '2-30' }, 'motion' as GaleaBandGroup)).toEqual(OWN);
+  });
+
+  it('the band in force is the chosen one, or the group\'s own for [0, 0]', () => {
+    const bands: GaleaBand[] = [[20, 300], OWN, OWN, OWN, [7, 30]];
+    expect(galeaBandInForce(bands, 'eeg')).toEqual([20, 300]);
+    expect(galeaBandInForce(bands, 'emg')).toEqual(GALEA_BAND_PRESETS.emg);
+    expect(galeaBandInForce(bands, 'pulse')).toEqual([7, 30]);
+    expect(galeaBandInForce([], 'eda')).toEqual(GALEA_BAND_PRESETS.eda);
+  });
+
+  it('the page\'s band writes the key, the group\'s own deletes it, and what the node holds writes nothing', () => {
+    expect(galeaValuesWithBand({}, 'eeg', [20, 300])).toEqual({ eegBand: '2-30' });
+    expect(galeaValuesWithBand({ alpha: 2 }, 'pulse', [7, 30])).toEqual({ alpha: 2, pulseBand: '0.7-3' });
+    // The group's own, as 0, 0 or spelt out, is the key gone, as a fresh node holds it.
+    expect(galeaValuesWithBand({ eegBand: '2-30', alpha: 2 }, 'eeg', OWN)).toEqual({ alpha: 2 });
+    expect(galeaValuesWithBand({ eegBand: '2-30' }, 'eeg', [10, 400])).toEqual({});
+    expect(galeaValuesWithBand({}, 'eeg', OWN)).toBeNull();
+    expect(galeaValuesWithBand({}, 'eeg', [10, 400])).toBeNull();
+    expect(galeaValuesWithBand({ eegBand: '2-30' }, 'eeg', [20, 300])).toBeNull();
+    // A junk band reads as the group's own: asking for the own leaves it, asking for one writes it clean.
+    expect(galeaValuesWithBand({ eegBand: 'bogus' }, 'eeg', OWN)).toBeNull();
+    expect(galeaValuesWithBand({ eegBand: 'bogus' }, 'eeg', [20, 300])).toEqual({ eegBand: '2-30' });
+    // A band the group may not run under writes nothing.
+    for (const bad of [[0, 9], [0, 1201], [-10, 40], [10.5, 40], [NaN, 40]] as GaleaBand[]) {
+      expect(galeaValuesWithBand({}, 'eeg', bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(galeaValuesWithBand({}, 'eda', [0, 201])).toBeNull();
+    expect(galeaValuesWithBand({}, 'motion' as GaleaBandGroup, [20, 300])).toBeNull();
+    // Never the object it was given.
+    const values = { eegBand: '2-30' };
+    const next = galeaValuesWithBand(values, 'eeg', [30, 300]);
+    expect(next).not.toBe(values);
+    expect(values).toEqual({ eegBand: '2-30' });
   });
 });
 

@@ -1,20 +1,29 @@
 /**
  * The signal page's one way into the graph (utils/galeaViewEdit.ts): one of
- * the Galea node's five document settings, its shown sockets, or the sensors
- * its outputs are made from, written as the settings menu writes them. Driven
- * against the real store.
+ * the Galea node's five document settings, its shown sockets, the sensors its
+ * outputs are made from, or a group's band, written as the settings menu writes
+ * them. Driven against the real store.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { applyGaleaViewAsk } from './galeaViewEdit';
 import { useAppStore } from '@/store/useAppStore';
 import { getNodeValues } from '@/types';
-import { GALEA_NODE_TYPE, galeaOutputMask, readGaleaSettings, type GaleaDocField } from './galeaOutputs';
+import {
+  GALEA_NODE_TYPE,
+  galeaOutputMask,
+  readGaleaSettings,
+  type GaleaBand,
+  type GaleaBandGroup,
+  type GaleaDocField,
+} from './galeaOutputs';
 import { HISTORY_IDLE, makeEdge, makeNode } from '@/test-utils';
 
 const galeaValues = (id = 'g1') => getNodeValues(useAppStore.getState().nodes.find((n) => n.id === id)!);
 const setting = (field: GaleaDocField, value: string) => applyGaleaViewAsk({ kind: 'setting', field, value });
 const sockets = (...outputs: string[]) => applyGaleaViewAsk({ kind: 'sockets', shown: galeaOutputMask(outputs) });
 const sensorsOff = (off: number) => applyGaleaViewAsk({ kind: 'sensors', off });
+const band = (group: GaleaBandGroup, low: number, high: number) =>
+  applyGaleaViewAsk({ kind: 'band', group, band: [low, high] as GaleaBand });
 
 describe('applyGaleaViewAsk: a setting', () => {
   beforeEach(() => {
@@ -172,6 +181,55 @@ describe('applyGaleaViewAsk: the sensors', () => {
 
   it('a mask that is no mask, or names only X1–X6, writes nothing', () => {
     for (const off of [NaN, 0.5, Infinity, -0.5, 1 << 18, 0x3f << 18]) sensorsOff(off);
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+    expect(useAppStore.getState().past).toHaveLength(0);
+  });
+});
+
+describe('applyGaleaViewAsk: a band', () => {
+  beforeEach(() => {
+    useAppStore.setState({
+      nodes: [makeNode('g1', GALEA_NODE_TYPE, { outputs: 'alpha,emg' }), makeNode('m1', 'multiply')],
+      edges: [makeEdge('g1', 'alpha', 'm1', 'a')],
+      past: [],
+      future: [],
+      ...HISTORY_IDLE,
+    });
+  });
+
+  it('writes the group\'s band as ONE undo entry, and touches no socket or wire', () => {
+    const edges = useAppStore.getState().edges;
+    band('eeg', 20, 300);
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg', eegBand: '2-30' });
+    expect(readGaleaSettings(galeaValues()).bands[0]).toEqual([20, 300]);
+    expect(useAppStore.getState().edges).toBe(edges);
+    expect(useAppStore.getState().past).toHaveLength(1);
+    useAppStore.getState().undo();
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+  });
+
+  it('the group\'s own band is the key deleted, and asking again leaves no undo entry', () => {
+    band('pulse', 7, 30);
+    band('pulse', 7, 30);
+    expect(useAppStore.getState().past).toHaveLength(1);
+    band('pulse', 0, 0);
+    expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
+    expect(useAppStore.getState().past).toHaveLength(2);
+    band('pulse', 5, 40);
+    expect(useAppStore.getState().past).toHaveLength(2);
+  });
+
+  it('a band the group may not run under writes nothing', () => {
+    for (const [group, low, high] of [
+      ['eeg', 0, 9],
+      ['eeg', 0, 1201],
+      ['eda', 0, 201],
+      ['eeg', -10, 40],
+      ['eeg', 10.5, 40],
+      ['motion', 10, 40],
+    ] as Array<[GaleaBandGroup, number, number]>) {
+      band(group, low, high);
+    }
     expect(galeaValues()).toEqual({ outputs: 'alpha,emg' });
     expect(useAppStore.getState().past).toHaveLength(0);
   });

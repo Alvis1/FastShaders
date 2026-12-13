@@ -80,6 +80,16 @@ main { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scroll-
 .gctl { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; min-height: 26px; color: var(--ink2); }
 .gctl label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
 .fnote { font-size: 11px; white-space: nowrap; }
+/* A band of the group's own choosing: a dot and a ↺ before its filter, two
+   fields after it. A refused entry keeps what was typed and says why. */
+.mark { width: 6px; height: 6px; border-radius: 50%; background: var(--s1); display: inline-block; flex: none; }
+.reset { border: 0; background: none; color: var(--ink2); padding: 0 3px; min-height: 0; }
+.bandf { display: inline-flex; flex-wrap: wrap; gap: 2px 3px; align-items: center; white-space: nowrap; }
+.bandf input { width: 46px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 5px; padding: 2px 4px; min-height: 24px; text-align: right; }
+.bandf input:disabled { color: var(--ink2); border-color: var(--grid); }
+.bandf.bad input { border-color: var(--crit); }
+.bandf .msg { color: var(--crit); white-space: normal; }
+.mark[hidden], .reset[hidden], .bandf[hidden] { display: none; }
 /* What the group makes. view.js gives the grid the width of its cells in a
    row as its flex-basis: beside the filters when the line has that much
    room, on lines of its own under them when not. A cell's name ends at its

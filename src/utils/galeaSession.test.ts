@@ -44,6 +44,7 @@ import {
   GALEA_STATE_STREAMING,
 } from './desktopIpc';
 import {
+  GALEA_ASK_BAND,
   GALEA_ASK_SENSORS,
   GALEA_ASK_SOCKETS,
   GALEA_DEFAULT_SHOWN,
@@ -167,13 +168,18 @@ const socketsFrame = (mask: number) =>
 /** A SETTING frame carrying the page's sensor ticks, as the mask of the sensors left out. */
 const sensorsFrame = (off: number) =>
   new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SENSORS, off & 0xff, (off >> 8) & 0xff, (off >> 16) & 0xff, (off >>> 24) & 0xff]);
-/** What a sink was handed, as `field value`, `sockets <mask>` or `sensors <mask>`. */
+/** What a sink was handed, as `field value`, `sockets <mask>`, `sensors <mask>` or `band <group> <low>-<high>`. */
 const said = (ask: GaleaNodeAsk): [string, string] =>
   ask.kind === 'setting'
     ? [ask.field, ask.value]
     : ask.kind === 'sockets'
       ? ['sockets', String(ask.shown)]
-      : ['sensors', String(ask.off)];
+      : ask.kind === 'sensors'
+        ? ['sensors', String(ask.off)]
+        : [`band ${ask.group}`, `${ask.band[0]}-${ask.band[1]}`];
+/** A SETTING frame carrying the page's band for group `group` (its place in GALEA_BAND_GROUPS), in tenths of a hertz. */
+const bandFrame = (group: number, low: number, high: number) =>
+  new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_BAND, group, low & 0xff, low >> 8, high & 0xff, high >> 8]);
 
 const endFrame = (reason: number) => new Uint8Array([GALEA_FRAME_END, reason]);
 const DOC = readGaleaSettings({});
@@ -279,7 +285,7 @@ describe('only armGalea starts a stream', () => {
 
   it('arm sends ONE start carrying the session, the source, the address and the config', () => {
     setGaleaIp('192.168.1.20');
-    expect(armGalea(readGaleaSettings({ eegRegion: 'frontal', smoothing: 'heavy', sensorsOff: 'o1,eda' }))).toBe(true);
+    expect(armGalea(readGaleaSettings({ eegRegion: 'frontal', smoothing: 'heavy', sensorsOff: 'o1,eda', emgBand: '30-100' }))).toBe(true);
     expect(fake.starts).toHaveLength(1);
     const start = fake.starts[0];
     expect(start.source).toBe('galea');
@@ -294,6 +300,8 @@ describe('only armGalea starts a stream', () => {
       mains: '50',
       wired: 0,
       sensorsOff: (1 << 14) | (1 << 25),
+      // Five pairs in tenths of a hertz, as galea.rs ConfigArgs::bands takes them.
+      bands: [[0, 0], [300, 1000], [0, 0], [0, 0], [0, 0]],
     });
     expect(Number.isInteger(start.session) && start.session > 0).toBe(true);
     expect(start.onEvent).not.toBeNull();
@@ -532,6 +540,8 @@ describe('the signal page watches a stream and never starts one', () => {
     fake.send(socketsFrame(0));
     fake.send(sensorsFrame((1 << 8) | (1 << 26)));
     fake.send(sensorsFrame(0));
+    fake.send(bandFrame(1, 300, 1000));
+    fake.send(bandFrame(4, 0, 0));
     expect(asked).toEqual([
       ['eegFilter', 'band'],
       ['eegRegion', 'occipital'],
@@ -543,6 +553,8 @@ describe('the signal page watches a stream and never starts one', () => {
       ['sockets', '0'],
       ['sensors', String((1 << 8) | (1 << 26))],
       ['sensors', '0'],
+      ['band emg', '300-1000'],
+      ['band pulse', '0-0'],
     ]);
     // A request is not a start, a stop or — by itself — a configure: the node
     // edit the sink makes is what reconfigures (the preview pump's effect).
@@ -590,6 +602,12 @@ describe('the signal page watches a stream and never starts one', () => {
       sensorsFrame(1 << 31),
       new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SENSORS, 0, 1, 0]),
       new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_SENSORS, 0, 1, 0, 0, 0]),
+      // Bands: a sixth group, an edge past EDA's top, under 1 Hz wide, one byte short, one long.
+      bandFrame(5, 0, 0),
+      bandFrame(3, 0, 201),
+      bandFrame(0, 10, 19),
+      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_BAND, 0, 10, 0, 40]),
+      new Uint8Array([GALEA_FRAME_SETTING, GALEA_ASK_BAND, 0, 10, 0, 40, 1, 0]),
     ]) {
       fake.send(frame);
     }

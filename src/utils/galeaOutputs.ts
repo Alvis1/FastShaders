@@ -155,6 +155,9 @@ export interface GaleaDocSettings {
   /** The sensors the outputs are NOT made from (`readGaleaSensorsOff`), as a
    *  mask over `GALEA_SENSORS`; 0, every sensor used, by default. */
   sensorsOff: number;
+  /** Each of `GALEA_BAND_GROUPS`' band (`readGaleaBand`), `[0, 0]` for the
+   *  group's own: five pairs, as galea.rs `ConfigArgs::bands` takes them. */
+  bands: readonly GaleaBand[];
 }
 
 /** The `values` keys those settings live under, and the shown-outputs key. */
@@ -166,6 +169,11 @@ export const GALEA_VALUE_KEYS = {
   smoothing: 'smoothing',
   range: 'range',
   sensorsOff: 'sensorsOff',
+  eegBand: 'eegBand',
+  emgBand: 'emgBand',
+  eogBand: 'eogBand',
+  edaBand: 'edaBand',
+  pulseBand: 'pulseBand',
 } as const;
 
 type ValueMap = Readonly<Record<string, unknown>> | null | undefined;
@@ -182,6 +190,7 @@ export function readGaleaSettings(values: ValueMap): GaleaDocSettings {
     range: decodeGaleaChoice(GALEA_RANGES, v[GALEA_VALUE_KEYS.range]),
     shown: galeaOutputMask(readGaleaShown(values)),
     sensorsOff: readGaleaSensorsOff(values),
+    bands: GALEA_BAND_GROUPS.map((group) => readGaleaBand(values, group)),
   };
 }
 
@@ -203,24 +212,37 @@ export interface GaleaConfig extends GaleaDocSettings {
  * trip is exact.
  */
 export function galeaDocKey(d: GaleaDocSettings): string {
-  return [d.eegFilter, d.eegRegion, d.emgMode, d.smoothing, d.range, d.shown, d.sensorsOff].join('|');
+  return [d.eegFilter, d.eegRegion, d.emgMode, d.smoothing, d.range, d.shown, d.sensorsOff, bandsText(d.bands)].join(
+    '|',
+  );
 }
 
 export function readGaleaDocKey(key: string): GaleaDocSettings {
-  const [eegFilter, eegRegion, emgMode, smoothing, range, shown, sensorsOff] = key.split('|');
+  const [eegFilter, eegRegion, emgMode, smoothing, range, shown, sensorsOff, bands] = key.split('|');
   return {
     ...readGaleaSettings({ eegFilter, eegRegion, emgMode, smoothing, range }),
     shown: decodeMaskText(shown, GALEA_OUTPUT_MASK),
     sensorsOff: decodeMaskText(sensorsOff, GALEA_SENSOR_MASK),
+    bands: decodeBandsText(bands),
   };
 }
 
 /** A cheap value-comparable key of a config, for effect deps and no-op bails:
- *  the six settings in `GALEA_SETTING_FIELDS` order, then the three masks. */
+ *  the six settings in `GALEA_SETTING_FIELDS` order, the three masks, then the
+ *  bands. */
 export function galeaConfigKey(c: GaleaConfig): string {
-  return [c.eegFilter, c.eegRegion, c.emgMode, c.mains, c.smoothing, c.range, c.shown, c.wired, c.sensorsOff].join(
-    '|',
-  );
+  return [
+    c.eegFilter,
+    c.eegRegion,
+    c.emgMode,
+    c.mains,
+    c.smoothing,
+    c.range,
+    c.shown,
+    c.wired,
+    c.sensorsOff,
+    bandsText(c.bands),
+  ].join('|');
 }
 
 // --- Output masks -------------------------------------------------------------
@@ -360,15 +382,179 @@ export function galeaValuesWithSensors(
   return withGaleaChoice(values, GALEA_VALUE_KEYS.sensorsOff, encodeGaleaSensorsOff(next), '');
 }
 
+// --- Bands ---------------------------------------------------------------------
+// Since 2026-12-13 (the owner's "C yes") the signal page may give five of the
+// groups a frequency band of their own choosing, saved with the shader. A band
+// is its two edges in TENTHS of a hertz — whole numbers, so the two sides can
+// never round one apart — and crosses to Rust and the page as such
+// (galea.rs `BAND_GROUPS`, `BAND_PRESETS`, `BAND_TOPS`, `valid_band`).
+
+/** The groups with a band, in the order a band request and the CONFIG frame
+ *  name them. Head motion has no filter; X1–X6 feed no output. */
+export const GALEA_BAND_GROUPS = ['eeg', 'emg', 'eog', 'eda', 'pulse'] as const satisfies readonly GaleaGroupId[];
+export type GaleaBandGroup = (typeof GALEA_BAND_GROUPS)[number];
+
+/** A band: its lower and its upper edge in tenths of a hertz; a lower edge of 0
+ *  is no high-pass. `[0, 0]` is the group's own band. */
+export type GaleaBand = readonly [low: number, high: number];
+
+/** A group's own band, as a stored or requested value. */
+export const GALEA_OWN_BAND: GaleaBand = [0, 0];
+
+/** Each group's own band, in tenths: what the stream ran before bands could be
+ *  chosen. galea.rs `BAND_PRESETS`. */
+export const GALEA_BAND_PRESETS: Readonly<Record<GaleaBandGroup, GaleaBand>> = {
+  eeg: [10, 400],
+  emg: [200, 1200],
+  eog: [0, 100],
+  eda: [0, 30],
+  pulse: [5, 40],
+};
+
+/** Each group's highest upper edge, in tenths: a little below half the rate its
+ *  samples come at (250 a second; EDA and the pulse 50). galea.rs `BAND_TOPS`. */
+export const GALEA_BAND_TOPS: Readonly<Record<GaleaBandGroup, number>> = {
+  eeg: 1200,
+  emg: 1200,
+  eog: 1200,
+  eda: 200,
+  pulse: 200,
+};
+
+/** A band is at least 1 Hz wide. galea.rs `BAND_MIN_WIDTH`. */
+export const GALEA_BAND_MIN_WIDTH = 10;
+
+/** The `values` key of each group's band. */
+export const GALEA_BAND_KEYS: Readonly<Record<GaleaBandGroup, string>> = {
+  eeg: GALEA_VALUE_KEYS.eegBand,
+  emg: GALEA_VALUE_KEYS.emgBand,
+  eog: GALEA_VALUE_KEYS.eogBand,
+  eda: GALEA_VALUE_KEYS.edaBand,
+  pulse: GALEA_VALUE_KEYS.pulseBand,
+};
+
+const BAND_GROUP_SET: ReadonlySet<string> = new Set(GALEA_BAND_GROUPS);
+
+/** Whether `[low, high]` (tenths) is a band `group` may run under: whole
+ *  numbers inside its range, at least 1 Hz wide. galea.rs `valid_band`. */
+export function isGaleaBand(group: GaleaBandGroup, low: unknown, high: unknown): boolean {
+  return (
+    BAND_GROUP_SET.has(group) &&
+    typeof low === 'number' &&
+    typeof high === 'number' &&
+    Number.isInteger(low) &&
+    Number.isInteger(high) &&
+    low >= 0 &&
+    high <= GALEA_BAND_TOPS[group] &&
+    low + GALEA_BAND_MIN_WIDTH <= high
+  );
+}
+
+/** Tenths of a hertz as the node and the page write them: `5` is `0.5`, `400`
+ *  is `40` — never a trailing `.0`, never a leading zero. */
+export function galeaHzText(tenths: number): string {
+  const whole = Math.floor(tenths / 10);
+  const tenth = tenths % 10;
+  return tenth === 0 ? String(whole) : `${whole}.${tenth}`;
+}
+
+const HZ_TEXT = /^(0|[1-9]\d{0,3})(?:\.([1-9]))?$/;
+
+/** `galeaHzText` read back, or null for anything it would not have written. */
+function readHzText(text: string): number | null {
+  const match = HZ_TEXT.exec(text);
+  return match ? Number(match[1]) * 10 + (match[2] ? Number(match[2]) : 0) : null;
+}
+
+/** A band as the node stores it: `2-30`, `0.5-4`, `0-8`. */
+export function encodeGaleaBand([low, high]: GaleaBand): string {
+  return `${galeaHzText(low)}-${galeaHzText(high)}`;
+}
+
+/** The longest stored band: `120-120` at most is seven characters; a stored
+ *  value past this is junk before it is split. */
+const BAND_MAX_CHARS = 13;
+
+/**
+ * Group `group`'s band as node `values` hold it, read STRICTLY: exactly the text
+ * `encodeGaleaBand` writes, of a band the group may run under. Anything else —
+ * absent, a number, a stray space, `1.50-40`, a band past the top, the group's
+ * own band spelt out — is `[0, 0]`, the group's own: a `values` entry is
+ * adversarial, and a half-read band would filter with numbers the file never
+ * named.
+ */
+export function readGaleaBand(values: ValueMap, group: GaleaBandGroup): GaleaBand {
+  if (!BAND_GROUP_SET.has(group)) return GALEA_OWN_BAND;
+  const raw = values?.[GALEA_BAND_KEYS[group]];
+  if (typeof raw !== 'string' || raw.length > BAND_MAX_CHARS) return GALEA_OWN_BAND;
+  const parts = raw.split('-');
+  if (parts.length !== 2) return GALEA_OWN_BAND;
+  const low = readHzText(parts[0]);
+  const high = readHzText(parts[1]);
+  if (low === null || high === null || !isGaleaBand(group, low, high)) return GALEA_OWN_BAND;
+  const own = GALEA_BAND_PRESETS[group];
+  return low === own[0] && high === own[1] ? GALEA_OWN_BAND : [low, high];
+}
+
+/** Group `group`'s band in force: its own when `bands` holds `[0, 0]`. */
+export function galeaBandInForce(bands: readonly GaleaBand[], group: GaleaBandGroup): GaleaBand {
+  const band = bands[GALEA_BAND_GROUPS.indexOf(group)];
+  return !band || (band[0] === 0 && band[1] === 0) ? GALEA_BAND_PRESETS[group] : band;
+}
+
+/** A band's edges in words, as the menu and the page print them: `2–30 Hz`. */
+export function galeaBandRange([low, high]: GaleaBand): string {
+  return `${galeaHzText(low)}–${galeaHzText(high)} Hz`;
+}
+
+/**
+ * A node's `values` with group `group`'s band set — `[0, 0]` or the group's own
+ * band spelt out is the key DELETED, as a fresh node holds it — or null when
+ * that changes nothing or the band is not one the group may run under.
+ */
+export function galeaValuesWithBand(
+  values: Record<string, string | number>,
+  group: GaleaBandGroup,
+  [low, high]: GaleaBand,
+): Record<string, string | number> | null {
+  if (!BAND_GROUP_SET.has(group)) return null;
+  const own = GALEA_BAND_PRESETS[group];
+  const toOwn = (low === 0 && high === 0) || (low === own[0] && high === own[1]);
+  if (!toOwn && !isGaleaBand(group, low, high)) return null;
+  const current = readGaleaBand(values, group);
+  const asked: GaleaBand = toOwn ? GALEA_OWN_BAND : [low, high];
+  if (asked[0] === current[0] && asked[1] === current[1]) return null;
+  const next: Record<string, string | number> = { ...values };
+  if (toOwn) delete next[GALEA_BAND_KEYS[group]];
+  else next[GALEA_BAND_KEYS[group]] = encodeGaleaBand(asked);
+  return next;
+}
+
+/** The bands as one key part (`0-0,20-300,…`, whole tenths), and back. */
+function bandsText(bands: readonly GaleaBand[]): string {
+  return bands.map(([low, high]) => `${low}-${high}`).join(',');
+}
+
+function decodeBandsText(text: unknown): GaleaBand[] {
+  const parts = typeof text === 'string' ? text.split(',') : [];
+  return GALEA_BAND_GROUPS.map((group, i) => {
+    const match = /^(\d{1,5})-(\d{1,5})$/.exec(parts[i] ?? '');
+    if (!match) return GALEA_OWN_BAND;
+    const low = Number(match[1]);
+    const high = Number(match[2]);
+    return isGaleaBand(group, low, high) ? [low, high] : GALEA_OWN_BAND;
+  });
+}
+
 // --- What the signal page may ask for ---------------------------------------
 // The signal page (src-tauri/src/galea_view.rs: a page in the web browser,
 // served on this computer only) shows these six settings and may ask for a
 // change of one: two small numbers — a place in this list and a place in that
 // setting's vocabulary. Since 2026-12-13 (the owner's "C yes") it may also ask
-// for the node's sockets to be shown or hidden, and which sensors the outputs
-// are made from (`decodeGaleaAsk`). Every
-// request is a few whole numbers of a fixed length, so the page can name
-// nothing else: no source, no address, no wire, no start.
+// for the node's sockets to be shown or hidden, which sensors the outputs are
+// made from, and a group's frequency band (`decodeGaleaAsk`). Every request is
+// a few whole numbers of a fixed length, so the page can name nothing else: no
+// source, no address, no wire, no start.
 
 /**
  * The settings the page shows, in the FIXED order galea.rs sends and takes
@@ -420,20 +606,29 @@ export const GALEA_ASK_SOCKETS = 16;
  * `GALEA_SENSORS[i]`), little-end first. galea.rs `ASK_SENSORS`.
  */
 export const GALEA_ASK_SENSORS = 17;
+/**
+ * The first byte of a request for one group's band: the group's place in
+ * `GALEA_BAND_GROUPS`, then the lower and the upper edge in tenths of a hertz,
+ * two bytes each, little-end first; `0, 0` is the group's own band again.
+ * galea.rs `ASK_BAND`.
+ */
+export const GALEA_ASK_BAND = 18;
 /** The longest request the page may make, in bytes. galea.rs `MAX_ASK_BYTES`. */
-export const GALEA_ASK_MAX_BYTES = 5;
+export const GALEA_ASK_MAX_BYTES = 6;
 
 /** One request of the signal page, read. */
 export type GaleaAsk =
   | { readonly kind: 'setting'; readonly field: GaleaSettingField; readonly value: string }
   | { readonly kind: 'sockets'; readonly shown: number }
-  | { readonly kind: 'sensors'; readonly off: number };
+  | { readonly kind: 'sensors'; readonly off: number }
+  | { readonly kind: 'band'; readonly group: GaleaBandGroup; readonly band: GaleaBand };
 
 /** A request that edits the NODE: every one but mains, this machine's own. */
 export type GaleaNodeAsk =
   | { readonly kind: 'setting'; readonly field: GaleaDocField; readonly value: string }
   | { readonly kind: 'sockets'; readonly shown: number }
-  | { readonly kind: 'sensors'; readonly off: number };
+  | { readonly kind: 'sensors'; readonly off: number }
+  | { readonly kind: 'band'; readonly group: GaleaBandGroup; readonly band: GaleaBand };
 
 /**
  * Read one request's bytes (the SETTING frame after its tag), exactly as Rust's
@@ -462,6 +657,14 @@ export function decodeGaleaAsk(bytes: ArrayLike<number>): GaleaAsk | null {
     // no bit lies outside the sensors an output is made from.
     const mask = bytes[1] | (bytes[2] << 8) | (bytes[3] << 16) | (bytes[4] << 24);
     return (mask & ~GALEA_SENSOR_MASK) === 0 ? { kind: 'sensors', off: mask } : null;
+  }
+  if (n === 6 && bytes[0] === GALEA_ASK_BAND) {
+    if (bytes[1] >= GALEA_BAND_GROUPS.length) return null;
+    const group = GALEA_BAND_GROUPS[bytes[1]];
+    const low = bytes[2] | (bytes[3] << 8);
+    const high = bytes[4] | (bytes[5] << 8);
+    const own = low === 0 && high === 0;
+    return own || isGaleaBand(group, low, high) ? { kind: 'band', group, band: [low, high] } : null;
   }
   return null;
 }

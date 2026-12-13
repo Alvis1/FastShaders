@@ -16,11 +16,17 @@ import {
   GALEA_SMOOTHINGS,
   GALEA_SOURCES,
   GALEA_VALUE_KEYS,
+  GALEA_BAND_GROUPS,
+  GALEA_BAND_PRESETS,
   encodeGaleaShown,
+  galeaBandRange,
   galeaDrawnOutputs,
+  galeaHzText,
   readGaleaSettings,
   readGaleaShown,
   withGaleaChoice as withChoice,
+  type GaleaBand,
+  type GaleaBandGroup,
   type GaleaGroupId,
   type GaleaOutput,
 } from '@/utils/galeaOutputs';
@@ -57,6 +63,11 @@ import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyl
  *   Motion [0 of 1 ▾]
  *   Mains [50 Hz ▾]  Smoothing [Off ▾]  Range [0–1 ▾]
  *
+ * The hertz printed are each group's band IN FORCE: its own, or — as
+ * `Custom: 2–30 Hz`, the signal page's words — the one chosen on the signal
+ * page (`readGaleaBand`, saved with the shader since 2026-12-13). The menu only
+ * shows a chosen band; it is chosen on the page.
+ *
  * TWO kinds of setting live here, and they are stored in two different places:
  *
  * - The DOCUMENT's: which outputs the node shows, each group's filter, the EEG
@@ -89,9 +100,11 @@ import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyl
 type Values = Record<string, string | number>;
 
 const SOURCE_LABELS: Record<(typeof GALEA_SOURCES)[number], string> = { galea: 'Galea', simulated: 'Simulated' };
+/** `{band}` is the group's band in force (`bandWords`): `1–40 Hz` unless the
+ *  signal page chose another. */
 const EEG_FILTER_LABELS: Record<(typeof GALEA_EEG_FILTERS)[number], string> = {
-  'band-blink': '1–40 Hz + blink removal',
-  band: '1–40 Hz',
+  'band-blink': '{band} + blink removal',
+  band: '{band}',
 };
 const EEG_REGION_LABELS: Record<(typeof GALEA_EEG_REGIONS)[number], string> = {
   all: 'All',
@@ -101,7 +114,7 @@ const EEG_REGION_LABELS: Record<(typeof GALEA_EEG_REGIONS)[number], string> = {
   occipital: 'Occipital',
 };
 const EMG_MODE_LABELS: Record<(typeof GALEA_EMG_MODES)[number], string> = {
-  envelope: '20–120 Hz envelope',
+  envelope: '{band} envelope',
   onoff: 'On-off',
 };
 const MAINS_LABELS: Record<(typeof GALEA_MAINS)[number], string> = { '50': '50 Hz', '60': '60 Hz', off: 'Off' };
@@ -116,12 +129,24 @@ const SMOOTHING_LABELS: Record<(typeof GALEA_SMOOTHINGS)[number], string> = {
 const SMOOTHING_LV_KEYS: Partial<Record<(typeof GALEA_SMOOTHINGS)[number], string>> = { light: 'Light smoothing' };
 const RANGE_LABELS: Record<(typeof GALEA_RANGES)[number], string> = { unit: '0–1', raw: 'Raw units' };
 
-/** The groups whose filter is a single fixed one: printed, not chosen. */
-const FIXED_FILTER: Partial<Record<GaleaGroupId, string>> = {
-  eog: '10 Hz low-pass',
-  eda: '3 Hz low-pass',
-  pulse: '0.5–4 Hz',
-};
+/** The groups whose filter is a single band: printed, not chosen. */
+const FIXED_FILTER_GROUPS: ReadonlySet<GaleaGroupId> = new Set<GaleaBandGroup>(['eog', 'eda', 'pulse']);
+
+/** A band in words: `30 Hz low-pass` when it has no lower edge, else `2–30 Hz`. */
+function rangeWords([low, high]: GaleaBand, language: Language): string {
+  return low === 0
+    ? fillTemplate(t('{hz} Hz low-pass', language), { hz: galeaHzText(high) })
+    : galeaBandRange([low, high]);
+}
+
+/** What a group's band is called, as the signal page calls it: its own band's
+ *  words (`1–40 Hz`, `10 Hz low-pass`), or `Custom: 2–30 Hz`. */
+function bandWords(bands: readonly GaleaBand[], group: GaleaBandGroup, language: Language): string {
+  const band = bands[GALEA_BAND_GROUPS.indexOf(group)];
+  return !band || (band[0] === 0 && band[1] === 0)
+    ? rangeWords(GALEA_BAND_PRESETS[group], language)
+    : fillTemplate(t('Custom: {band}', language), { band: rangeWords(band, language) });
+}
 
 const lineStyle: CSSProperties = { ...rowStyle, justifyContent: 'flex-start' };
 const groupLabelStyle: CSSProperties = { ...labelStyle, minWidth: 40 };
@@ -165,10 +190,12 @@ export function setGaleaOutputShown(nodeId: string, output: GaleaOutput, on: boo
   });
 }
 
-function Choice<T extends string>({ label, options, labels, lvKeys, value, onChange, language, title }: {
+function Choice<T extends string>({ label, options, labels, lvKeys, fill, value, onChange, language, title }: {
   label: string;
   options: readonly T[];
   labels: Record<T, string>;
+  /** The slots a label template names, filled after translation. */
+  fill?: Record<string, string>;
   /** Options whose English word already means something else in lv.json: the
    *  key their LATVIAN text is looked up under. English shows `labels`. */
   lvKeys?: Partial<Record<T, string>>;
@@ -179,7 +206,8 @@ function Choice<T extends string>({ label, options, labels, lvKeys, value, onCha
 }) {
   const text = (o: T): string => {
     const lvKey = language === 'lv' ? lvKeys?.[o] : undefined;
-    return t(lvKey ?? labels[o], language);
+    const text = t(lvKey ?? labels[o], language);
+    return fill ? fillTemplate(text, fill) : text;
   };
   return (
     <select
@@ -345,7 +373,7 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
       {GALEA_GROUPS.map((group) => {
         const count = group.outputs.filter((o) => drawn.has(o)).length;
         const open = openGroup === group.id;
-        const fixed = FIXED_FILTER[group.id];
+        const fixed = FIXED_FILTER_GROUPS.has(group.id) ? bandWords(settings.bands, group.id as GaleaBandGroup, language) : null;
         return (
           <div key={group.id}>
             <div style={lineStyle}>
@@ -368,6 +396,7 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
                     title={t('Blink removal subtracts what the two eye channels explain from the frontal channels, so a blink does not read as brain activity', language)}
                     options={GALEA_EEG_FILTERS}
                     labels={EEG_FILTER_LABELS}
+                    fill={{ band: bandWords(settings.bands, 'eeg', language) }}
                     value={settings.eegFilter}
                     onChange={(v) => setChoice(GALEA_VALUE_KEYS.eegFilter, v, GALEA_EEG_FILTERS[0])}
                     language={language}
@@ -389,12 +418,13 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
                   title={t('Envelope follows how hard a muscle works; On-off is 1 while it is active and 0 at rest (double threshold, after Kontunen et al. 2018)', language)}
                   options={GALEA_EMG_MODES}
                   labels={EMG_MODE_LABELS}
+                  fill={{ band: bandWords(settings.bands, 'emg', language) }}
                   value={settings.emgMode}
                   onChange={(v) => setChoice(GALEA_VALUE_KEYS.emgMode, v, GALEA_EMG_MODES[0])}
                   language={language}
                 />
               )}
-              {fixed && <span style={labelStyle}>{t(fixed, language)}</span>}
+              {fixed && <span style={labelStyle}>{fixed}</span>}
             </div>
             {open && (
               <div

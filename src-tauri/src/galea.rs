@@ -47,8 +47,8 @@
 //!   the same frames plus the page-only ones below through `Hub`, and may ask
 //!   for one of six filter settings to change (`SETTING_SIZES`) or, since the
 //!   owner's "C yes" of 2026-12-13, for the node's unwired sockets to be
-//!   shown or hidden and for the sensors its outputs are made from
-//!   (`valid_ask`). It can start nothing, stop nothing, remove
+//!   shown or hidden, for the sensors its outputs are made from and for a
+//!   group's frequency band (`valid_ask`). It can start nothing, stop nothing, remove
 //!   no wire and name no source or address: its request reaches the webview
 //!   as a SETTING frame on a RUNNING session's channel, and the webview edits
 //!   the Galea node as its own menu would.
@@ -68,8 +68,10 @@
 //!   request as `valid_ask` takes it (2 to `MAX_ASK_BYTES` bytes): a setting
 //!   `[field, value]` — `field` an index into `SETTING_SIZES`, `value` the
 //!   place of a choice in its vocabulary — `[ASK_SOCKETS, mask: 3 bytes
-//!   LE]`, the outputs to show, or `[ASK_SENSORS, mask: 4 bytes LE]`, the
-//!   sensors to leave out. Only while a session streams or is silent.
+//!   LE]`, the outputs to show, `[ASK_SENSORS, mask: 4 bytes LE]`, the
+//!   sensors to leave out, or `[ASK_BAND, group, low: u16 LE, high: u16
+//!   LE]`, a group's band in tenths of a hertz (`0, 0`: its own). Only while
+//!   a session streams or is silent.
 //!
 //! Every frame is under 1 KiB, so the webview receives them in order (larger
 //! channel messages are fetched asynchronously).
@@ -89,10 +91,12 @@
 //!   raw spread and filtered spread in µV, and the mains share (-1 when the
 //!   mains choice is off). See `Monitor`.
 //! - `[FRAME_CONFIG, source, eeg filter, eeg region, emg mode, mains,
-//!   smoothing, range, shown: u32 LE, wired: u32 LE, sensors off: u32 LE]`
-//!   (20 bytes: an index into each vocabulary, then the outputs the node
-//!   shows, the ones that carry a wire and the sensors left out, as masks)
-//!   when a session starts and whenever its settings change.
+//!   smoothing, range, shown: u32 LE, wired: u32 LE, sensors off: u32 LE,
+//!   5 × (low: u16 LE, high: u16 LE)]` (40 bytes: an index into each
+//!   vocabulary, then the outputs the node shows, the ones that carry a wire
+//!   and the sensors left out, as masks, then each of `BAND_GROUPS`' band in
+//!   tenths of a hertz, `0, 0` for its own) when a session starts and
+//!   whenever its settings change.
 //! - `[FRAME_IDLE]`: the page server's own heartbeat (galea_view.rs).
 //!
 //! ## One session
@@ -253,8 +257,53 @@ pub(crate) const ASK_SOCKETS: u8 = 16;
 /// `TRACE_COUNT`'s order), four bytes little-end first. A document setting,
 /// saved with the shader (owner, 2026-12-13, "B shader").
 pub(crate) const ASK_SENSORS: u8 = 17;
+/// The first byte of a page request for one group's frequency band: the
+/// group's place in `BAND_GROUPS`, then the band's lower and its upper edge
+/// in tenths of a hertz, two bytes each, little-end first. `0, 0` is the
+/// group's own band again. A document setting, saved with the shader (owner,
+/// 2026-12-13, "C yes").
+pub(crate) const ASK_BAND: u8 = 18;
 /// The longest request the page may make, in bytes.
-pub(crate) const MAX_ASK_BYTES: usize = 5;
+pub(crate) const MAX_ASK_BYTES: usize = 6;
+
+/// The groups whose band the page may set, in the order a band request and
+/// the CONFIG frame name them. Head motion has no filter, and X1–X6 feed no
+/// output, so a band for them would be saved with a shader and change nothing.
+#[rustfmt::skip]
+pub(crate) const BAND_GROUPS: [&str; 5] = ["eeg", "emg", "eog", "eda", "pulse"];
+const BAND_EEG: usize = 0;
+const BAND_EMG: usize = 1;
+const BAND_EOG: usize = 2;
+const BAND_EDA: usize = 3;
+const BAND_PULSE: usize = 4;
+/// Each group's own band, in tenths of a hertz; a lower edge of 0 is no
+/// high-pass. What the stream ran before bands could be chosen, exactly.
+pub(crate) const BAND_PRESETS: [[u16; 2]; BAND_GROUPS.len()] =
+    [[10, 400], [200, 1200], [0, 100], [0, 30], [5, 40]];
+/// The highest upper edge of each group, in tenths: a little below half the
+/// rate its samples come at (250 a second; EDA and the pulse 50).
+pub(crate) const BAND_TOPS: [u16; BAND_GROUPS.len()] = [1200, 1200, 1200, 200, 200];
+/// A band is at least this wide, in tenths.
+pub(crate) const BAND_MIN_WIDTH: u16 = 10;
+// Every top is below half the rate its group's samples come at (in tenths
+// of a hertz, five times the rate).
+const _: () = assert!(
+    BAND_TOPS[BAND_EEG] < (FS * 5.0) as u16
+        && BAND_TOPS[BAND_EMG] < (FS * 5.0) as u16
+        && BAND_TOPS[BAND_EOG] < (FS * 5.0) as u16
+        && BAND_TOPS[BAND_EDA] < (AUX_FS * 5.0) as u16
+        && BAND_TOPS[BAND_PULSE] < (AUX_FS * 5.0) as u16
+);
+
+/// Whether `[low, high]` (tenths of a hertz) is a band group `group` may run
+/// under: inside its range and at least 1 Hz wide. `0, 0` (the group's own
+/// band) is a valid REQUEST, checked by `valid_ask`, never a band.
+fn valid_band(group: usize, [low, high]: [u16; 2]) -> bool {
+    BAND_TOPS.get(group).is_some_and(|top| high <= *top)
+        && low
+            .checked_add(BAND_MIN_WIDTH)
+            .is_some_and(|least| least <= high)
+}
 
 const OUTPUT_COUNT: usize = OUTPUTS.len();
 /// Every output's bit.
@@ -274,6 +323,11 @@ pub(crate) fn valid_ask(ask: &[u8]) -> bool {
             .is_some_and(|size| value < *size),
         [ASK_SOCKETS, a, b, c] => u32::from_le_bytes([a, b, c, 0]) <= OUTPUT_MASK,
         [ASK_SENSORS, a, b, c, d] => u32::from_le_bytes([a, b, c, d]) & !SENSOR_MASK == 0,
+        [ASK_BAND, group, a, b, c, d] => {
+            let band = [u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d])];
+            let group = usize::from(group);
+            group < BAND_GROUPS.len() && (band == [0, 0] || valid_band(group, band))
+        }
         _ => false,
     }
 }
@@ -290,7 +344,7 @@ const TRACE_EDA: usize = 25;
 const TRACE_GYRO: usize = 26;
 const SIGNALS_FRAME_BYTES: usize = 1 + TRACE_COUNT * 2 * 4;
 const RAW_FRAME_BYTES: usize = 1 + EXG_COUNT * 2 * 4;
-const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len() + 3 * 4;
+const CONFIG_FRAME_BYTES: usize = 2 + SETTING_SIZES.len() + 3 * 4 + BAND_GROUPS.len() * 4;
 /// The numbers a QUALITY frame holds per EXG channel: status, offset, raw
 /// spread, filtered spread, mains share.
 const QUALITY_FIELDS: usize = 5;
@@ -495,6 +549,8 @@ pub struct ConfigArgs {
     wired: u32,
     #[serde(default)]
     sensors_off: u32,
+    #[serde(default)]
+    bands: [[u16; 2]; BAND_GROUPS.len()],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -514,6 +570,10 @@ struct Config {
     /// outputs read 0, and a left out EOG channel leaves the blink removal
     /// too. Its health is still measured. None by default.
     sensors_off: u32,
+    /// Each of `BAND_GROUPS`' band, in tenths of a hertz, or `[0, 0]`: the
+    /// group's own (`BAND_PRESETS`). Never a band that is not valid, nor the
+    /// group's own band spelt out.
+    bands: [[u16; 2]; BAND_GROUPS.len()],
 }
 
 impl Config {
@@ -528,7 +588,26 @@ impl Config {
             shown: args.shown & OUTPUT_MASK,
             wired: args.wired & OUTPUT_MASK,
             sensors_off: args.sensors_off & SENSOR_MASK,
+            // A band that is not valid for its group is the group's own, as
+            // the webview reads a stored one (`readGaleaBand`).
+            bands: std::array::from_fn(|group| {
+                let band = args.bands[group];
+                if band != BAND_PRESETS[group] && valid_band(group, band) {
+                    band
+                } else {
+                    [0, 0]
+                }
+            }),
         }
+    }
+
+    /// Group `group`'s band in force, in hertz: (lower edge, upper edge).
+    fn band_hz(self, group: usize) -> (f64, f64) {
+        let [low, high] = match self.bands[group] {
+            [0, 0] => BAND_PRESETS[group],
+            band => band,
+        };
+        (f64::from(low) / 10.0, f64::from(high) / 10.0)
     }
 
     /// Whether the outputs are made from trace `trace`.
@@ -919,12 +998,32 @@ fn mains_notch(mains: Mains, harmonic: f64) -> Biquad {
     }
 }
 
-/// The EEG band, 1–40 Hz: a second-order Butterworth high-pass and a
-/// fourth-order Butterworth low-pass.
-fn eeg_band() -> [Biquad; 3] {
-    let [high] = butterworth_highpass::<1>(FS, 1.0);
-    let [low_a, low_b] = butterworth_lowpass::<2>(FS, 40.0);
-    [high, low_a, low_b]
+/// A second-order Butterworth high-pass at `low` Hz, or nothing when `low`
+/// is 0: a band chosen with no lower edge.
+fn high_pass_or_none(fs: f64, low: f64) -> Biquad {
+    if low > 0.0 {
+        let [high] = butterworth_highpass::<1>(fs, low);
+        high
+    } else {
+        Biquad::IDENTITY
+    }
+}
+
+/// The EEG band (1–40 Hz unless chosen): a second-order Butterworth
+/// high-pass and a fourth-order Butterworth low-pass.
+fn eeg_band(low: f64, high: f64) -> [Biquad; 3] {
+    let [low_a, low_b] = butterworth_lowpass::<2>(FS, high);
+    [high_pass_or_none(FS, low), low_a, low_b]
+}
+
+/// The EOG outputs' and the skin conductance's filter (a 10 Hz and a 3 Hz
+/// low-pass unless chosen): a second-order high-pass when the band has a
+/// lower edge, and a second-order low-pass.
+fn low_band(fs: f64, low: f64, high: f64) -> [Biquad; 2] {
+    [
+        high_pass_or_none(fs, low),
+        Biquad::lowpass(fs, high, FRAC_1_SQRT_2),
+    ]
 }
 
 /// One band of the band-power bank: SIXTH-order Butterworth on each side.
@@ -936,11 +1035,11 @@ fn power_band(low: f64, high: f64) -> [Biquad; 6] {
     [a, b, c, d, e, f]
 }
 
-/// A second-order high-pass and a second-order low-pass, both Butterworth.
+/// A second-order high-pass (none when `low` is 0) and a second-order
+/// low-pass, both Butterworth.
 fn band_pair(fs: f64, low: f64, high: f64) -> [Biquad; 2] {
-    let [high_pass] = butterworth_highpass::<1>(fs, low);
     let [low_pass] = butterworth_lowpass::<1>(fs, high);
-    [high_pass, low_pass]
+    [high_pass_or_none(fs, low), low_pass]
 }
 
 /// delta, theta, alpha, beta, gamma, in Hz. Gamma ends where the EEG band does.
@@ -1132,10 +1231,10 @@ struct EegChannel {
 }
 
 impl EegChannel {
-    fn new(mains: Mains) -> Self {
+    fn new(mains: Mains, (low, high): (f64, f64)) -> Self {
         EegChannel {
             notch: mains_notch(mains, 1.0),
-            band: eeg_band(),
+            band: eeg_band(low, high),
             bands: BANDS.map(|(low, high)| power_band(low, high)),
             power: [0.0; 5],
         }
@@ -1231,18 +1330,18 @@ struct EogChannel {
     notch: Biquad,
     /// The EEG band, for the RLS reference.
     reference: [Biquad; 3],
-    /// 10 Hz low-pass, for the outputs.
-    lowpass: Biquad,
+    /// The EOG band (a 10 Hz low-pass unless chosen), for the outputs.
+    filter: [Biquad; 2],
     value: f64,
     tracker: Adaptive,
 }
 
 impl EogChannel {
-    fn new(mains: Mains) -> Self {
+    fn new(mains: Mains, (eeg_low, eeg_high): (f64, f64), (low, high): (f64, f64)) -> Self {
         EogChannel {
             notch: mains_notch(mains, 1.0),
-            reference: eeg_band(),
-            lowpass: Biquad::lowpass(FS, 10.0, FRAC_1_SQRT_2),
+            reference: eeg_band(eeg_low, eeg_high),
+            filter: low_band(FS, low, high),
             value: 0.0,
             tracker: Adaptive::new(EOG_FLOOR_UV),
         }
@@ -1278,10 +1377,10 @@ struct EmgChannel {
 }
 
 impl EmgChannel {
-    fn new(mains: Mains) -> Self {
+    fn new(mains: Mains, (low, high): (f64, f64)) -> Self {
         EmgChannel {
             notch: [mains_notch(mains, 1.0), mains_notch(mains, 2.0)],
-            band: band_pair(FS, 20.0, 120.0),
+            band: band_pair(FS, low, high),
             filtered: 0.0,
             squares: [0.0; RMS_SAMPLES],
             head: 0,
@@ -1418,7 +1517,8 @@ impl Blink {
 
 #[derive(Clone, Debug)]
 struct Eda {
-    lowpass: Biquad,
+    /// The EDA band: a 3 Hz low-pass unless chosen.
+    filter: [Biquad; 2],
     primed: bool,
     level: f64,
     baseline: f64,
@@ -1428,9 +1528,9 @@ struct Eda {
 }
 
 impl Eda {
-    fn new() -> Self {
+    fn new((low, high): (f64, f64)) -> Self {
         Eda {
-            lowpass: Biquad::lowpass(AUX_FS, 3.0, FRAC_1_SQRT_2),
+            filter: low_band(AUX_FS, low, high),
             primed: false,
             level: 0.0,
             baseline: 0.0,
@@ -1445,9 +1545,9 @@ impl Eda {
     fn push(&mut self, us: f64, track: bool) {
         if us.is_finite() && us > 0.0 && us < 1000.0 {
             if self.primed {
-                self.level = self.lowpass.step(us);
+                self.level = run_chain(&mut self.filter, us);
             } else {
-                self.level = self.lowpass.prime(us);
+                self.level = prime_chain(&mut self.filter, us);
                 self.baseline = self.level;
                 self.primed = true;
             }
@@ -1487,9 +1587,9 @@ struct Pulse {
 }
 
 impl Pulse {
-    fn new() -> Self {
+    fn new((low, high): (f64, f64)) -> Self {
         Pulse {
-            band: band_pair(AUX_FS, 0.5, 4.0),
+            band: band_pair(AUX_FS, low, high),
             primed: false,
             y: [0.0; 3],
             t: [0.0; 3],
@@ -1900,14 +2000,20 @@ impl Pipeline {
             samples: 0,
             primed: false,
             last_raw: [0.0; 24],
-            eeg: [EegChannel::new(config.mains); EEG_COUNT],
+            eeg: [EegChannel::new(config.mains, config.band_hz(BAND_EEG)); EEG_COUNT],
             rls: [Rls::new(); 2],
             reference: [[0.0; RLS_TAPS]; 2],
-            eog: std::array::from_fn(|_| EogChannel::new(config.mains)),
+            eog: std::array::from_fn(|_| {
+                EogChannel::new(
+                    config.mains,
+                    config.band_hz(BAND_EEG),
+                    config.band_hz(BAND_EOG),
+                )
+            }),
             blink: Blink::default(),
-            emg: std::array::from_fn(|_| EmgChannel::new(config.mains)),
-            eda: Eda::new(),
-            pulse: Pulse::new(),
+            emg: std::array::from_fn(|_| EmgChannel::new(config.mains, config.band_hz(BAND_EMG))),
+            eda: Eda::new(config.band_hz(BAND_EDA)),
+            pulse: Pulse::new(config.band_hz(BAND_PULSE)),
             motion_dps: 0.0,
             battery: None,
             last_aux: None,
@@ -1931,11 +2037,12 @@ impl Pipeline {
         self.samples as f64 / FS
     }
 
-    /// Apply new settings. Only a change of mains touches filter state (the
-    /// notches are redesigned and settled on the last sample); everything
-    /// else is read where the outputs are made. A signal monitor is made
-    /// again when the mains moves (its hum band is designed for one).
+    /// Apply new settings. Only a change of mains or of a band touches filter
+    /// state (the filters are redesigned and settled on the last sample);
+    /// everything else is read where the outputs are made. A signal monitor
+    /// is made again when the mains moves (its hum band is designed for one).
     fn set_config(&mut self, config: Config) {
+        self.set_bands(config);
         if config.mains != self.config.mains && self.monitor.is_some() {
             self.monitor = Some(Box::new(Monitor::new(config.mains)));
         }
@@ -1959,6 +2066,56 @@ impl Pipeline {
         self.config = config;
     }
 
+    /// A group whose band changed gets its filters designed again, settled
+    /// on the last sample as if it had always been that value (a notch
+    /// passes a constant unchanged), and its running range starts afresh:
+    /// the old one was learnt from another signal. Before the first sample
+    /// `settle` does the settling.
+    fn set_bands(&mut self, config: Config) {
+        let changed = |group: usize| config.bands[group] != self.config.bands[group];
+        if changed(BAND_EEG) {
+            let (low, high) = config.band_hz(BAND_EEG);
+            for (i, channel) in self.eeg.iter_mut().enumerate() {
+                channel.band = eeg_band(low, high);
+                let x = prime_chain(&mut channel.band, self.last_raw[EEG_FIRST_CHANNEL + i]);
+                for bank in &mut channel.bands {
+                    prime_chain(bank, x);
+                }
+            }
+            // The blink filter's references go through the EEG band too.
+            for (channel, k) in self.eog.iter_mut().zip(EOG_CHANNELS) {
+                channel.reference = eeg_band(low, high);
+                prime_chain(&mut channel.reference, self.last_raw[k]);
+            }
+            self.reference = [[0.0; RLS_TAPS]; 2];
+        }
+        if changed(BAND_EMG) {
+            let (low, high) = config.band_hz(BAND_EMG);
+            for (channel, k) in self.emg.iter_mut().zip(EMG_CHANNELS) {
+                channel.band = band_pair(FS, low, high);
+                prime_chain(&mut channel.band, self.last_raw[k]);
+                channel.tracker = Adaptive::new(EMG_FLOOR_UV);
+            }
+        }
+        if changed(BAND_EOG) {
+            let (low, high) = config.band_hz(BAND_EOG);
+            for (channel, k) in self.eog.iter_mut().zip(EOG_CHANNELS) {
+                channel.filter = low_band(FS, low, high);
+                channel.value = prime_chain(&mut channel.filter, self.last_raw[k]);
+                channel.tracker = Adaptive::new(EOG_FLOOR_UV);
+            }
+            self.blink.primed = false;
+        }
+        if changed(BAND_EDA) {
+            // Settled on the next sample, as at the start.
+            self.eda = Eda::new(config.band_hz(BAND_EDA));
+        }
+        if changed(BAND_PULSE) {
+            // The beats so far were found in another wave.
+            self.pulse = Pulse::new(config.band_hz(BAND_PULSE));
+        }
+    }
+
     /// The stream broke off and is back: settle on the next sample as on the
     /// first, and time the pulse afresh (the gap is not on this clock). The
     /// running ranges and the band powers stay.
@@ -1966,7 +2123,7 @@ impl Pipeline {
         self.primed = false;
         self.blink.primed = false;
         self.eda.primed = false;
-        self.pulse = Pulse::new();
+        self.pulse = Pulse::new(self.config.band_hz(BAND_PULSE));
         self.last_aux = None;
         if self.monitor.is_some() {
             self.monitor = Some(Box::new(Monitor::new(self.config.mains)));
@@ -1986,7 +2143,7 @@ impl Pipeline {
         for (channel, k) in self.eog.iter_mut().zip(EOG_CHANNELS) {
             let x = channel.notch.prime(exg[k]);
             prime_chain(&mut channel.reference, x);
-            channel.value = channel.lowpass.prime(x);
+            channel.value = prime_chain(&mut channel.filter, x);
         }
         for (channel, k) in self.emg.iter_mut().zip(EMG_CHANNELS) {
             let x = prime_chain(&mut channel.notch, exg[k]);
@@ -2021,7 +2178,7 @@ impl Pipeline {
             let x = channel.notch.step(exg[k]);
             let reference = run_chain(&mut channel.reference, x);
             self.reference[i] = [reference, self.reference[i][0], self.reference[i][1]];
-            channel.value = channel.lowpass.step(x);
+            channel.value = run_chain(&mut channel.filter, x);
             if track {
                 channel.tracker.push(channel.value);
             }
@@ -2467,6 +2624,10 @@ fn config_frame(source: Source, config: Config) -> Vec<u8> {
     frame.extend_from_slice(&config.shown.to_le_bytes());
     frame.extend_from_slice(&config.wired.to_le_bytes());
     frame.extend_from_slice(&config.sensors_off.to_le_bytes());
+    for [low, high] in config.bands {
+        frame.extend_from_slice(&low.to_le_bytes());
+        frame.extend_from_slice(&high.to_le_bytes());
+    }
     debug_assert_eq!(frame.len(), CONFIG_FRAME_BYTES);
     frame
 }
@@ -3975,7 +4136,7 @@ mod tests {
     #[test]
     fn the_settings_arrive_as_camel_case_strings() {
         let args: ConfigArgs = serde_json::from_str(
-            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","shown":5,"wired":4294967295,"sensorsOff":4294967295}"#,
+            r#"{"eegFilter":"band","eegRegion":"occipital","emgMode":"onoff","mains":"60","smoothing":"heavy","range":"raw","shown":5,"wired":4294967295,"sensorsOff":4294967295,"bands":[[20,300],[0,1200],[0,5],[0,30],[0,201]]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -3992,6 +4153,10 @@ mod tests {
                 wired: OUTPUT_MASK,
                 // Nor a sensor that feeds no output (X1–X6).
                 sensors_off: SENSOR_MASK,
+                // A band too narrow (EOG 0–0.5 Hz), a group's own band spelt
+                // out (EDA) and one past the group's top (the pulse at
+                // 20.1 Hz) are the group's own.
+                bands: [[20, 300], [0, 1200], [0, 0], [0, 0], [0, 0]],
             }
         );
         // A mask is a whole number that fits: anything else is no config.
@@ -4002,6 +4167,13 @@ mod tests {
             r#"{"wired":"4"}"#,
             r#"{"sensorsOff":-1}"#,
             r#"{"sensorsOff":"f1"}"#,
+            // Five bands of two whole numbers that fit, or no config.
+            r#"{"bands":[[10,400]]}"#,
+            r#"{"bands":[[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]]}"#,
+            r#"{"bands":[[0,0],[0,0],[0,0],[0,0],[-1,30]]}"#,
+            r#"{"bands":[[0,0],[0,0],[0,0],[0,0],[0,65536]]}"#,
+            r#"{"bands":[[0,0],[0,0],[0,0],[0,0],[0,2.5]]}"#,
+            r#"{"bands":"1-40"}"#,
         ] {
             assert!(serde_json::from_str::<ConfigArgs>(text).is_err(), "{text}");
         }
@@ -4015,6 +4187,7 @@ mod tests {
             shown: 0,
             wired: 0,
             sensors_off: 0,
+            bands: [[0, 0]; BAND_GROUPS.len()],
         };
         assert_eq!(Config::default(), defaults);
         // A missing key, an unknown key (the retired `monitor` among them)
@@ -4142,6 +4315,28 @@ mod tests {
         // the skin conductance and the gyroscope.
         assert_eq!(SENSOR_MASK, 0x703_ffff);
         assert_eq!(SENSOR_MASK.count_ones(), 21);
+        // A band: a group, then its two edges in tenths of a hertz.
+        assert!(usize::from(ASK_BAND) >= SETTING_SIZES.len());
+        assert_ne!(ASK_BAND, ASK_SOCKETS);
+        assert_ne!(ASK_BAND, ASK_SENSORS);
+        let band = |group: u8, low: u16, high: u16| {
+            let [a, b] = low.to_le_bytes();
+            let [c, d] = high.to_le_bytes();
+            valid_ask(&[ASK_BAND, group, a, b, c, d])
+        };
+        for (group, (own, top)) in BAND_PRESETS.into_iter().zip(BAND_TOPS).enumerate() {
+            let g = group as u8;
+            // Its own band, by name or spelt out.
+            assert!(band(g, 0, 0) && band(g, own[0], own[1]), "{group}");
+            assert!(valid_band(group, own));
+            // Up to the group's top, at least 1 Hz wide, 0 for no high-pass.
+            assert!(band(g, 0, top) && band(g, 0, 10) && band(g, top - 10, top));
+            assert!(!band(g, 0, top + 1) && !band(g, 0, 9) && !band(g, top - 9, top));
+            assert!(!band(g, 20, 10) && !band(g, 0, u16::MAX) && !band(g, u16::MAX, u16::MAX));
+        }
+        assert!(!band(BAND_GROUPS.len() as u8, 0, 0));
+        assert!(!band(255, 10, 400));
+        assert_eq!(BAND_TOPS, [1200, 1200, 1200, 200, 200]);
     }
 
     #[test]
@@ -4354,7 +4549,7 @@ mod tests {
         }
         // EMG takes the second harmonic out too.
         for (mains, hum) in [(Mains::Hz50, 50.0), (Mains::Hz60, 60.0)] {
-            let mut notch = EmgChannel::new(mains).notch;
+            let mut notch = EmgChannel::new(mains, (20.0, 120.0)).notch;
             assert!(gain(&mut notch, FS, hum) < 0.02);
             assert!(gain(&mut notch, FS, 2.0 * hum) < 0.02);
             assert!(gain(&mut notch, FS, 80.0) > 0.95);
@@ -4363,13 +4558,17 @@ mod tests {
 
     #[test]
     fn the_eeg_band_passes_one_to_forty_hertz() {
-        close(gain(&mut eeg_band(), FS, 10.0), 1.0, 0.03);
-        close(gain(&mut eeg_band(), FS, 20.0), 1.0, 0.03);
+        close(gain(&mut eeg_band(1.0, 40.0), FS, 10.0), 1.0, 0.03);
+        close(gain(&mut eeg_band(1.0, 40.0), FS, 20.0), 1.0, 0.03);
         // Butterworth: 3 dB down at each edge.
-        close(gain(&mut eeg_band(), FS, 1.0), FRAC_1_SQRT_2, 0.03);
-        close(gain(&mut eeg_band(), FS, 40.0), FRAC_1_SQRT_2, 0.03);
-        assert!(gain(&mut eeg_band(), FS, 0.1) < 0.02);
-        assert!(gain(&mut eeg_band(), FS, 100.0) < 0.02);
+        close(gain(&mut eeg_band(1.0, 40.0), FS, 1.0), FRAC_1_SQRT_2, 0.03);
+        close(
+            gain(&mut eeg_band(1.0, 40.0), FS, 40.0),
+            FRAC_1_SQRT_2,
+            0.03,
+        );
+        assert!(gain(&mut eeg_band(1.0, 40.0), FS, 0.1) < 0.02);
+        assert!(gain(&mut eeg_band(1.0, 40.0), FS, 100.0) < 0.02);
     }
 
     #[test]
@@ -4399,11 +4598,11 @@ mod tests {
 
     #[test]
     fn the_emg_and_pulse_bands_sit_where_their_signals_are() {
-        let mut emg = EmgChannel::new(Mains::Off).band;
+        let mut emg = EmgChannel::new(Mains::Off, (20.0, 120.0)).band;
         assert!(gain(&mut emg, FS, 70.0) > 0.95);
         assert!(gain(&mut emg, FS, 2.0) < 0.02);
         close(gain(&mut emg, FS, 20.0), FRAC_1_SQRT_2, 0.03);
-        let mut pulse = Pulse::new().band;
+        let mut pulse = Pulse::new((0.5, 4.0)).band;
         assert!(gain(&mut pulse, AUX_FS, 1.2) > 0.9);
         assert!(gain(&mut pulse, AUX_FS, 0.05) < 0.02);
         assert!(gain(&mut pulse, AUX_FS, 20.0) < 0.05);
@@ -4412,10 +4611,10 @@ mod tests {
     #[test]
     fn a_primed_filter_starts_settled() {
         // An electrode offset of 30 mV: a cold high-pass rings for seconds.
-        let mut cold = eeg_band();
+        let mut cold = eeg_band(1.0, 40.0);
         let rung = (0..250).map(|_| run_chain(&mut cold, 30_000.0).abs());
         assert!(rung.fold(0.0, f64::max) > 1000.0);
-        let mut primed = eeg_band();
+        let mut primed = eeg_band(1.0, 40.0);
         assert!(prime_chain(&mut primed, 30_000.0).abs() < 1e-3);
         for _ in 0..500 {
             assert!(run_chain(&mut primed, 30_000.0).abs() < 1e-3);
@@ -4836,7 +5035,7 @@ mod tests {
 
     #[test]
     fn the_on_off_switch_has_two_levels_and_two_waits() {
-        let mut channel = EmgChannel::new(Mains::Off);
+        let mut channel = EmgChannel::new(Mains::Off, (20.0, 120.0));
         let turn = |channel: &mut EmgChannel, envelope: f64, samples: u32| {
             channel.envelope = envelope;
             for _ in 0..samples {
@@ -5242,6 +5441,157 @@ mod tests {
         assert_ne!(pipeline.rls[0].w, learned);
     }
 
+    #[test]
+    fn a_band_with_no_lower_edge_is_its_low_pass_alone_exactly() {
+        // So the EOG and EDA filters are, bit for bit, the ones the stream
+        // ran before bands could be chosen.
+        for (fs, high) in [(FS, 10.0), (AUX_FS, 3.0)] {
+            let mut alone = Biquad::lowpass(fs, high, FRAC_1_SQRT_2);
+            let mut band = low_band(fs, 0.0, high);
+            let mut x = 0.0;
+            for n in 0..2000 {
+                x = 300.0 + 80.0 * (f64::from(n) * 0.37).sin();
+                assert_eq!(alone.step(x).to_bits(), run_chain(&mut band, x).to_bits());
+            }
+            assert_eq!(
+                alone.prime(x).to_bits(),
+                prime_chain(&mut band, x).to_bits()
+            );
+        }
+        // Spelt out, each group's own band is the group's own.
+        let args = ConfigArgs {
+            bands: BAND_PRESETS,
+            ..ConfigArgs::default()
+        };
+        assert_eq!(Config::decode(&args), Config::default());
+        for (group, [low, high]) in BAND_PRESETS.into_iter().enumerate() {
+            let hz = (f64::from(low) / 10.0, f64::from(high) / 10.0);
+            assert_eq!(Config::default().band_hz(group), hz);
+        }
+    }
+
+    #[test]
+    fn a_chosen_band_is_the_band_the_outputs_are_made_from() {
+        // Raw and unsmoothed, so every reading is the value itself.
+        let raw = |bands: [[u16; 2]; BAND_GROUPS.len()]| {
+            config(|c| {
+                c.range = Range::Raw;
+                c.smoothing = Smoothing::Off;
+                c.bands = bands;
+            })
+        };
+        let own = [[0, 0]; BAND_GROUPS.len()];
+        let with = |group: usize, band: [u16; 2]| {
+            let mut bands = own;
+            bands[group] = band;
+            bands
+        };
+        let mean = |frames: &[[f32; OUTPUT_COUNT]], i: usize| {
+            let tail = &frames[frames.len() / 2..];
+            tail.iter().map(|f| f64::from(f[i])).sum::<f64>() / tail.len() as f64
+        };
+        let (base, own_frames) = simulate(raw(own), 20.0);
+
+        // EEG 1–20 Hz: gamma (30–40 Hz) is above the band, and its share of
+        // the power all but goes.
+        let (_, frames) = simulate(raw(with(BAND_EEG, [10, 200])), 20.0);
+        let gamma = OUT_BAND0 + 4;
+        assert!(mean(&own_frames, gamma) > 0.0);
+        assert!(mean(&frames, gamma) < mean(&own_frames, gamma) / 10.0);
+
+        // EMG 50–120 Hz: a higher high-pass takes more off every frequency.
+        let (_, frames) = simulate(raw(with(BAND_EMG, [500, 1200])), 20.0);
+        assert!(mean(&frames, OUT_EMG) < mean(&own_frames, OUT_EMG));
+
+        // EOG with a 1 Hz high-pass: the electrode offset is gone.
+        let (pipeline, _) = simulate(raw(with(BAND_EOG, [10, 100])), 20.0);
+        for i in 0..2 {
+            assert!(
+                pipeline.eog[i].value.abs() < base.eog[i].value.abs() / 10.0,
+                "{i}"
+            );
+        }
+
+        // EDA with a 0.5 Hz high-pass: the slow level is gone too.
+        let (pipeline, _) = simulate(raw(with(BAND_EDA, [5, 30])), 20.0);
+        assert!(base.eda.level > 1.0);
+        assert!(pipeline.eda.level.abs() < base.eda.level / 10.0);
+
+        // The pulse in 0.7–3 Hz still beats at the simulator's rate.
+        let (_, frames) = simulate(raw(with(BAND_PULSE, [7, 30])), 20.0);
+        let hr = f64::from(frames[frames.len() - 1][OUT_HR]);
+        assert!((hr - SIMULATED_BPM).abs() < 3.0, "{hr}");
+    }
+
+    #[test]
+    fn a_band_changed_mid_stream_is_settled_and_moves_no_other_group() {
+        let mut simulator = Simulator::new();
+        let mut pipeline = Pipeline::new(Config::default());
+        let mut run = |pipeline: &mut Pipeline, seconds: f64| {
+            for _ in 0..(seconds * FS).round() as u64 {
+                for packet in parse_datagram(&simulator.datagram(1)).expect("a legal datagram") {
+                    pipeline.push_packet(&packet);
+                }
+            }
+        };
+        run(&mut pipeline, 20.0);
+        let delta = pipeline.outputs(pipeline.time())[OUT_BAND0];
+        let emg = (pipeline.emg[0].tracker.low, pipeline.emg[0].tracker.high);
+        let eog = (pipeline.eog[0].tracker.low, pipeline.eog[0].tracker.high);
+        let beats = pipeline.pulse.count;
+
+        // EEG 4–30 Hz. Settled on the last sample: held there, it is
+        // nothing a high-pass lets through. A filter made anew and not
+        // settled would ring with the whole electrode offset.
+        pipeline.set_config(config(|c| c.bands[BAND_EEG] = [40, 300]));
+        let last = pipeline.last_raw[EEG_FIRST_CHANNEL];
+        assert!(last.abs() > 1000.0, "{last}");
+        let held = |mut chain: [Biquad; 3]| {
+            (0..25)
+                .map(|_| run_chain(&mut chain, last).abs())
+                .fold(0.0, f64::max)
+        };
+        assert!(held(pipeline.eeg[0].band) < 1e-6);
+        assert!(held(eeg_band(4.0, 30.0)) > 100.0);
+        // No other group was touched.
+        assert_eq!(
+            (pipeline.emg[0].tracker.low, pipeline.emg[0].tracker.high),
+            emg
+        );
+        assert_eq!(
+            (pipeline.eog[0].tracker.low, pipeline.eog[0].tracker.high),
+            eog
+        );
+        assert_eq!(pipeline.pulse.count, beats);
+        run(&mut pipeline, 10.0);
+        let out = pipeline.outputs(pipeline.time());
+        assert!(
+            out.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)),
+            "{out:?}"
+        );
+        // Delta's 1–4 Hz is now below the band.
+        assert!(out[OUT_BAND0] < delta / 2.0, "{} {delta}", out[OUT_BAND0]);
+
+        // EMG: its range is learnt afresh, and the EEG keeps its filters.
+        let eeg = pipeline.eeg[0].band[0].z1;
+        pipeline.set_config(config(|c| {
+            c.bands[BAND_EEG] = [40, 300];
+            c.bands[BAND_EMG] = [300, 1000];
+        }));
+        assert!(!pipeline.emg[0].tracker.ready);
+        assert_eq!(pipeline.eeg[0].band[0].z1, eeg);
+        // The pulse: the beats so far were found in another wave.
+        assert!(pipeline.pulse.count > 0);
+        pipeline.set_config(config(|c| {
+            c.bands[BAND_EEG] = [40, 300];
+            c.bands[BAND_EMG] = [300, 1000];
+            c.bands[BAND_PULSE] = [7, 30];
+        }));
+        assert_eq!(pipeline.pulse.count, 0);
+        run(&mut pipeline, 10.0);
+        assert!(pipeline.emg[0].tracker.ready && pipeline.pulse.count > 0);
+    }
+
     // ---- settings, bad data --------------------------------------------------------
 
     #[test]
@@ -5260,6 +5610,7 @@ mod tests {
             shown: OUTPUT_MASK,
             wired: 1,
             sensors_off: 1 << 8,
+            bands: [[0, 0]; BAND_GROUPS.len()],
         });
         assert_eq!(pipeline.eeg[3].power, power);
         assert_eq!(
@@ -6123,6 +6474,7 @@ mod tests {
             c.shown = 0b101;
             c.wired = 1 << 21;
             c.sensors_off = (1 << 8) | (1 << 26);
+            c.bands[BAND_EMG] = [300, 1000];
         }));
         stream.sync(&control, &mut emitter);
         stream.sync(&control, &mut emitter);
@@ -6148,7 +6500,28 @@ mod tests {
                 0,
                 1,
                 0,
-                4
+                4,
+                // The bands: the EEG's own, then EMG 30–100 Hz, then three own.
+                0,
+                0,
+                0,
+                0,
+                44,
+                1,
+                232,
+                3,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
             ]]
         );
         assert_eq!(tags(&frames).len(), 5);
@@ -6221,31 +6594,31 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         shared.stop(Some(1));
         let seen = page_frames(&page);
-        assert_eq!(
-            seen[0],
-            [
-                FRAME_CONFIG,
-                1,
-                0,
-                4,
-                0,
-                0,
-                0,
-                1,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0,
-                0
-            ]
-        );
+        let mut expected = vec![
+            FRAME_CONFIG,
+            1,
+            0,
+            4,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        ];
+        // Every group's own band.
+        expected.extend([0; BAND_GROUPS.len() * 4]);
+        assert_eq!(seen[0], expected);
         assert_eq!(seen[1][..2], [FRAME_STATE, STATE_STREAMING]);
         assert_eq!(seen.last().unwrap(), &[FRAME_END, END_STOPPED]);
         // Watched from its first moment: traces behind the values.
@@ -6312,7 +6685,11 @@ mod tests {
         let mut shown: u32 = (1 << 2) | (1 << 6) | (1 << 17) | (1 << 19);
         let wired = (seconds("GALEA_VIEW_WIRED", 1 << 2) as u32) & OUTPUT_MASK;
         let mut sensors_off: u32 = 0;
-        let settings = move |indices: &[u8; SETTING_SIZES.len()], shown: u32, sensors_off: u32| {
+        let mut bands = [[0u16; 2]; BAND_GROUPS.len()];
+        let settings = move |indices: &[u8; SETTING_SIZES.len()],
+                             shown: u32,
+                             sensors_off: u32,
+                             bands: [[u16; 2]; BAND_GROUPS.len()]| {
             let word = |vocabulary: &[&str], i: usize| vocabulary[usize::from(indices[i])].into();
             Config::decode(&ConfigArgs {
                 eeg_filter: word(&EEG_FILTERS, 0),
@@ -6324,9 +6701,10 @@ mod tests {
                 shown,
                 wired,
                 sensors_off,
+                bands,
             })
         };
-        let first = settings(&indices, shown, sensors_off);
+        let first = settings(&indices, shown, sensors_off, bands);
         let sink: Sink = Box::new(move |frame| {
             match frame[..] {
                 [FRAME_SETTING, field, value] => {
@@ -6342,9 +6720,14 @@ mod tests {
                     sensors_off = u32::from_le_bytes([a, b, c, d]);
                     println!("GALEA_VIEW_SENSORS {sensors_off}");
                 }
+                [FRAME_SETTING, ASK_BAND, group, a, b, c, d] => {
+                    let band = [u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d])];
+                    println!("GALEA_VIEW_BAND {group} {} {}", band[0], band[1]);
+                    bands[usize::from(group)] = band;
+                }
                 _ => return true,
             }
-            webview.configure(1, settings(&indices, shown, sensors_off));
+            webview.configure(1, settings(&indices, shown, sensors_off, bands));
             true
         });
         assert!(shared.start(1, Job::Simulated, first, sink));
