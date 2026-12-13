@@ -2,11 +2,16 @@
 /*
  * The Galea signal page's script (galea_view.rs serves it, compiled in).
  *
- * It reads one long response of binary frames and draws them: every output
- * the node's sockets hold, every sensor's trace, each electrode's health. It
- * may ask for one of the Galea node's six filter settings to change, with two
- * bytes; FastShaders decides. It can start nothing and reach nothing else:
- * the page's policy allows its own two files and its own server.
+ * It reads one long response of binary frames and draws them as one band per
+ * signal group: the group's filters, the outputs it makes (what the node's
+ * sockets hold) and a trace row per sensor. A click on a row opens that
+ * sensor's numbers and a larger trace at the bottom. The rows are as tall as
+ * the window allows, so the whole list is in sight where it can be.
+ *
+ * It may ask for one of the Galea node's six filter settings to change, with
+ * two bytes; FastShaders decides. It can start nothing and reach nothing
+ * else: the page's policy allows its own two files and its own server. What
+ * is folded or picked here is this page's alone and is forgotten with it.
  *
  * Every frame is a tag byte and fixed-width numbers. Nothing the headset
  * sends arrives as text, and nothing here builds markup from data: every
@@ -26,6 +31,10 @@ const LV = {
   "Raw": "Nefiltrēts",
   "Time window": "Laika logs",
   "Filters": "Filtri",
+  "Settings": "Iestatījumi",
+  "Close": "Aizvērt",
+  "Show or hide the rows": "Rādīt vai paslēpt rindas",
+  "Numbers and a larger trace": "Skaitļi un lielāka līkne",
   "The Galea node’s own settings. A change made here changes the node in FastShaders, and so what the shader gets.": "Mezgla “Galea” iestatījumi. Ja tos maina šeit, tie mainās arī mezglā programmā FastShaders, tātad mainās arī tas, ko saņem ēnotājs.",
   "They can be changed while signals are arriving.": "Tos var mainīt, kamēr pienāk dati.",
   "EEG filter": "EEG filtrs",
@@ -50,11 +59,8 @@ const LV = {
   "Outputs": "Izejas",
   "What the node’s sockets hold. The small chart is the last 10 seconds.": "Mezgla ligzdu vērtības. Mazajā diagrammā redzamas pēdējās 10 sekundes.",
   "Signals": "Signāli",
-  "One row per sensor, the newest value on the right, each row with its own scale. Point at a trace to read a value. Raw shows what the filters take out.": "Katram sensoram sava rinda, jaunākā vērtība ir labajā pusē, un katrai rindai ir sava skala. Novietojiet rādītāju uz līknes, lai nolasītu vērtību. “Nefiltrēts” parāda, ko filtri noņem.",
-  "Channels": "Kanāli",
+  "One row per sensor, the newest value on the right, each row with its own scale. Point at a trace to read a value; click a row for that sensor’s numbers and a larger trace. Raw shows what the filters take out.": "Katram sensoram sava rinda, jaunākā vērtība ir labajā pusē, un katrai rindai ir sava skala. Novietojiet rādītāju uz līknes, lai nolasītu vērtību; noklikšķiniet uz rindas, lai redzētu šī sensora skaitļus un lielāku līkni. “Nefiltrēts” parāda, ko filtri noņem.",
   "Each electrode over the last second": "Katrs elektrods pēdējās sekundes laikā",
-  "Channel": "Kanāls",
-  "Status": "Stāvoklis",
   "Offset, mV": "Nobīde, mV",
   "Raw, µV": "Nefiltrēts, µV",
   "Filtered, µV": "Filtrēts, µV",
@@ -163,6 +169,9 @@ const SETTINGS = [
   { label: T('Range'), options: ['0–1', T('Raw units')] },
 ];
 const SET_EEG_FILTER = 0, SET_EEG_REGION = 1, SET_EMG_MODE = 2, SET_MAINS = 3, SET_RANGE = 5;
+/** The band a setting's control sits in. The other three settings act on the
+ *  whole stream and sit in the top bar. */
+const SETTING_BAND = new Map([[SET_EEG_FILTER, 'eeg'], [SET_EEG_REGION, 'eeg'], [SET_EMG_MODE, 'emg']]);
 const MAINS_HZ = [50, 60, 0];
 /** "Light" alone would be a lamp; the smoothing preset is shown by this word. */
 const SHOWN_AS = new Map([[T('Light smoothing'), LANG === 'lv' ? 'Viegla' : 'Light']]);
@@ -175,18 +184,22 @@ const NAMES = [
   'X1', 'X2', 'X3', 'X4', 'X5', 'X6',
   'PPG', 'EDA', 'Gyro',
 ];
+/** The bands, top to bottom: a signal group's sensors, and how they are drawn.
+ *  `filter` is what the Filtered trace went through; `exg` marks electrode
+ *  channels, which also have a raw trace and health numbers. */
 const GROUPS = [
-  { label: T('EEG (brain)'), color: 's1', rowH: 30, min: 10, unit: 'µV', mode: 'centred', filter: '1–40 Hz', exg: true, traces: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
-  { label: T('EMG (facial muscles)'), color: 's2', rowH: 32, min: 10, unit: 'µV', mode: 'centred', filter: '20–120 Hz', exg: true, traces: [0, 1, 2, 3, 6, 7] },
-  { label: T('EOG (eyes)'), color: 's3', rowH: 44, min: 25, unit: 'µV', mode: 'centred', filter: '0.3–10 Hz', exg: true, traces: [4, 5] },
-  { label: T('Extra inputs X1–X6'), color: 'ink2', rowH: 26, min: 10, unit: 'µV', mode: 'centred', filter: '20–120 Hz', exg: true, traces: [18, 19, 20, 21, 22, 23] },
-  { label: T('Pulse (PPG)'), color: 's5', rowH: 60, min: 2, unit: '', mode: 'centred', filter: '0.5–4 Hz', exg: false, traces: [24] },
-  { label: T('EDA (skin conductance)'), color: 's4', rowH: 60, min: 0.1, unit: 'µS', mode: 'range', filter: T('3 Hz low-pass'), exg: false, traces: [25] },
-  { label: T('Head motion'), color: 's6', rowH: 60, min: 20, unit: '°/s', mode: 'zero', filter: '', exg: false, traces: [26] },
+  { id: 'eeg', label: T('EEG (brain)'), color: 's1', min: 10, unit: 'µV', mode: 'centred', filter: '1–40 Hz', exg: true, traces: [8, 9, 10, 11, 12, 13, 14, 15, 16, 17] },
+  { id: 'emg', label: T('EMG (facial muscles)'), color: 's2', min: 10, unit: 'µV', mode: 'centred', filter: '20–120 Hz', exg: true, traces: [0, 1, 2, 3, 6, 7] },
+  { id: 'eog', label: T('EOG (eyes)'), color: 's3', min: 25, unit: 'µV', mode: 'centred', filter: '0.3–10 Hz', exg: true, traces: [4, 5] },
+  { id: 'eda', label: T('EDA (skin conductance)'), color: 's4', min: 0.1, unit: 'µS', mode: 'range', filter: T('3 Hz low-pass'), exg: false, traces: [25] },
+  { id: 'pulse', label: T('Pulse (PPG)'), color: 's5', min: 2, unit: '', mode: 'centred', filter: '0.5–4 Hz', exg: false, traces: [24] },
+  { id: 'motion', label: T('Head motion'), color: 's6', min: 20, unit: '°/s', mode: 'zero', filter: '', exg: false, traces: [26] },
+  { id: 'extra', label: T('Extra inputs X1–X6'), color: 'ink2', min: 10, unit: 'µV', mode: 'centred', filter: '20–120 Hz', exg: true, traces: [18, 19, 20, 21, 22, 23] },
 ];
-/** The outputs in a VALUES frame's order, by group. */
+/** The outputs in a VALUES frame's order, by the band that shows them.
+ *  `note` is the fixed filter of a group that has no filter setting. */
 const OUTPUT_GROUPS = [
-  { id: 'eeg', label: T('EEG (brain)'), color: 's1', outputs: [
+  { id: 'eeg', note: '', outputs: [
     ['Delta', T('share of 1–4 Hz power; also movement')],
     [T('Theta'), T('share of 4–8 Hz power')],
     [T('Alpha'), T('8–13 Hz; rises when you close your eyes')],
@@ -194,25 +207,25 @@ const OUTPUT_GROUPS = [
     ['Gamma', T('30–40 Hz; picks up muscle noise too')],
     [T('Engagement'), T('beta / (alpha + theta)')],
   ] },
-  { id: 'emg', label: T('EMG (facial muscles)'), color: 's2', outputs: [
+  { id: 'emg', note: '', outputs: [
     ['EMG', T('the strongest site: clench your jaw, raise your brows')],
     ['EMG 1', 1], ['EMG 2', 2], ['EMG 3', 3], ['EMG 4', 4], ['EMG 5', 5], ['EMG 6', 6],
   ] },
-  { id: 'eog', label: T('EOG (eyes)'), color: 's3', outputs: [
+  { id: 'eog', note: T('10 Hz low-pass'), outputs: [
     [T('Blink'), T('a short pulse that fades')],
     ['EOG H', T('left and right; rests at the middle')],
     ['EOG V', T('up and down; rests at the middle')],
   ] },
-  { id: 'eda', label: T('EDA (skin conductance)'), color: 's4', outputs: [
+  { id: 'eda', note: T('3 Hz low-pass'), outputs: [
     [T('EDA level'), T('slow arousal level, over minutes')],
     [T('EDA response'), T('a startle or a deep breath: a bump after 1–3 s')],
   ] },
-  { id: 'pulse', label: T('Pulse (PPG)'), color: 's5', outputs: [
+  { id: 'pulse', note: '0.5–4 Hz', outputs: [
     [T('Heart rate'), T('40–180 beats a minute')],
     [T('Beat'), T('a pulse on every heartbeat')],
     [T('Beat phase'), T('ramps from 0 to 1 between beats')],
   ] },
-  { id: 'motion', label: T('Head motion'), color: 's6', outputs: [
+  { id: 'motion', note: '', outputs: [
     [T('Motion'), T('turn or nod your head')],
   ] },
 ];
@@ -246,7 +259,8 @@ function readTokens() {
   return tokens;
 }
 let K = readTokens();
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { K = readTokens(); });
+/** A share: a number held between 0 and 1. */
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 /** A number in about four digits, a dot whatever the language. */
 function fmt(v) {
   const a = Math.abs(v);
@@ -284,8 +298,13 @@ const view = {
   win: 10,
 };
 
+// Nothing is drawn again until something it shows has changed.
+let stale = true, outStale = true;
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { K = readTokens(); stale = true; outStale = true; });
+
 function signalGap() {
   if (sig.gap) return;
+  stale = true;
   for (let trace = 0; trace < TRACE_COUNT; trace++) {
     sig.low[trace * COLS + sig.head] = NaN;
     sig.high[trace * COLS + sig.head] = NaN;
@@ -299,6 +318,7 @@ function signalGap() {
 }
 function outputGap() {
   if (out.gap) return;
+  outStale = true;
   for (let i = 0; i < OUTPUT_COUNT; i++) out.v[i * COLS + out.head] = NaN;
   out.head = (out.head + 1) % COLS;
   out.gap = true;
@@ -317,12 +337,13 @@ function onFrame(tag, data) {
       view.state = state;
       view.pps = finite(data.getFloat32(2, true));
       view.battery = finite(data.getFloat32(6, true));
-      if (state !== STATE_STREAMING) view.quality = null;
+      if (state !== STATE_STREAMING && view.quality) { view.quality = null; showHealth(); }
       break;
     }
     case FRAME_VALUES: {
       view.session = true;
       for (let i = 0; i < OUTPUT_COUNT; i++) out.last[i] = finite(data.getFloat32(1 + 4 * i, true));
+      outStale = true;
       if (view.paused || view.state !== STATE_STREAMING) break;
       for (let i = 0; i < OUTPUT_COUNT; i++) out.v[i * COLS + out.head] = out.last[i];
       out.head = (out.head + 1) % COLS;
@@ -338,7 +359,7 @@ function onFrame(tag, data) {
       out.last.fill(0);
       gap();
       showConfig();
-      fillTable();
+      showHealth();
       break;
     case FRAME_SIGNALS: {
       if (view.paused) break;
@@ -352,6 +373,7 @@ function onFrame(tag, data) {
       }
       sig.head = (sig.head + 1) % COLS;
       sig.gap = false;
+      stale = true;
       break;
     }
     case FRAME_RAW: {
@@ -362,17 +384,18 @@ function onFrame(tag, data) {
         sig.rawLow[k * COLS + at] = finite(data.getFloat32(1 + 8 * k, true));
         sig.rawHigh[k * COLS + at] = finite(data.getFloat32(5 + 8 * k, true));
       }
+      stale = true;
       break;
     }
     case FRAME_QUALITY: {
-      const rows = [];
+      const channels = [];
       for (let k = 0; k < EXG_COUNT; k++) {
-        const row = [];
-        for (let f = 0; f < QUALITY_FIELDS; f++) row.push(finite(data.getFloat32(1 + 4 * (k * QUALITY_FIELDS + f), true)));
-        rows.push(row);
+        const fields = [];
+        for (let f = 0; f < QUALITY_FIELDS; f++) fields.push(finite(data.getFloat32(1 + 4 * (k * QUALITY_FIELDS + f), true)));
+        channels.push(fields);
       }
-      view.quality = rows;
-      fillTable();
+      view.quality = channels;
+      showHealth();
       break;
     }
     case FRAME_CONFIG: {
@@ -444,6 +467,7 @@ async function connect() {
   out.last.fill(0);
   gap();
   showConfig();
+  showHealth();
   setTimeout(connect, 1500);
 }
 // The app sends a frame at least once a second; four silent seconds are a
@@ -471,10 +495,15 @@ async function ask(field, value) {
   setTimeout(() => { if (mine === asked) showConfig(); }, 1500);
 }
 
-// ------------------------------------------------------------------ header
+// ------------------------------------------------------------------ the top bar
 document.documentElement.lang = LANG;
 document.title = t('Galea signals');
 $('#title').textContent = t('Galea signals');
+const bar = $('#bar'), conn = $('#conn'), main = $('#main');
+/** What the rows are, for whoever points at the switch or at the time axis. */
+const TRACES_HINT = t('One row per sensor, the newest value on the right, each row with its own scale. Point at a trace to read a value; click a row for that sensor’s numbers and a larger trace. Raw shows what the filters take out.');
+/** What a filter control changes. */
+const SETTINGS_HINT = t('The Galea node’s own settings. A change made here changes the node in FastShaders, and so what the shader gets.') + ' ' + t('They can be changed while signals are arriving.');
 
 const pauseBtn = el('button', null, t('Pause'));
 pauseBtn.setAttribute('aria-pressed', 'false');
@@ -482,15 +511,82 @@ pauseBtn.title = t('Space');
 const seg = el('span', 'seg');
 seg.setAttribute('role', 'group');
 seg.setAttribute('aria-label', t('Trace type'));
+seg.title = TRACES_HINT;
 const filteredBtn = el('button', null, t('Filtered')), rawBtn = el('button', null, t('Raw'));
 filteredBtn.setAttribute('aria-pressed', 'true');
 rawBtn.setAttribute('aria-pressed', 'false');
 seg.append(filteredBtn, rawBtn);
-const winLabel = el('label', null, t('Time window') + ' '), winSelect = el('select');
+const winSelect = el('select');
+winSelect.setAttribute('aria-label', t('Time window'));
+winSelect.title = t('Time window');
 for (const seconds of [5, 10, 20]) winSelect.append(new Option(seconds + ' s', String(seconds)));
 winSelect.value = '10';
-winLabel.append(winSelect);
-$('#ctl').append(pauseBtn, seg, winLabel);
+
+/** One control per setting, in a CONFIG frame's order. */
+const selects = SETTINGS.map((setting, field) => {
+  const select = el('select');
+  select.title = SETTINGS_HINT;
+  setting.options.forEach((option, value) => select.append(new Option(shown(option), String(value))));
+  select.disabled = true;
+  select.addEventListener('change', () => {
+    const value = Number(select.value);
+    if (Number.isInteger(value) && value >= 0 && value < setting.options.length) ask(field, value);
+  });
+  return select;
+});
+/** A setting's control with its name in front of it. */
+function labelled(field) {
+  const label = el('label', null, said(SETTINGS[field].label) + ' ');
+  label.append(selects[field]);
+  return label;
+}
+// The settings of the whole stream: beside the other controls while the bar
+// has room, behind one button when it has not.
+const gear = el('button', 'gear', t('Settings') + ' ▾');
+gear.setAttribute('aria-expanded', 'false');
+const globals = el('div', 'globals');
+const streamSettings = SETTINGS.map((_, field) => field).filter((field) => !SETTING_BAND.has(field));
+for (const field of streamSettings) globals.append(labelled(field));
+gear.title = streamSettings.map((field) => said(SETTINGS[field].label)).join(', ');
+bar.append(pauseBtn, seg, winSelect, gear, globals);
+
+/** The connection line changed while the stream settings were open. */
+let barStale = false;
+function setGlobalsOpen(open) {
+  globals.classList.toggle('open', open);
+  gear.setAttribute('aria-expanded', String(open));
+  if (!open && barStale) foldBar();
+}
+gear.addEventListener('click', () => setGlobalsOpen(!globals.classList.contains('open')));
+addEventListener('pointerdown', (event) => {
+  if (globals.classList.contains('open') && !globals.contains(event.target) && event.target !== gear) setGlobalsOpen(false);
+}, true);
+
+/** The bar's two narrower forms. The connection line gets what the controls
+ *  leave; when it would be cut short, or a control would go to a second
+ *  line, the three stream settings go behind "Settings" (`fold`), and if
+ *  that is not enough the title and the figures go too (`tight`). Measured
+ *  from the text, never a fixed width: the Latvian words are longer. */
+function foldBar() {
+  barStale = false;
+  bar.classList.remove('fold', 'tight');
+  const cut = () => conn.scrollWidth > conn.clientWidth;
+  const wrapped = (last) => last.offsetTop > pauseBtn.offsetTop + 8;
+  if (cut() || wrapped(globals)) {
+    bar.classList.add('fold');
+    if (cut() || wrapped(gear)) bar.classList.add('tight');
+  } else setGlobalsOpen(false);
+}
+// On the window's own resize event, which runs before the frame's layout:
+// folding changes the bar's height and so the list's box, and from inside
+// a ResizeObserver that change reaches the row fit a frame late (the
+// browser reports it as a resize loop). The bar is as wide as the window.
+let barWidth = 0;
+addEventListener('resize', () => {
+  if (innerWidth === barWidth) return;
+  barWidth = innerWidth;
+  foldBar();
+});
 
 function setPaused(paused) {
   view.paused = paused;
@@ -499,78 +595,353 @@ function setPaused(paused) {
   if (!paused) gap();
 }
 pauseBtn.addEventListener('click', () => setPaused(!view.paused));
-addEventListener('keydown', (event) => {
-  if (event.code !== 'Space' || event.repeat) return;
-  if (/^(SELECT|INPUT|BUTTON|SUMMARY)$/.test(document.activeElement.tagName)) return;
-  event.preventDefault();
-  setPaused(!view.paused);
-});
 
-// ------------------------------------------------------------------ filters card
-const filtersCard = el('section', 'card');
-filtersCard.append(
-  el('h2', null, t('Filters')),
-  el('p', 'sub', t('The Galea node’s own settings. A change made here changes the node in FastShaders, and so what the shader gets.') + ' ' + t('They can be changed while signals are arriving.')),
-);
-const filterGrid = el('div', 'filters');
-const selects = SETTINGS.map((setting, field) => {
-  const id = 'set' + field;
-  const label = el('label', null, said(setting.label));
-  label.htmlFor = id;
-  const select = el('select');
-  select.id = id;
-  setting.options.forEach((option, value) => select.append(new Option(shown(option), String(value))));
-  select.disabled = true;
-  select.addEventListener('change', () => {
-    const value = Number(select.value);
-    if (Number.isInteger(value) && value >= 0 && value < setting.options.length) ask(field, value);
-  });
-  filterGrid.append(label, select);
-  return select;
-});
-filtersCard.append(filterGrid);
-$('#left').append(filtersCard);
+// ------------------------------------------------------------------ a trace
+// A row's height is chosen so the list fits the window: between these two,
+// and when even the smallest does not fit, a readable one and a scrollbar.
+const ROW_MAX = 40, ROW_MIN = 14, ROW_SCROLL = 22;
+/** Every sensor row, top to bottom. */
+const rows = [];
+/** The sensor whose details are open, or null. */
+let picked = null;
+/** The trace the pointer is over: `{ plot, x, clientX, clientY }`, or null. */
+let hover = null;
 
-// ------------------------------------------------------------------ outputs card
-const outsCard = el('section', 'card');
-const outsTitle = el('h2', null, t('Outputs'));
-outsCard.append(outsTitle, el('p', 'sub', t('What the node’s sockets hold. The small chart is the last 10 seconds.')));
-const outputs = [], notes = {};
-OUTPUT_GROUPS.forEach((group, g) => {
-  const head = el('div', g ? 'gh' : 'gh first'), swatch = el('span', 'sw'), note = el('span', 'note');
-  swatch.style.background = 'var(--' + group.color + ')';
-  head.append(swatch, el('b', null, said(group.label)), note);
-  notes[group.id] = note;
-  outsCard.append(head);
-  for (const [label, hint] of group.outputs) {
-    const row = el('div', 'row'), name = el('div'), meter = el('div', 'meter'), fill = el('i'), canvas = el('canvas'), value = el('div', 'val', '0.00');
-    const hintText = typeof hint === 'number' ? t('site {n}').replace('{n}', String(hint)) : said(hint);
-    name.append(el('span', 'name', said(label)), el('span', 'hint', hintText));
-    fill.style.background = 'var(--' + group.color + ')';
-    meter.append(fill);
-    meter.setAttribute('role', 'meter');
-    meter.setAttribute('aria-label', said(label));
-    meter.setAttribute('aria-valuemin', '0');
-    meter.setAttribute('aria-valuemax', '1');
-    row.append(name, meter, canvas, value);
-    outsCard.append(row);
-    const d = window.devicePixelRatio || 1;
-    canvas.width = 104 * d;
-    canvas.height = 24 * d;
-    const c = canvas.getContext('2d');
-    c.setTransform(d, 0, 0, d, 0, 0);
-    outputs.push({ fill, value, meter, c, color: group.color, lo: 0, hi: 1 });
+const plots = new Map();
+const plotSizes = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    const plot = plots.get(entry.target);
+    if (plot) plot.size(entry.contentRect.width, entry.contentRect.height);
   }
 });
-$('#left').append(outsCard);
+// A window moved to another screen keeps its size and changes its pixels.
+addEventListener('resize', () => plots.forEach((plot) => plot.size(plot.w, plot.h)));
+
+/** One sensor's trace on a canvas: its row's, or the larger one. */
+class Plot {
+  constructor(canvas, row) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.row = row;
+    this.w = 0;
+    this.h = 0;
+    plots.set(canvas, this);
+    plotSizes.observe(canvas);
+    canvas.addEventListener('mousemove', (event) => {
+      const box = canvas.getBoundingClientRect();
+      hover = { plot: this, x: event.clientX - box.left - canvas.clientLeft, clientX: event.clientX, clientY: event.clientY };
+      stale = true;
+    });
+    canvas.addEventListener('mouseleave', () => {
+      if (hover && hover.plot === this) hover = null;
+      stale = true;
+    });
+  }
+  size(w, h) {
+    const d = window.devicePixelRatio || 1;
+    this.w = w;
+    this.h = h;
+    this.canvas.width = Math.max(1, Math.round(w * d));
+    this.canvas.height = Math.max(1, Math.round(h * d));
+    this.ctx.setTransform(d, 0, 0, d, 0, 0);
+    stale = true;
+  }
+  draw() {
+    const row = this.row, c = this.ctx, W = this.w, H = this.h;
+    if (!row || W < 2 || H < 2) return;
+    const raw = view.raw && row.group.exg;
+    const lows = raw ? sig.rawLow : sig.low, highs = raw ? sig.rawHigh : sig.high, base = row.trace * COLS;
+    const win = view.win, count = win * FRAME_HZ, every = win > 10 ? 2 : 1;
+    c.clearRect(0, 0, W, H);
+    c.lineWidth = 1; c.strokeStyle = K.grid;
+    c.beginPath();
+    for (let s = every; s < win; s += every) {
+      const x = Math.round((1 - s / win) * W) + 0.5;
+      c.moveTo(x, 0); c.lineTo(x, H);
+    }
+    c.stroke();
+    const scale = row.scale;
+    if (scale) {
+      const lo = scale.lo, span = scale.hi - scale.lo, y0 = 1, yh = H - 2;
+      const yOf = (v) => { const y = y0 + (1 - (v - lo) / span) * yh; return y < y0 ? y0 : y > y0 + yh ? y0 + yh : y; };
+      c.strokeStyle = K[row.group.color]; c.lineWidth = H < 22 ? 1 : 1.5; c.lineJoin = 'round';
+      c.beginPath();
+      let pen = false, last = 0;
+      for (let k = count - 1; k >= 0; k--) {
+        const at = base + column(sig.head, k), a = lows[at], b = highs[at];
+        if (!(a === a) || !(b === b)) { pen = false; continue; }
+        const x = (1 - k / count) * W, ya = yOf(a), yb = yOf(b);
+        // A column is a range: the line runs through both its ends, the
+        // nearer one first.
+        const first = !pen || Math.abs(ya - last) <= Math.abs(yb - last) ? ya : yb, second = first === ya ? yb : ya;
+        if (pen) c.lineTo(x, first); else { c.moveTo(x, first); pen = true; }
+        if (second !== first) c.lineTo(x, second);
+        last = second;
+      }
+      c.stroke();
+    }
+    if (hover && hover.plot === this) {
+      const x = Math.round(hover.x) + 0.5;
+      c.strokeStyle = K.axis; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke();
+    }
+  }
+}
+
+/** The value under the pointer, beside it. */
+const tip = el('div', 'tip');
+document.body.append(tip);
+function showTip() {
+  const plot = hover ? hover.plot : null, row = plot ? plot.row : null;
+  if (!row || plot.w < 2) { tip.style.display = 'none'; return; }
+  const count = view.win * FRAME_HZ;
+  const back = Math.min(count - 1, Math.max(0, Math.round((1 - hover.x / plot.w) * count)));
+  const raw = view.raw && row.group.exg, at = row.trace * COLS + column(sig.head, back);
+  const a = (raw ? sig.rawLow : sig.low)[at], b = (raw ? sig.rawHigh : sig.high)[at];
+  const suffix = row.group.unit ? ' ' + row.group.unit : '';
+  let reading = t('no data');
+  if (a === a && b === b) {
+    reading = fmt(a) === fmt(b) ? fmt(a) + suffix : t('{a} to {b}').replace('{a}', fmt(a)).replace('{b}', fmt(b)) + suffix;
+  }
+  tip.textContent = row.name + ' · ' + t('{t} s ago').replace('{t}', (back / FRAME_HZ).toFixed(2)) + ' · ' + reading;
+  tip.style.display = 'block';
+  const left = Math.max(4, Math.min(hover.clientX + 10, document.documentElement.clientWidth - tip.offsetWidth - 4));
+  const top = Math.max(2, hover.clientY - 30);
+  tip.style.transform = 'translate(' + Math.round(left) + 'px,' + Math.round(top) + 'px)';
+}
+
+/** A row's scale in words: `±17.1 µV`, or the range it is drawn over. */
+function scaleText(row) {
+  const scale = row.scale;
+  if (!scale) return '';
+  const suffix = row.group.unit ? ' ' + row.group.unit : '';
+  return (scale.half !== undefined ? '±' + fmt(scale.half) : fmt(scale.lo) + '–' + fmt(scale.hi)) + suffix;
+}
+
+/** What was done to a group's signal before it was drawn. */
+function traceNote(group) {
+  if (view.raw && group.exg) return t('raw, offset removed for display');
+  const parts = [];
+  if (group.filter) parts.push(said(group.filter));
+  const hz = group.exg && view.config ? MAINS_HZ[view.config[1 + SET_MAINS]] : 0;
+  if (hz) parts.push(t('mains {n} Hz removed').replace('{n}', String(hz)));
+  return parts.join(' · ');
+}
+
+// ------------------------------------------------------------------ the bands
+/** Where each output group starts in a VALUES frame. */
+const OUTPUT_AT = new Map();
+OUTPUT_GROUPS.reduce((at, set) => { OUTPUT_AT.set(set.id, at); return at + set.outputs.length; }, 0);
+/** Every output's cell: its place in a VALUES frame, its number and chart. */
+const cells = [];
+const SPARK_W = 36, SPARK_H = 16, CELL_W = 162, CELL_GAP = 12;
+
+/** A small chart's pixels, for the screen the window is on. */
+function sizeCell(cell) {
+  const d = window.devicePixelRatio || 1;
+  cell.canvas.width = Math.round(SPARK_W * d);
+  cell.canvas.height = Math.round(SPARK_H * d);
+  cell.c.setTransform(d, 0, 0, d, 0, 0);
+  outStale = true;
+}
+// A window moved to another screen keeps its size and changes its pixels.
+addEventListener('resize', () => cells.forEach(sizeCell));
+
+/** What a group makes: a cell per output, with the last ten seconds. */
+function buildOutputs(group, set) {
+  const grid = el('div', 'outs');
+  grid.setAttribute('role', 'group');
+  grid.setAttribute('aria-label', t('Outputs'));
+  if (set.note) grid.title = said(set.note);
+  // As wide as its cells in one row (view.css `.outs`): the cells stay on
+  // the head line while it has that much room, and go under it when not.
+  grid.style.flexBasis = (set.outputs.length * CELL_W + (set.outputs.length - 1) * CELL_GAP) + 'px';
+  set.outputs.forEach(([label, hint], i) => {
+    const cell = el('div', 'orow'), name = el('span', 'name', said(label)), canvas = el('canvas'), value = el('span', 'val', '0.00');
+    name.title = typeof hint === 'number' ? t('site {n}').replace('{n}', String(hint)) : said(hint);
+    canvas.title = t('What the node’s sockets hold. The small chart is the last 10 seconds.');
+    canvas.setAttribute('role', 'meter');
+    canvas.setAttribute('aria-label', said(label));
+    canvas.setAttribute('aria-valuemin', '0');
+    canvas.setAttribute('aria-valuemax', '1');
+    cell.append(name, canvas, value);
+    grid.append(cell);
+    const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color };
+    sizeCell(entry);
+    cells.push(entry);
+  });
+  return grid;
+}
+
+/** A sensor: its name, how well it sits, its trace and the trace's scale. */
+function buildRow(band, trace) {
+  const row = { trace, name: NAMES[trace], group: band.group, band, scale: null, status: null };
+  row.el = el('div', 'srow');
+  row.el.tabIndex = 0;
+  row.el.setAttribute('role', 'button');
+  row.el.setAttribute('aria-pressed', 'false');
+  row.el.setAttribute('aria-label', row.name);
+  const name = el('span', 'name', row.name), canvas = el('canvas');
+  name.title = t('Numbers and a larger trace');
+  row.glyph = el('span', 'ic');
+  row.scaleEl = el('span', 'scale');
+  row.el.append(name, row.glyph, canvas, row.scaleEl);
+  row.plot = new Plot(canvas, row);
+  row.el.addEventListener('click', () => pick(picked === row ? null : row));
+  row.el.addEventListener('keydown', (event) => {
+    if (event.target !== row.el) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      // Space on a row picks it; everywhere else it pauses.
+      event.preventDefault();
+      event.stopPropagation();
+      pick(picked === row ? null : row);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const open = rows.filter((other) => !other.band.closed);
+      const next = open[open.indexOf(row) + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (!next) return;
+      event.preventDefault();
+      next.el.focus();
+      if (picked) pick(next);
+    }
+  });
+  rows.push(row);
+  return row;
+}
+
+const bands = GROUPS.map((group) => {
+  // The extra inputs feed no output: their rows start folded away.
+  const band = { group, closed: group.id === 'extra', rows: [] };
+  band.el = el('section', 'group');
+  band.el.setAttribute('aria-label', said(group.label));
+  band.head = el('div', 'ghead');
+  const ident = el('span', 'ident'), swatch = el('span', 'sw');
+  band.fold = el('button', 'tw');
+  band.arrow = el('span', 'arrow');
+  swatch.style.background = 'var(--' + group.color + ')';
+  band.fold.append(band.arrow, swatch, el('b', null, said(group.label)));
+  band.sum = el('span', 'sum');
+  ident.append(band.fold, band.sum);
+  const controls = el('span', 'gctl');
+  controls.setAttribute('role', 'group');
+  controls.setAttribute('aria-label', t('Filters'));
+  SETTINGS.forEach((setting, field) => {
+    if (SETTING_BAND.get(field) !== group.id) return;
+    // A filter's choices say what it is; a region's "All" does not.
+    if (field === SET_EEG_REGION) controls.append(labelled(field));
+    else {
+      selects[field].setAttribute('aria-label', said(setting.label));
+      controls.append(selects[field]);
+    }
+  });
+  band.note = el('span', 'fnote');
+  controls.append(band.note);
+  band.head.append(ident, controls);
+  const set = OUTPUT_GROUPS.find((entry) => entry.id === group.id);
+  if (set) band.head.append(buildOutputs(group, set));
+  const list = el('div', 'sensors');
+  list.setAttribute('role', 'group');
+  list.setAttribute('aria-label', t('Signals'));
+  for (const trace of group.traces) {
+    const row = buildRow(band, trace);
+    band.rows.push(row);
+    list.append(row.el);
+  }
+  band.el.append(band.head, list);
+  main.append(band.el);
+  band.fold.addEventListener('click', () => { setClosed(band, !band.closed); fit(); });
+  return band;
+});
+
+function setClosed(band, closed) {
+  band.closed = closed;
+  band.el.classList.toggle('closed', closed);
+  band.fold.setAttribute('aria-expanded', String(!closed));
+  band.arrow.textContent = closed ? '▸' : '▾';
+  if (hover && hover.plot.row && hover.plot.row.band === band && hover.plot !== big) hover = null;
+  stale = true;
+}
+
+// One time axis for every row, under the traces.
+const ticks = el('div', 'ticks'), axis = el('div', 'axis');
+axis.title = TRACES_HINT;
+axis.append(el('span'), el('span'), ticks, el('span', 'pad'));
+main.append(axis);
+function showAxis() {
+  ticks.textContent = '';
+  const win = view.win;
+  for (let s = 0; s < win; s += win / 5) {
+    const tick = el('span', s ? 'tick' : 'tick now', s ? '−' + s + ' s' : t('now'));
+    tick.style.right = (s / win) * 100 + '%';
+    ticks.append(tick);
+  }
+}
+
+/** The tallest rows with which the whole list is in sight. */
+let reveal = false;
+function fit() {
+  const root = document.documentElement.style;
+  // Trying a smaller row makes the list shorter for a moment, and the
+  // browser then moves a list scrolled to its end: it is put back after.
+  const top = main.scrollTop;
+  const fits = (h) => { root.setProperty('--rowh', h + 'px'); return main.scrollHeight <= main.clientHeight; };
+  if (!fits(ROW_MAX)) {
+    if (fits(ROW_MIN)) {
+      let lo = ROW_MIN, hi = ROW_MAX;
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1;
+        if (fits(mid)) lo = mid; else hi = mid;
+      }
+      fits(lo);
+    } else fits(ROW_SCROLL);
+  }
+  if (main.scrollTop !== top) main.scrollTop = top;
+  if (reveal && picked) picked.el.scrollIntoView({ block: 'nearest' });
+  reveal = false;
+}
+// The list's own box changes with the window, the banner and the details;
+// a head line changes when its controls wrap. Nothing here changes either.
+const fitter = new ResizeObserver(fit);
+fitter.observe(main);
+bands.forEach((band) => fitter.observe(band.head));
+
+/** Twice a second: each row's scale, from what is on screen. */
+function rescale() {
+  const count = view.win * FRAME_HZ;
+  for (const row of rows) {
+    const group = row.group, raw = view.raw && group.exg;
+    const lows = raw ? sig.rawLow : sig.low, highs = raw ? sig.rawHigh : sig.high, base = row.trace * COLS;
+    let lo = Infinity, hi = -Infinity;
+    const sizes = [];
+    for (let k = 0; k < count; k += 2) {
+      const at = base + column(sig.head, k), a = lows[at], b = highs[at];
+      if (!(a === a) || !(b === b)) continue;
+      if (a < lo) lo = a;
+      if (b > hi) hi = b;
+      sizes.push(Math.max(Math.abs(a), Math.abs(b)));
+    }
+    if (!sizes.length) row.scale = null;
+    else if (group.mode === 'centred') {
+      sizes.sort((x, y) => x - y);
+      const half = Math.max(group.min, 1.6 * sizes[Math.floor(sizes.length * 0.98)]);
+      row.scale = { lo: -half, hi: half, half };
+    } else {
+      const pad = Math.max((hi - lo) * 0.12, group.min / 2 - (hi - lo) / 2);
+      row.scale = group.mode === 'zero' ? { lo: 0, hi: Math.max(hi + pad, group.min) } : { lo: lo - pad, hi: hi + pad };
+    }
+    row.scaleEl.textContent = scaleText(row);
+  }
+  bigScale.textContent = picked ? scaleText(picked) : '';
+  stale = true;
+}
+setInterval(rescale, 500);
 
 function drawOutputs() {
-  const unit = !view.config || view.config[1 + SET_RANGE] === 0;
-  for (let i = 0; i < outputs.length; i++) {
-    const o = outputs[i], c = o.c;
-    // In raw units a row has no fixed range: it is drawn over what it held.
+  const fixed = !view.config || view.config[1 + SET_RANGE] === 0;
+  for (const o of cells) {
+    const c = o.c, i = o.at;
+    // In raw units an output has no fixed range: it is drawn over what it held.
     let lo = 0, hi = 1;
-    if (!unit) {
+    if (!fixed) {
       lo = Infinity; hi = -Infinity;
       for (let k = 0; k < SPARK_COLS; k++) {
         const v = out.v[i * COLS + column(out.head, k)];
@@ -580,235 +951,163 @@ function drawOutputs() {
       if (hi - lo < 1e-6) { hi = lo + 1; }
     }
     const v = view.session ? out.last[i] : 0;
-    const share = Math.min(1, Math.max(0, (v - lo) / (hi - lo)));
-    o.fill.style.width = (share * 100).toFixed(1) + '%';
-    o.value.textContent = unit ? v.toFixed(2) : fmt(v);
-    o.meter.setAttribute('aria-valuenow', share.toFixed(2));
-    c.clearRect(0, 0, 104, 24);
+    const share = clamp01((v - lo) / (hi - lo));
+    o.value.textContent = fixed ? v.toFixed(2) : fmt(v);
+    o.canvas.setAttribute('aria-valuenow', share.toFixed(2));
+    // One small chart is the history and the meter: the line is the last
+    // ten seconds, the bar at its right end is the value now.
+    const floor = SPARK_H - 1.5, rise = SPARK_H - 3, lineW = SPARK_W - 4, colour = K[o.color];
+    c.clearRect(0, 0, SPARK_W, SPARK_H);
     c.strokeStyle = K.grid; c.lineWidth = 1;
-    c.beginPath(); c.moveTo(0, 22.5); c.lineTo(104, 22.5); c.stroke();
-    c.strokeStyle = K[o.color]; c.lineWidth = 1.5; c.lineJoin = 'round';
-    c.beginPath();
-    let pen = false;
+    c.beginPath(); c.moveTo(0, SPARK_H - 0.5); c.lineTo(SPARK_W, SPARK_H - 0.5); c.stroke();
+    const line = new Path2D(), area = new Path2D();
+    let pen = false, lastX = 0;
     for (let k = SPARK_COLS - 1; k >= 0; k--) {
       const value = out.v[i * COLS + column(out.head, k)];
-      if (!(value === value)) { pen = false; continue; }
-      const x = (1 - k / (SPARK_COLS - 1)) * 103 + 0.5;
-      const y = 22 - Math.min(1, Math.max(0, (value - lo) / (hi - lo))) * 20;
-      if (pen) c.lineTo(x, y); else { c.moveTo(x, y); pen = true; }
+      if (!(value === value)) {
+        if (pen) area.lineTo(lastX, floor);
+        pen = false;
+        continue;
+      }
+      const x = (1 - k / (SPARK_COLS - 1)) * lineW + 0.5;
+      const y = floor - clamp01((value - lo) / (hi - lo)) * rise;
+      if (pen) { line.lineTo(x, y); area.lineTo(x, y); } else { line.moveTo(x, y); area.moveTo(x, floor); area.lineTo(x, y); pen = true; }
+      lastX = x;
     }
-    c.stroke();
+    if (pen) area.lineTo(lastX, floor);
+    c.fillStyle = colour;
+    c.globalAlpha = 0.22; c.fill(area); c.globalAlpha = 1;
+    c.strokeStyle = colour; c.lineWidth = 1.2; c.lineJoin = 'round'; c.stroke(line);
+    c.fillRect(SPARK_W - 2.5, floor - share * rise, 2.5, share * rise + 1);
   }
 }
 
-// ------------------------------------------------------------------ traces
-const sigsCard = el('section', 'card');
-sigsCard.append(
-  el('h2', null, t('Signals')),
-  el('p', 'sub', t('One row per sensor, the newest value on the right, each row with its own scale. Point at a trace to read a value. Raw shows what the filters take out.')),
-);
-$('#right').append(sigsCard);
+// ------------------------------------------------------------------ one sensor's details
+const insp = $('#insp');
+const inspName = el('span', 'id'), inspGroup = el('span', 'dim'), inspStatus = el('span'), inspWhy = el('span', 'dim'), inspNums = el('span', 'nums');
+inspNums.title = t('Each electrode over the last second');
+/** Offset, raw spread, filtered spread and mains share: the value of each. */
+const numCells = [t('Offset, mV'), t('Raw, µV'), t('Filtered, µV'), t('Mains noise')].map((label) => {
+  const pair = el('span', null, label), value = el('b', null, '–');
+  pair.append(value);
+  inspNums.append(pair);
+  return value;
+});
+const inspHead = el('div', 'ihead'), closeBtn = el('button', 'x', '×');
+closeBtn.title = t('Close') + ' (Esc)';
+closeBtn.setAttribute('aria-label', t('Close'));
+inspHead.append(inspName, inspGroup, inspStatus, inspWhy, inspNums);
+const bigRow = el('div', 'bigrow'), bigCanvas = el('canvas'), bigScale = el('span', 'scale');
+bigRow.append(bigCanvas, bigScale);
+insp.append(inspHead, closeBtn, bigRow);
+const big = new Plot(bigCanvas, null);
 
-const GUT = 138, AXH = 18;
-class Panel {
-  constructor(group, first) {
-    this.group = group;
-    this.rows = group.traces.map((trace) => ({ trace, name: NAMES[trace], scale: null }));
-    this.rowH = group.rowH;
-    this.hover = null;
-    const head = el('div', first ? 'ph first' : 'ph'), swatch = el('span', 'sw');
-    swatch.style.background = 'var(--' + group.color + ')';
-    this.note = el('span', 'f');
-    head.append(swatch, el('b', null, said(group.label)), this.note);
-    this.wrap = el('div', 'cw');
-    this.canvas = el('canvas');
-    this.tip = el('div', 'tip');
-    this.wrap.append(this.canvas, this.tip);
-    sigsCard.append(head, this.wrap);
-    this.ctx = this.canvas.getContext('2d');
-    this.canvas.addEventListener('mousemove', (event) => {
-      const box = this.canvas.getBoundingClientRect();
-      this.hover = { x: event.clientX - box.left, y: event.clientY - box.top };
-    });
-    this.canvas.addEventListener('mouseleave', () => { this.hover = null; this.tip.style.display = 'none'; });
-    new ResizeObserver(() => this.resize()).observe(this.wrap);
-    this.resize();
-    this.say();
-  }
-  /** Whether this panel draws the raw ranges now. */
-  raw() { return view.raw && this.group.exg; }
-  low(trace, back) { return (this.raw() ? sig.rawLow : sig.low)[trace * COLS + column(sig.head, back)]; }
-  high(trace, back) { return (this.raw() ? sig.rawHigh : sig.high)[trace * COLS + column(sig.head, back)]; }
-  /** What was done to the signal before it was drawn. */
-  say() {
-    if (this.raw()) { this.note.textContent = t('raw, offset removed for display'); return; }
-    const parts = [];
-    if (this.group.filter) parts.push(said(this.group.filter));
-    const hz = this.group.exg && view.config ? MAINS_HZ[view.config[1 + SET_MAINS]] : 0;
-    if (hz) parts.push(t('mains {n} Hz removed').replace('{n}', String(hz)));
-    this.note.textContent = parts.join(' · ');
-  }
-  resize() {
-    const d = window.devicePixelRatio || 1;
-    this.w = Math.max(320, this.wrap.clientWidth);
-    this.h = this.rows.length * this.rowH + AXH;
-    this.canvas.style.height = this.h + 'px';
-    this.canvas.width = Math.round(this.w * d);
-    this.canvas.height = Math.round(this.h * d);
-    this.ctx.setTransform(d, 0, 0, d, 0, 0);
-  }
-  /** Twice a second: each row's scale, from what is on screen. */
-  scale() {
-    const count = view.win * FRAME_HZ, mode = this.group.mode, min = this.group.min;
-    for (const row of this.rows) {
-      let lo = Infinity, hi = -Infinity;
-      const sizes = [];
-      for (let k = 0; k < count; k += 2) {
-        const a = this.low(row.trace, k), b = this.high(row.trace, k);
-        if (!(a === a) || !(b === b)) continue;
-        if (a < lo) lo = a;
-        if (b > hi) hi = b;
-        sizes.push(Math.max(Math.abs(a), Math.abs(b)));
-      }
-      if (!sizes.length) { row.scale = null; continue; }
-      if (mode === 'centred') {
-        sizes.sort((x, y) => x - y);
-        const half = Math.max(min, 1.6 * sizes[Math.floor(sizes.length * 0.98)]);
-        row.scale = { lo: -half, hi: half, half };
-      } else {
-        const pad = Math.max((hi - lo) * 0.12, min / 2 - (hi - lo) / 2);
-        row.scale = mode === 'zero' ? { lo: 0, hi: Math.max(hi + pad, min) } : { lo: lo - pad, hi: hi + pad };
-      }
-    }
-  }
-  draw() {
-    const c = this.ctx, W = this.w, PW = W - GUT - 6, H = this.rows.length * this.rowH, win = view.win, count = win * FRAME_HZ;
-    c.clearRect(0, 0, W, this.h);
-    c.lineWidth = 1; c.strokeStyle = K.grid;
-    c.beginPath();
-    for (let s = 0; s <= win; s += win > 10 ? 2 : 1) {
-      const x = Math.round(GUT + (1 - s / win) * PW) + 0.5;
-      c.moveTo(x, 0); c.lineTo(x, H);
-    }
-    for (let i = 1; i <= this.rows.length; i++) { c.moveTo(0, i * this.rowH + 0.5); c.lineTo(W, i * this.rowH + 0.5); }
-    c.stroke();
-    c.fillStyle = K.ink2; c.font = '11px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-    const now = t('now');
-    for (let s = 0; s <= win; s += win > 5 ? 2 : 1) {
-      if (s) c.fillText('−' + s + ' s', GUT + (1 - s / win) * PW, H + 13);
-      else { c.textAlign = 'right'; c.fillText(now, GUT + PW, H + 13); c.textAlign = 'center'; }
-    }
-    c.textAlign = 'left';
-    const two = this.rowH >= 30, colour = K[this.group.color];
-    this.rows.forEach((row, i) => {
-      const top = i * this.rowH, mid = top + this.rowH / 2;
-      const health = view.quality && row.trace < EXG_COUNT ? view.quality[row.trace] : null;
-      c.fillStyle = K.ink; c.font = '600 12px system-ui,sans-serif';
-      c.fillText(row.name, 6, two ? top + 13 : mid + 4);
-      const status = health ? STATUS[health[0]] : null;
-      if (status) {
-        c.font = '10px system-ui,sans-serif'; c.fillStyle = K[status[1]];
-        c.fillText(status[0], 50, two ? top + 12 : mid + 3);
-        c.fillStyle = K.ink2; c.font = '11px system-ui,sans-serif';
-        c.fillText(said(status[2]), 62, two ? top + 13 : mid + 4, GUT - 68);
-      }
-      const scale = row.scale;
-      if (!scale) return;
-      c.fillStyle = K.ink2; c.font = '11px system-ui,sans-serif';
-      const unit = this.group.unit ? ' ' + this.group.unit : '';
-      const text = scale.half !== undefined ? '±' + fmt(scale.half) + unit : t('{a} to {b}').replace('{a}', fmt(scale.lo)).replace('{b}', fmt(scale.hi)) + unit;
-      if (two) c.fillText(text, 6, top + 26, GUT - 12);
-      else if (!status) { c.textAlign = 'right'; c.fillText(text, GUT - 8, mid + 4); c.textAlign = 'left'; }
-      const lo = scale.lo, span = scale.hi - scale.lo, y0 = top + 2, yh = this.rowH - 4;
-      const yOf = (v) => { const y = y0 + (1 - (v - lo) / span) * yh; return y < y0 ? y0 : y > y0 + yh ? y0 + yh : y; };
-      c.strokeStyle = colour; c.lineWidth = 1.5; c.lineJoin = 'round';
-      c.beginPath();
-      let pen = false, last = 0;
-      for (let k = count - 1; k >= 0; k--) {
-        const a = this.low(row.trace, k), b = this.high(row.trace, k);
-        if (!(a === a) || !(b === b)) { pen = false; continue; }
-        const x = GUT + (1 - k / count) * PW, ya = yOf(a), yb = yOf(b);
-        // A column is a range: the line runs through both its ends, the
-        // nearer one first.
-        const first = !pen || Math.abs(ya - last) <= Math.abs(yb - last) ? ya : yb, second = first === ya ? yb : ya;
-        if (pen) c.lineTo(x, first); else { c.moveTo(x, first); pen = true; }
-        if (second !== first) c.lineTo(x, second);
-        last = second;
-      }
-      c.stroke();
-    });
-    const hover = this.hover;
-    if (hover && hover.x > GUT && hover.x < GUT + PW && hover.y < H) {
-      const row = this.rows[Math.min(this.rows.length - 1, Math.floor(hover.y / this.rowH))];
-      const back = Math.min(count - 1, Math.max(0, Math.round((1 - (hover.x - GUT) / PW) * count)));
-      const a = this.low(row.trace, back), b = this.high(row.trace, back);
-      const x = Math.round(hover.x) + 0.5;
-      c.strokeStyle = K.axis; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(x, 0); c.lineTo(x, H); c.stroke();
-      const unit = this.group.unit ? ' ' + this.group.unit : '';
-      let reading = t('no data');
-      if (a === a && b === b) {
-        reading = fmt(a) === fmt(b) ? fmt(a) + unit : t('{a} to {b}').replace('{a}', fmt(a)).replace('{b}', fmt(b)) + unit;
-      }
-      this.tip.textContent = row.name + ' · ' + t('{t} s ago').replace('{t}', (back / FRAME_HZ).toFixed(2)) + ' · ' + reading;
-      this.tip.style.display = 'block';
-      this.tip.style.left = Math.min(hover.x, W - 230) + 'px';
-      this.tip.style.top = hover.y + 'px';
-    } else this.tip.style.display = 'none';
-  }
+/** The details of the picked sensor, from the last health frame. */
+function showPicked() {
+  const row = picked;
+  if (!row) return;
+  const health = view.quality && row.trace < EXG_COUNT ? view.quality[row.trace] : null, status = row.status;
+  const note = traceNote(row.group);
+  inspName.textContent = row.name;
+  inspGroup.textContent = said(row.group.label) + (note ? ' · ' + note : '');
+  inspStatus.textContent = '';
+  if (status) inspStatus.append(el('span', 'ic ' + status[1], status[0]), document.createTextNode(said(status[2])));
+  inspWhy.textContent = status ? said(status[3]) : '';
+  // Only an electrode channel has these numbers.
+  inspNums.hidden = row.trace >= EXG_COUNT;
+  numCells[0].textContent = health && health[1] === health[1] ? (health[1] / 1000).toFixed(2) : '–';
+  numCells[1].textContent = health && health[2] === health[2] ? fmt(health[2]) : '–';
+  numCells[2].textContent = health && health[3] === health[3] ? fmt(health[3]) : '–';
+  numCells[3].textContent = health && health[4] >= 0 ? Math.round(health[4] * 100) + ' %' : '–';
 }
-const panels = GROUPS.map((group, i) => new Panel(group, i === 0));
-setInterval(() => panels.forEach((panel) => panel.scale()), 500);
+
+/** Open a sensor's details, or close them with null. */
+function pick(row) {
+  if (picked) {
+    picked.el.classList.remove('sel');
+    picked.el.setAttribute('aria-pressed', 'false');
+  }
+  // The details take their room from the list: keep the picked row in sight.
+  reveal = !!row && !picked;
+  picked = row;
+  big.row = row;
+  insp.hidden = !row;
+  if (row) {
+    row.el.classList.add('sel');
+    row.el.setAttribute('aria-pressed', 'true');
+    showPicked();
+  }
+  bigScale.textContent = row ? scaleText(row) : '';
+  if (hover && hover.plot === big) hover = null;
+  stale = true;
+}
+/** Close the details and give the keyboard back to the row they were of. */
+function unpick() {
+  const row = picked;
+  if (!row) return;
+  const held = insp.contains(document.activeElement) || document.activeElement === document.body;
+  pick(null);
+  if (held) row.el.focus();
+}
+closeBtn.addEventListener('click', unpick);
+
+addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    if (globals.classList.contains('open')) { setGlobalsOpen(false); gear.focus(); }
+    else unpick();
+    return;
+  }
+  if (event.code !== 'Space' || event.repeat) return;
+  const active = document.activeElement;
+  if (active && /^(SELECT|INPUT|BUTTON|SUMMARY)$/.test(active.tagName)) return;
+  event.preventDefault();
+  setPaused(!view.paused);
+});
 
 function setRaw(raw) {
   view.raw = raw;
   rawBtn.setAttribute('aria-pressed', String(raw));
   filteredBtn.setAttribute('aria-pressed', String(!raw));
-  panels.forEach((panel) => { panel.say(); panel.scale(); });
+  showConfig();
+  rescale();
 }
 rawBtn.addEventListener('click', () => setRaw(true));
 filteredBtn.addEventListener('click', () => setRaw(false));
 winSelect.addEventListener('change', () => {
   const seconds = Number(winSelect.value);
   view.win = seconds === 5 || seconds === 20 ? seconds : 10;
-  panels.forEach((panel) => panel.scale());
+  showAxis();
+  rescale();
 });
-
-// ------------------------------------------------------------------ channel table
-const tableCard = el('section', 'card'), details = el('details'), table = el('table'), thead = el('thead'), headRow = el('tr'), tbody = el('tbody');
-details.open = true;
-details.append(el('summary', null, t('Channels')), el('p', 'sub', t('Each electrode over the last second')));
-for (const title of [t('Channel'), t('Status'), t('Offset, mV'), t('Raw, µV'), t('Filtered, µV'), t('Mains noise')]) headRow.append(el('th', null, title));
-thead.append(headRow);
-table.append(thead, tbody);
-details.append(table);
-tableCard.append(details);
-$('#right').append(tableCard);
-// In the panels' order: the brain first.
-const tableOrder = GROUPS.filter((group) => group.exg).flatMap((group) => group.traces);
-const tableRows = tableOrder.map((trace) => {
-  const tr = el('tr');
-  for (let i = 0; i < 6; i++) tr.append(el('td', null, i ? '–' : NAMES[trace]));
-  tbody.append(tr);
-  return tr;
-});
-function fillTable() {
-  tableOrder.forEach((trace, i) => {
-    const cells = tableRows[i].children, row = view.quality ? view.quality[trace] : null;
-    const status = row ? STATUS[row[0]] : null;
-    cells[1].textContent = '';
-    if (status) cells[1].append(el('span', 'ic ' + status[1], status[0]), document.createTextNode(said(status[2])));
-    else cells[1].textContent = '–';
-    cells[1].title = status ? said(status[3]) : '';
-    cells[2].textContent = row && row[1] === row[1] ? (row[1] / 1000).toFixed(2) : '–';
-    cells[3].textContent = row && row[2] === row[2] ? fmt(row[2]) : '–';
-    cells[4].textContent = row && row[3] === row[3] ? fmt(row[3]) : '–';
-    cells[5].textContent = row && row[4] >= 0 ? Math.round(row[4] * 100) + ' %' : '–';
-  });
-}
 
 // ------------------------------------------------------------------ what is in force
-/** The filter controls, the notes and the titles, from the last CONFIG frame. */
+/** How well each sensor sits, on its row and counted on its band's head. */
+function showHealth() {
+  for (const row of rows) {
+    const health = view.quality && row.trace < EXG_COUNT ? view.quality[row.trace] : null;
+    const status = (health && STATUS[health[0]]) || null;
+    row.status = status;
+    row.glyph.textContent = status ? status[0] : '';
+    row.glyph.className = status ? 'ic ' + status[1] : 'ic';
+    row.glyph.title = status ? said(status[2]) + ': ' + said(status[3]) : '';
+    row.el.setAttribute('aria-label', status ? row.name + ', ' + said(status[2]) : row.name);
+  }
+  // A band says how many of its sensors are in trouble, folded or not.
+  for (const band of bands) {
+    const lines = [];
+    band.sum.textContent = '';
+    for (const kind of ['warn', 'crit']) {
+      const bad = band.rows.filter((row) => row.status && row.status[1] === kind);
+      if (!bad.length) continue;
+      band.sum.append(el('span', 'ic ' + kind, bad[0].status[0]), document.createTextNode(String(bad.length)));
+      for (const row of bad) lines.push(row.name + ': ' + said(row.status[2]));
+    }
+    band.sum.title = lines.join('\n');
+  }
+  showPicked();
+}
+
+/** The filter controls and each band's note, from the last CONFIG frame. */
 function showConfig() {
   const config = view.config;
   const live = !!config && view.linked;
@@ -816,14 +1115,15 @@ function showConfig() {
     select.disabled = !live;
     if (config) select.value = String(config[1 + field]);
   });
-  const option = (field) => (config ? shown(SETTINGS[field].options[config[1 + field]]) : '');
-  notes.eeg.textContent = config ? option(SET_EEG_FILTER) + ' · ' + option(SET_EEG_REGION) : '';
-  notes.emg.textContent = option(SET_EMG_MODE);
-  notes.eog.textContent = config ? t('10 Hz low-pass') : '';
-  notes.eda.textContent = config ? t('3 Hz low-pass') : '';
-  notes.pulse.textContent = config ? '0.5–4 Hz' : '';
-  outsTitle.textContent = t('Outputs') + (config ? ', ' + option(SET_RANGE) : '');
-  panels.forEach((panel) => panel.say());
+  for (const band of bands) {
+    const note = traceNote(band.group);
+    band.note.textContent = note;
+    // The note is not drawn in a narrow window: it is said here as well.
+    band.fold.title = t('Show or hide the rows') + (note ? '\n' + note : '');
+  }
+  showPicked();
+  stale = true;
+  outStale = true;
 }
 
 const banner = $('#banner');
@@ -836,23 +1136,33 @@ function showBanner(kind, text) {
   if (text) banner.append(el('span', 'ic ' + kind, kind === 'crit' ? '■' : kind === 'warn' ? '▲' : '●'), el('span', null, text));
 }
 
-function connLine() {
-  const conn = $('#conn');
+let connKey = null;
+/** The connection line: a mark, the state, and the figures after it. */
+function sayConn(kind, glyph, strong, rest) {
+  const key = kind + '\n' + strong + '\n' + rest;
+  if (key === connKey) return;
+  connKey = key;
   conn.textContent = '';
-  const say = (kind, glyph, strong, rest) => conn.append(el('span', 'ic ' + kind, glyph), el('b', null, strong), document.createTextNode(rest || ''));
+  if (strong) conn.append(el('span', 'ic ' + kind, glyph), el('b', null, strong), el('span', 'more', rest));
+  // Measuring takes the bar's narrow form off for a moment: never under the
+  // open stream settings, where a dropdown may be open. Closing them does it.
+  if (globals.classList.contains('open')) barStale = true;
+  else foldBar();
+}
+function connLine() {
   const now = performance.now();
   if (!view.linked) {
     // A first attempt is given a moment before the page says it is alone.
     if (view.lostSince && now - view.lostSince > 3000) {
       showBanner('crit', t('This page has lost FastShaders. If FastShaders was closed, open it and choose Signals… on the Galea node again: this page cannot find a FastShaders that was started later.'));
-      say('crit', '■', t('FastShaders is not answering'));
-    }
+      sayConn('crit', '■', t('FastShaders is not answering'), '');
+    } else sayConn('', '', '', '');
     return;
   }
   if (!view.session) {
     showBanner('warn', t('Nothing is streaming. Press the light on the Galea node in FastShaders.'));
     const why = END_WORDS.get(view.end);
-    say('warn', '▲', t('Not connected'), why ? ' · ' + said(why) : '');
+    sayConn('warn', '▲', t('Not connected'), why ? ' · ' + said(why) : '');
     return;
   }
   const simulated = !!view.config && view.config[0] === SOURCE_SIMULATED;
@@ -860,22 +1170,35 @@ function connLine() {
   let rest = '';
   if (view.state === STATE_STREAMING && view.pps === view.pps) rest += ' · ' + t('{n} packets/s').replace('{n}', String(Math.round(view.pps)));
   if (view.battery >= 0) rest += ' · ' + t('battery {n} %').replace('{n}', String(Math.round(view.battery)));
-  if (view.state === STATE_STREAMING) say('good', '●', view.paused ? t('Paused') : simulated ? t('Simulated signals') : t('Streaming'), rest);
-  else if (view.state === STATE_SILENT) say('warn', '▲', t('No data arriving'), rest);
-  else if (view.state === STATE_CONNECTING) say('warn', '▲', t('Connecting…'), rest);
-  else if (view.state === STATE_SEARCHING) say('warn', '▲', t('Searching for the headset…'), rest);
-  else say('warn', '▲', t('Not connected'), rest);
+  if (view.state === STATE_STREAMING) sayConn('good', '●', view.paused ? t('Paused') : simulated ? t('Simulated signals') : t('Streaming'), rest);
+  else if (view.state === STATE_SILENT) sayConn('warn', '▲', t('No data arriving'), rest);
+  else if (view.state === STATE_CONNECTING) sayConn('warn', '▲', t('Connecting…'), rest);
+  else if (view.state === STATE_SEARCHING) sayConn('warn', '▲', t('Searching for the headset…'), rest);
+  else sayConn('warn', '▲', t('Not connected'), rest);
 }
 setInterval(connLine, 500);
 
 // ------------------------------------------------------------------ go
 let frame = 0;
 function loop() {
-  panels.forEach((panel) => panel.draw());
-  if (++frame % 2 === 0) drawOutputs();
+  if (stale) {
+    stale = false;
+    for (const row of rows) if (!row.band.closed) row.plot.draw();
+    if (picked) big.draw();
+    showTip();
+  }
+  if (++frame % 2 === 0 && outStale) {
+    outStale = false;
+    drawOutputs();
+  }
   requestAnimationFrame(loop);
 }
+bands.forEach((band) => setClosed(band, band.closed));
+showAxis();
 showConfig();
+showHealth();
 connLine();
+foldBar();
+fit();
 requestAnimationFrame(loop);
 connect();

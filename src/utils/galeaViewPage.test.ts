@@ -13,7 +13,10 @@
  *     order — a request is two INDICES, so a list out of order would set a
  *     different filter than the one the page showed;
  *   - src/i18n/lv.json: its Latvian, word for word wherever the app already
- *     has the string, and an entry for every string it shows.
+ *     has the string, and an entry for every string it shows;
+ *   - its own layout (since 2026-12-13 one band per signal group): every
+ *     output and every setting has exactly one place on the page, and the
+ *     sizes the script and the stylesheet both spell are the same numbers.
  *
  * What the page may and may not contain (no markup from data, no storage, two
  * fetches) is held by galea_view.rs's own test; the request path into the
@@ -39,6 +42,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (...rel: string[]) => readFileSync(join(ROOT, ...rel), 'utf8');
 const PAGE_JS = read('src-tauri', 'src', 'galea_view', 'view.js');
 const PAGE_HTML = read('src-tauri', 'src', 'galea_view', 'page.html');
+const PAGE_CSS = read('src-tauri', 'src', 'galea_view', 'view.css');
 const GALEA_RS = read('src-tauri', 'src', 'galea.rs');
 const VIEW_RS = read('src-tauri', 'src', 'galea_view.rs');
 const MENU = read('src', 'components', 'NodeEditor', 'menus', 'GaleaNodeSettings.tsx');
@@ -166,7 +170,7 @@ describe('the signal page reads the frames galea.rs builds', () => {
     const drawn: number[] = [];
     for (const m of table('GROUPS').matchAll(/exg: (true|false), traces: \[([\d, ]+)\]/g)) {
       const traces = m[2].split(',').map((x) => Number(x.trim()));
-      // A group marked `exg` has a raw trace and a row in the channel table.
+      // A group marked `exg` has a raw trace and health numbers.
       for (const trace of traces) expect(trace < rust('EXG_COUNT'), `trace ${trace}`).toBe(m[1] === 'true');
       drawn.push(...traces);
     }
@@ -179,7 +183,11 @@ describe('the signal page reads the frames galea.rs builds', () => {
     // Good, two warnings, two faults — and each says in a sentence what it means.
     expect(rows.map((r) => r[0])).toEqual(['good', 'warn', 'warn', 'crit', 'crit']);
     for (const row of rows) expect(row[2].length, row[1]).toBeGreaterThan(15);
-    expect(CODE).toContain("cells[1].title = status ? said(status[3]) : '';");
+    // …on the sensor's row (pointing at its mark) and, in words, in its details.
+    expect(CODE).toContain("row.glyph.title = status ? said(status[2]) + ': ' + said(status[3]) : '';");
+    expect(CODE).toContain("inspWhy.textContent = status ? said(status[3]) : '';");
+    // A status the page does not know draws no mark: never another's.
+    expect(CODE).toContain('const status = (health && STATUS[health[0]]) || null;');
     expect([rust('QUALITY_OK'), rust('QUALITY_MAINS'), rust('QUALITY_NOISY'), rust('QUALITY_FLAT'), rust('QUALITY_RAILED')]).toEqual([
       0, 1, 2, 3, 4,
     ]);
@@ -243,6 +251,86 @@ describe('the signal page names what the app names, in the app\'s order', () => 
     // The page holds no address of its own and no way to name one.
     expect(PAGE_JS).not.toMatch(/https?:\/\/|\bws:\/\/|\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/);
     expect(PAGE_HTML).not.toMatch(/https?:\/\//);
+  });
+});
+
+describe('the signal page is one band per signal group', () => {
+  const bands = [...table('GROUPS').matchAll(/\{ id: '(\w+)', label: T\('([^']+)'\)/g)].map((m) => ({ id: m[1], label: m[2] }));
+  const outputIds = [...table('OUTPUT_GROUPS').matchAll(/\{ id: '(\w+)'/g)].map((m) => m[1]);
+
+  it('every sensor group is a band, and every output group is shown in the band of its sensors', () => {
+    expect(bands.map((b) => b.id)).toEqual(['eeg', 'emg', 'eog', 'eda', 'pulse', 'motion', 'extra']);
+    expect(new Set(bands.map((b) => b.id)).size).toBe(bands.length);
+    // The node's own group ids: an output group with no band would be drawn nowhere.
+    expect(outputIds).toEqual(GALEA_GROUPS.map((g) => g.id));
+    for (const id of outputIds) expect(bands.map((b) => b.id), id).toContain(id);
+    expect(CODE).toContain('const set = OUTPUT_GROUPS.find((entry) => entry.id === group.id);');
+    // Each band has a name of its own to show.
+    expect(new Set(bands.map((b) => b.label)).size).toBe(bands.length);
+  });
+
+  it('an output\'s cell reads its own place in a VALUES frame, whatever order the bands are drawn in', () => {
+    expect(CODE).toContain('OUTPUT_GROUPS.reduce((at, set) => { OUTPUT_AT.set(set.id, at); return at + set.outputs.length; }, 0);');
+    expect(CODE).toContain("const entry = { at: OUTPUT_AT.get(set.id) + i, value, canvas, c: canvas.getContext('2d'), color: group.color };");
+    expect(CODE).toContain('cells.push(entry);');
+    expect(CODE).toMatch(/const v = view\.session \? out\.last\[i\] : 0;/);
+    expect(CODE).toMatch(/const c = o\.c, i = o\.at;/);
+  });
+
+  it('each of the six settings has ONE control: three in their band, three in the top bar', () => {
+    const placed = /const SETTING_BAND = new Map\(\[([^;]+)\]\);/.exec(CODE);
+    expect(placed).not.toBeNull();
+    const where = [...placed![1].matchAll(/\[(SET_\w+), '(\w+)'\]/g)].map((m) => [num(m[1]), m[2]]);
+    expect(where).toEqual([
+      [GALEA_SETTING_FIELDS.indexOf('eegFilter'), 'eeg'],
+      [GALEA_SETTING_FIELDS.indexOf('eegRegion'), 'eeg'],
+      [GALEA_SETTING_FIELDS.indexOf('emgMode'), 'emg'],
+    ]);
+    for (const [, band] of where) expect(bands.map((b) => b.id)).toContain(band);
+    // One <select> per setting, built once from the list; a band takes the
+    // ones placed in it and the bar takes every other one.
+    expect(CODE.match(/el\('select'\)/g)).toHaveLength(2);
+    expect(CODE).toContain('const selects = SETTINGS.map((setting, field) => {');
+    expect(CODE).toContain('if (SETTING_BAND.get(field) !== group.id) return;');
+    expect(CODE).toContain('const streamSettings = SETTINGS.map((_, field) => field).filter((field) => !SETTING_BAND.has(field));');
+    // …and every one asks through the same two bytes.
+    expect(CODE).toMatch(/if \(Number\.isInteger\(value\) && value >= 0 && value < setting\.options\.length\) ask\(field, value\);/);
+    expect(CODE.match(/\bask\(/g)).toHaveLength(2);
+  });
+
+  it('what is folded or picked is this page\'s alone: no request, no storage, nothing kept', () => {
+    // The Rust test sweeps the file for storage and for a third fetch; here,
+    // that the two new gestures reach neither `ask` nor a fetch.
+    for (const name of ['setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen']) {
+      const at = CODE.indexOf(`function ${name}(`);
+      expect(at, name).toBeGreaterThan(-1);
+      const body = CODE.slice(at, CODE.indexOf('\n}\n', at));
+      expect(body, name).not.toMatch(/\bask\(|\bfetch\(/);
+    }
+  });
+
+  it('the sizes the script and the stylesheet both spell are the same', () => {
+    // An output cell: its least width and the gap between two (the grid's
+    // flex-basis is counted from them), and its small chart.
+    expect(PAGE_CSS).toContain(`grid-template-columns: repeat(auto-fill, minmax(${num('CELL_W')}px, 1fr)); gap: 0 ${num('CELL_GAP')}px;`);
+    expect(PAGE_CSS).toContain(`.orow canvas { width: ${num('SPARK_W')}px; height: ${num('SPARK_H')}px;`);
+    // …a cell being its name, its chart and its number with two gaps between.
+    const cell = /\.orow \{ display: grid; grid-template-columns: (\d+)px (\d+)px (\d+)px; gap: (\d+)px;/.exec(PAGE_CSS);
+    expect(cell).not.toBeNull();
+    const [name, chart, value, gap] = cell!.slice(1).map(Number);
+    expect(chart).toBe(num('SPARK_W'));
+    expect(name + chart + value + 2 * gap).toBe(num('CELL_W'));
+    expect(CODE).toContain("grid.style.flexBasis = (set.outputs.length * CELL_W + (set.outputs.length - 1) * CELL_GAP) + 'px';");
+    // A row's height is the one custom property the script sets.
+    expect(PAGE_CSS).toMatch(/\.srow \{[^}]*height: var\(--rowh\);/);
+    expect(CODE).toContain("root.setProperty('--rowh', h + 'px')");
+    expect(num('ROW_MIN')).toBeLessThan(num('ROW_SCROLL'));
+    expect(num('ROW_SCROLL')).toBeLessThan(num('ROW_MAX'));
+    // The time axis sits under the traces: the same columns as a row.
+    expect(PAGE_CSS).toMatch(/\.srow \{ display: grid; grid-template-columns: var\(--cols\);/);
+    expect(PAGE_CSS).toMatch(/\.axis \{[^}]*grid-template-columns: var\(--cols\);/);
+    // The page's parts the script fills.
+    for (const id of ['bar', 'title', 'conn', 'banner', 'main', 'insp']) expect(PAGE_HTML, id).toContain(`id="${id}"`);
   });
 });
 
