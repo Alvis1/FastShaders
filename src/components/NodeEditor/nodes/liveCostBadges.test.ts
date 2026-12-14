@@ -178,13 +178,13 @@ describe('every cost badge on a canvas card is live and printed through <Points>
     }
     // The sweep must find the cards, or it proves nothing.
     expect(carriers.sort()).toEqual([
-      'ClockNode.tsx', 'GroupNode.tsx', 'MathPreviewNode.tsx', 'NodeVisual.tsx', 'OutputNode.tsx',
+      'ClockNode.tsx', 'GaleaNode.tsx', 'GroupNode.tsx', 'MathPreviewNode.tsx', 'NodeVisual.tsx', 'OutputNode.tsx',
       'PreviewNode.tsx', 'RaymarchOutputNode.tsx', 'ShaderNode.tsx', 'SoundNode.tsx', 'SplatOutputNode.tsx',
     ]);
   });
 
-  it('the noise, sin/cos, Time and Sound cards price live, as ShaderNode does — never their creation snapshot', () => {
-    for (const file of ['PreviewNode.tsx', 'MathPreviewNode.tsx', 'ClockNode.tsx', 'SoundNode.tsx', 'ShaderNode.tsx']) {
+  it('the noise, sin/cos, Time, Sound and Galea cards price live, as ShaderNode does — never their creation snapshot', () => {
+    for (const file of ['PreviewNode.tsx', 'MathPreviewNode.tsx', 'ClockNode.tsx', 'SoundNode.tsx', 'GaleaNode.tsx', 'ShaderNode.tsx']) {
       const src = sources.get(file)!;
       expect(src, file).toContain('const cost = useLiveNodeCost(id, data);');
       expect(src, file).toContain('= useCostChrome(cost);');

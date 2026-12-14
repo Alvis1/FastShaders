@@ -89,6 +89,7 @@ describe('previewRendersContinuously: ANY input keeps it drawing', () => {
     splatShown: false,
     stats: false,
     soundArmed: false,
+    galeaArmed: false,
   };
 
   it('a still scene with nothing on is the one static case', () => {

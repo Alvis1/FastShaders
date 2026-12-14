@@ -23,6 +23,7 @@
 - The 2026-11-26 Import buttons open every file kind, on the drop's own logged path
 - The 2026-11-26 dropped-code warnings reach every study arm, logged nowhere
 - The shader backups are absent from a study session, by decision (2026-12-03)
+- The Galea node is not shown in a study session, by decision (2026-12-10)
 
 ---
 
@@ -160,4 +161,12 @@ The owner's words when the backups were built: "no backups in studies". Round 2'
 - **Why:** on a shared lab machine a Recent list would show, and let someone restore, ANOTHER person's shader — a privacy leak the consent does not cover, and a difference in what a participant could do.
 - **The gates:** a study tab (`isEvalMode()`) captures nothing — neither the refresh nor the outgoing snapshot — and NodeEditor draws no Recent button (`!isEvalMode() && !isEmbedMode()`). The documents a study tab's replacements make carry a `study-` id (`documentIdentity.ts`), so a participant's shader left in `fs:graph` is never backed up by a later normal session either.
 - **The clean slate** (Agree) empties the ring (`clearShaderBackups`), next to `clearImageOrigins()`: nobody's earlier shaders stay in the list for the next person on that machine. The NEW dialog keeps its old tooltip there ("a reload after this cannot recover it"), which is still the truth in a study.
+- **Telemetry:** nothing; no event type was added.
+
+### The Galea node is not shown in a study session, by decision (2026-12-10)
+
+The owner's words when the node was approved: "when in study session then do not show the node". Round 2's rule makes gating a feature a study-design decision; this is one. The Galea node (`galeaNode`, `docs/dev/node-types.md`) drives shader values from an OpenBCI Galea headset through the desktop app.
+- **Why:** it needs a headset and the desktop app, and is no part of the measured task. On a study entry it would be a palette tile whose light can never connect — one more thing to explain, and a difference between a participant on the desktop app and one in a browser.
+- **The gates:** `STUDY_WITHHELD_NODE_TYPES` (`registry/editorVisibility.ts`) joins the hidden set `nodeRegistry.ts` computes ONCE at module init when the eval arm is set, so the node is on no add surface — the palette, both search boxes, the Add-node menu — and `editorVisibility.test.ts` holds a study's list to the normal one minus that set. It is an ADD-SURFACE filter, never a registry filter: a `.fastshader` that already holds the node still loads, renders and emits its zero uniforms. On such a node the arm light is `disabled` (`GaleaNodeButton`), and `galeaAvailable()` is false in a study on every build, so `armGalea` refuses there whatever calls it.
+- **The clean slate:** nothing to clear. The stream's source and address are session-only module state (no storage), and a study entry is a page load, which stops a stream the previous page armed. `fs:galeaMains` is left alone: nothing in a study session reads it.
 - **Telemetry:** nothing; no event type was added.

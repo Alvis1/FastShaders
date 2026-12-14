@@ -426,6 +426,8 @@ export type TunnelInFlowNode = Node<TunnelInNodeData, 'tunnelIn'>;
 export type TunnelOutFlowNode = Node<TunnelOutNodeData, 'tunnelOut'>;
 /** The Sound node (registry type `soundNode`) — its own component, not a row layout. */
 export type SoundFlowNode = Node<ShaderNodeData, 'sound'>;
+/** The Galea node (registry type `galeaNode`) — its own component, as Sound is. */
+export type GaleaFlowNode = Node<ShaderNodeData, 'galea'>;
 /** The Raymarch Output — the Output node's chrome, its own component. */
 export type RaymarchOutputFlowNode = Node<OutputNodeData, 'raymarchOutput'>;
 /** The Splat Output — the Output node's chrome, its own component. */
@@ -450,6 +452,7 @@ export type AppNode =
   | MathPreviewFlowNode
   | ClockFlowNode
   | SoundFlowNode
+  | GaleaFlowNode
   | OutputFlowNode
   | RaymarchOutputFlowNode
   | SplatOutputFlowNode

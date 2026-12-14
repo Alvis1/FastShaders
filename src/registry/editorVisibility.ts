@@ -33,6 +33,17 @@ export const HIDDEN_NODE_TYPES: ReadonlySet<string> = new Set(keys(data.nodes));
 /** Built-in texture ids hidden from the content browser. */
 export const HIDDEN_TEXTURE_IDS: ReadonlySet<string> = new Set(keys(data.textures));
 
+/**
+ * Node types a STUDY session does not offer to add (`nodeRegistry.ts` folds
+ * them into the editor set once, at module init, when the eval arm is set).
+ * Round 2's rule is that a new feature reaches a study by default, so every
+ * entry is a recorded study-design decision (docs/dev/eval-mode.md): the Galea
+ * node needs a headset and the desktop app, and is no part of the measured
+ * task. Like every hide here it is an ADD-SURFACE filter: a file that already
+ * holds the node still loads, renders and emits.
+ */
+export const STUDY_WITHHELD_NODE_TYPES: ReadonlySet<string> = new Set(['galeaNode']);
+
 /** True when `type` must not be offered as a node to add. */
 export function isNodeHiddenFromEditor(type: string): boolean {
   return HIDDEN_NODE_TYPES.has(type);

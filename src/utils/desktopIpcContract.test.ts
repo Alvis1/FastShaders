@@ -38,6 +38,7 @@ import { HARD_MAX_IMAGE_ENCODED_CHARS, IMAGE_REF_KEY } from './imageNode';
 import { buildPreviewShaderModule } from '@/engine/tslToPreviewHTML';
 import { RUST_TRANSPORT_CODES } from '@/llm/transport/tauriTransport';
 import { CHAT_TIMEOUTS, LIST_TIMEOUTS, type TransportTimeouts } from '@/llm/transport/fetchTransport';
+import * as galea from './galeaOutputs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SRC = join(ROOT, 'src');
@@ -833,5 +834,429 @@ describe('the bundled engine (engine.rs)', () => {
     expect(cargoToml).toMatch(/\[target\.'cfg\(windows\)'\.dependencies\]\nwindows-sys = \{ version = "0\.61"/);
     // No HTTP-over-TLS crate: the engine's own downloader fetches the model.
     expect(cargoToml).not.toMatch(/^(reqwest|ureq|rustls|native-tls|hyper|curl)\b/m);
+  });
+});
+
+describe('the Galea bridge (galea.rs)', () => {
+  const galeaRs = readTauri('src/galea.rs');
+  const testsAt = galeaRs.indexOf('\n#[cfg(test)]\nmod tests');
+  /** Everything above the test module, comments removed: the shipped code. */
+  const shipped = rustCode(testsAt === -1 ? galeaRs : galeaRs.slice(0, testsAt));
+  const commands = [ipc.GALEA_START, ipc.GALEA_CONFIGURE, ipc.GALEA_STOP];
+  const commandBody = (cmd: string) => {
+    const at = galeaRs.indexOf(`pub async fn ${cmd}(`);
+    expect(at, cmd).toBeGreaterThan(-1);
+    return galeaRs.slice(at, galeaRs.indexOf('\n}\n', at));
+  };
+  const rustStrings = (name: string): string[] => {
+    const m = new RegExp(String.raw`const ${name}: \[&str; (\d+)\] = \[([\s\S]*?)\];`).exec(galeaRs);
+    expect(m, name).not.toBeNull();
+    const items = [...m![2].matchAll(/"([^"]*)"/g)].map((x) => x[1]);
+    expect(items.length, `${name} declares ${m![1]}`).toBe(Number(m![1]));
+    return items;
+  };
+  const rustConst = (name: string, type: string): number => {
+    const m = new RegExp(String.raw`const ${name}: ${type} = ([^;]+);`).exec(galeaRs);
+    expect(m, name).not.toBeNull();
+    return evalRustProduct(m![1]);
+  };
+
+  it('has a test module, and the shipped half is what the pins below read', () => {
+    expect(testsAt).toBeGreaterThan(-1);
+    expect(shipped).toContain('fn parse_device_ip(');
+    expect(shipped).not.toContain('#[test]');
+  });
+
+  it('registers the three commands from galea.rs, each async', () => {
+    const registered = registeredCommands();
+    for (const cmd of commands) {
+      expect(registered.get(cmd), cmd).toBe('galea');
+      expect(galeaRs, cmd).toMatch(new RegExp(String.raw`#\[tauri::command\]\s*pub\s+async\s+fn\s+${cmd}\b`));
+    }
+    // Exactly these three here: a fourth command in this file would be a
+    // second way into the stream. (The signal page's one command lives in
+    // galea_view.rs and is held below.)
+    expect([...shipped.matchAll(/#\[tauri::command\]/g)]).toHaveLength(3);
+    expect(mainRs).toMatch(/^mod galea;$/m);
+    expect(mainRs).toContain('.manage(galea::GaleaState::default())');
+  });
+
+  it('every command refuses any webview but main, first thing', () => {
+    expect(galeaRs).toContain('const MAIN_WEBVIEW: &str = "main";');
+    for (const cmd of commands) {
+      const body = commandBody(cmd);
+      const check = body.indexOf('if webview.label() != MAIN_WEBVIEW {');
+      expect(check, cmd).toBeGreaterThan(-1);
+      // Before the state is touched or anything is spawned.
+      expect(check, cmd).toBeLessThan(body.indexOf('state.0'));
+      expect(check, cmd).toBeLessThan(body.indexOf('spawn_blocking'));
+    }
+  });
+
+  it('only galea_start starts a session; configure and stop cannot', () => {
+    expect(commandBody(ipc.GALEA_START)).toContain('shared.start(');
+    for (const cmd of [ipc.GALEA_CONFIGURE, ipc.GALEA_STOP]) {
+      const body = commandBody(cmd);
+      expect(body, cmd).not.toMatch(/\.start\(|thread::|UdpSocket|Job::/);
+    }
+    // One place calls the starter, one place spawns the session thread.
+    expect([...shipped.matchAll(/\.start\(/g)]).toHaveLength(1);
+    expect([...shipped.matchAll(/\.name\("galea-session"\.into\(\)\)/g)]).toHaveLength(1);
+  });
+
+  it('the stream stops with its page, its window and the app', () => {
+    expect(mainRs).toContain('.plugin(galea::page_load_guard())');
+    const guard = shipped.slice(shipped.indexOf('pub fn page_load_guard'));
+    expect(guard).toContain('webview.label() == MAIN_WEBVIEW && payload.event() == PageLoadEvent::Started');
+    expect(guard).toContain('page_gone()');
+    // The main window closing, a requested exit, and the exit itself.
+    expect([...mainRs.matchAll(/state::<galea::GaleaState>\(\)\.shutdown\(\)/g)]).toHaveLength(3);
+    const close = mainRs.indexOf('tauri::WindowEvent::CloseRequested');
+    const exitRequested = mainRs.indexOf('tauri::RunEvent::ExitRequested');
+    const exit = mainRs.indexOf('if let tauri::RunEvent::Exit = &event');
+    for (const at of [close, exitRequested, exit]) {
+      expect(at).toBeGreaterThan(-1);
+      const next = mainRs.indexOf('galea::GaleaState>().shutdown()', at);
+      expect(next).toBeGreaterThan(at);
+      expect(next - at).toBeLessThan(700);
+    }
+  });
+
+  it('the outputs and every vocabulary are the same on both sides, in the same order', () => {
+    expect(rustStrings('OUTPUTS')).toEqual([...galea.GALEA_OUTPUTS]);
+    expect(rustStrings('SOURCES')).toEqual([...galea.GALEA_SOURCES]);
+    expect(rustStrings('EEG_FILTERS')).toEqual([...galea.GALEA_EEG_FILTERS]);
+    expect(rustStrings('EEG_REGIONS')).toEqual([...galea.GALEA_EEG_REGIONS]);
+    expect(rustStrings('EMG_MODES')).toEqual([...galea.GALEA_EMG_MODES]);
+    expect(rustStrings('MAINS')).toEqual([...galea.GALEA_MAINS]);
+    expect(rustStrings('SMOOTHINGS')).toEqual([...galea.GALEA_SMOOTHINGS]);
+    expect(rustStrings('RANGES')).toEqual([...galea.GALEA_RANGES]);
+    // The popup's on/off flag is gone from both sides: a signal page is
+    // watched for by Rust itself (`Hub::watched`), never asked for by a config.
+    expect(galeaRs).not.toMatch(/\bMONITORS\b|\benum Monitoring\b/);
+    expect(Object.keys(galea)).not.toContain('GALEA_MONITORS');
+  });
+
+  it('the config fields the webview sends are the ones Rust reads, camelCase', () => {
+    const args = /#\[serde\(([^)]*)\)\]\s*pub struct ConfigArgs \{([\s\S]*?)\n\}/.exec(galeaRs);
+    expect(args).not.toBeNull();
+    expect(args![1]).toContain('rename_all = "camelCase"');
+    const fields = [...args![2].matchAll(/^\s*(\w+): String,/gm)].map((m) => m[1]);
+    const masks = [...args![2].matchAll(/^\s*(\w+): u32,/gm)].map((m) => m[1]);
+    const bands = [...args![2].matchAll(/^\s*(\w+): \[\[u16; 2\]; BAND_GROUPS\.len\(\)\],/gm)].map((m) => m[1]);
+    const rows = [...args![2].matchAll(/^\s*(\w+): Vec<\[i32; 3\]>,/gm)].map((m) => m[1]);
+    const all = [...fields, ...masks, ...bands, ...rows];
+    // Nothing else: a field is a vocabulary string, a mask, the five bands or
+    // the compensation rows — numbers only.
+    expect([...args![2].matchAll(/^\s*(\w+):/gm)]).toHaveLength(all.length);
+    const toCamel = (f: string) => f.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+    const sample: galea.GaleaConfig = { ...galea.readGaleaSettings(undefined), mains: '50', wired: 0 };
+    expect(all.map(toCamel).sort()).toEqual(Object.keys(sample).sort());
+    expect(masks.map(toCamel).sort()).toEqual(['sensorsOff', 'shown', 'wired']);
+    expect(bands).toEqual(['bands']);
+    expect(rows).toEqual(['compensation']);
+    // Every field may be missing (an older webview), and is then the default.
+    expect([...args![2].matchAll(/#\[serde\(default\)\]/g)]).toHaveLength(all.length);
+    // Every string is decoded through its enum, none is used as text, and
+    // every mask keeps no bit past its table: the outputs, or the sensors an
+    // output is made from.
+    const decode = /fn decode\(args: &ConfigArgs\) -> Self \{([\s\S]*?)\n    \}/.exec(galeaRs);
+    expect(decode).not.toBeNull();
+    for (const f of fields) expect(decode![1], f).toMatch(new RegExp(String.raw`::decode\(&args\.${f}\)`));
+    for (const f of masks) {
+      const table = f === 'sensors_off' ? 'SENSOR_MASK' : 'OUTPUT_MASK';
+      expect(decode![1], f).toContain(`${f}: args.${f} & ${table},`);
+    }
+    // A band is kept only when it is one its group may run under and not the
+    // group's own spelt out — else [0, 0], as `readGaleaBand` reads a stored one.
+    expect(decode![1]).toMatch(
+      /bands: std::array::from_fn\(\|group\| \{\s*let band = args\.bands\[group\];\s*if band != BAND_PRESETS\[group\] && valid_band\(group, band\) \{\s*band\s*\} else \{\s*\[0, 0\]\s*\}\s*\}\),/,
+    );
+    // The band table, the same numbers on both sides.
+    expect(rustStrings('BAND_GROUPS')).toEqual([...galea.GALEA_BAND_GROUPS]);
+    const pairs = /const BAND_PRESETS: \[\[u16; 2\]; BAND_GROUPS\.len\(\)\] =\s*\[([\s\S]*?)\];/.exec(galeaRs);
+    expect(pairs).not.toBeNull();
+    expect([...pairs![1].matchAll(/\[(\d+), (\d+)\]/g)].map((m) => [Number(m[1]), Number(m[2])])).toEqual(
+      galea.GALEA_BAND_GROUPS.map((g) => [...galea.GALEA_BAND_PRESETS[g]]),
+    );
+    const tops = /const BAND_TOPS: \[u16; BAND_GROUPS\.len\(\)\] = \[([^\]]*)\];/.exec(galeaRs);
+    expect(tops).not.toBeNull();
+    expect(tops![1].split(',').map((n) => Number(n.trim()))).toEqual(galea.GALEA_BAND_GROUPS.map((g) => galea.GALEA_BAND_TOPS[g]));
+    expect(rustConst('BAND_MIN_WIDTH', 'u16')).toBe(galea.GALEA_BAND_MIN_WIDTH);
+    // The compensation rows are read by ONE strict decoder — all or none, as
+    // `readGaleaCompensation` reads a stored one — and the table is the same
+    // on both sides: the channels it may change, its sources, its limits.
+    expect(decode![1]).toContain('comp: decode_comp(&args.compensation),');
+    expect(galeaRs).toContain('const COMP_TARGET_MASK: u32 = SENSOR_MASK & ((1 << EXG_COUNT) - 1);');
+    expect(galea.GALEA_COMP_TARGET_MASK).toBe(galea.GALEA_SENSOR_MASK & (2 ** rustConst('EXG_COUNT', 'usize') - 1));
+    expect(galeaRs).toContain('const COMP_AVG: u8 = EXG_COUNT as u8;');
+    expect(galeaRs).toContain('const COMP_SOURCE_COUNT: u8 = COMP_AVG + 1;');
+    expect(galea.GALEA_COMP_AVG).toBe(rustConst('EXG_COUNT', 'usize'));
+    expect(galea.GALEA_COMP_SOURCES).toHaveLength(galea.GALEA_COMP_AVG + 1);
+    expect(galea.GALEA_COMP_SOURCES.slice(0, galea.GALEA_COMP_AVG)).toEqual(galea.GALEA_SENSORS.slice(0, galea.GALEA_COMP_AVG));
+    expect(rustConst('COMP_MAX_ROWS', 'usize')).toBe(galea.GALEA_COMP_MAX_ROWS);
+    expect(rustConst('COMP_MAX_PERCENT', 'i16')).toBe(galea.GALEA_COMP_MAX_PERCENT);
+    expect(galeaRs).toContain('const OUTPUT_MASK: u32 = (1 << OUTPUT_COUNT) - 1;');
+    expect(galea.GALEA_OUTPUT_MASK).toBe(2 ** galea.GALEA_OUTPUTS.length - 1);
+    // The sensors: every trace but X1–X6, the page's trace order on both sides.
+    expect(galeaRs).toContain('const SENSOR_MASK: u32 = ((1 << TRACE_COUNT) - 1) & !(0x3f << EXTRA_FIRST_CHANNEL);');
+    expect(rustConst('TRACE_COUNT', 'usize')).toBe(galea.GALEA_SENSORS.length);
+    expect(rustConst('EXTRA_FIRST_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('x1'));
+    expect(rustConst('TRACE_PPG', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('ppg'));
+    expect(rustConst('TRACE_EDA', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('eda'));
+    expect(rustConst('TRACE_GYRO', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('gyro'));
+    expect(rustConst('EOG_H_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('eog_h'));
+    expect(rustConst('EOG_V_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('eog_v'));
+    expect(rustConst('EEG_FIRST_CHANNEL', 'usize')).toBe(galea.GALEA_SENSORS.indexOf('f1'));
+    const emg = /const EMG_CHANNELS: \[usize; 6\] = \[([^\]]*)\];/.exec(galeaRs);
+    expect(emg![1].split(',').map((n) => Number(n.trim()))).toEqual(
+      ['emg1', 'emg2', 'emg3', 'emg4', 'emg5', 'emg6'].map((id) => galea.GALEA_SENSORS.indexOf(id as galea.GaleaSensor)),
+    );
+  });
+
+  it('the frame tags, states, end reasons and the port are the same on both sides', () => {
+    expect(rustConst('FRAME_STATE', 'u8')).toBe(ipc.GALEA_FRAME_STATE);
+    expect(rustConst('FRAME_VALUES', 'u8')).toBe(ipc.GALEA_FRAME_VALUES);
+    expect(rustConst('FRAME_END', 'u8')).toBe(ipc.GALEA_FRAME_END);
+    expect(rustConst('FRAME_SETTING', 'u8')).toBe(ipc.GALEA_FRAME_SETTING);
+    const channelTags = [ipc.GALEA_FRAME_STATE, ipc.GALEA_FRAME_VALUES, ipc.GALEA_FRAME_END, ipc.GALEA_FRAME_SETTING];
+    expect(new Set(channelTags).size).toBe(4);
+    // The signal page's own frames carry other tags, so one can never be read
+    // as a channel frame (or the other way round).
+    for (const name of ['FRAME_SIGNALS', 'FRAME_QUALITY', 'FRAME_RAW', 'FRAME_CONFIG', 'FRAME_IDLE']) {
+      expect(channelTags, name).not.toContain(rustConst(name, 'u8'));
+    }
+    expect(rustConst('STATE_SEARCHING', 'u8')).toBe(ipc.GALEA_STATE_SEARCHING);
+    expect(rustConst('STATE_CONNECTING', 'u8')).toBe(ipc.GALEA_STATE_CONNECTING);
+    expect(rustConst('STATE_STREAMING', 'u8')).toBe(ipc.GALEA_STATE_STREAMING);
+    expect(rustConst('STATE_SILENT', 'u8')).toBe(ipc.GALEA_STATE_SILENT);
+    expect(rustConst('END_STOPPED', 'u8')).toBe(ipc.GALEA_END_STOPPED);
+    expect(rustConst('END_BAD_ADDRESS', 'u8')).toBe(ipc.GALEA_END_BAD_ADDRESS);
+    expect(rustConst('END_NOT_FOUND', 'u8')).toBe(ipc.GALEA_END_NOT_FOUND);
+    expect(rustConst('END_NOT_READY', 'u8')).toBe(ipc.GALEA_END_NOT_READY);
+    expect(rustConst('END_SOCKET', 'u8')).toBe(ipc.GALEA_END_SOCKET);
+    expect(rustConst('END_REPLACED', 'u8')).toBe(ipc.GALEA_END_REPLACED);
+    expect(rustConst('DEVICE_PORT', 'u16')).toBe(ipc.GALEA_DEVICE_PORT);
+    expect(ipc.GALEA_DEVICE_PORT).toBe(2390);
+    // The frame sizes the session takes are the ones Rust builds.
+    expect(galeaRs).toContain('const VALUES_FRAME_BYTES: usize = 1 + OUTPUT_COUNT * 4;');
+    expect(galeaRs).toContain('let mut frame = Vec::with_capacity(10);');
+    expect(galeaRs).toContain('vec![FRAME_END, reason]');
+  });
+
+  /**
+   * A String sent through `Channel<InvokeResponseBody>` becomes the `Json`
+   * variant, which Tauri pastes UNQUOTED into an eval in the main window — so
+   * whatever answers on the headset's port could run script there. Frames
+   * therefore cross only as `Raw`, and the only text a command can return is
+   * one of two fixed codes.
+   */
+  it('frames cross to the webview only as Raw, and no device text crosses at all', () => {
+    expect(galeaRs).not.toContain('InvokeResponseBody::Json');
+    expect(shipped).not.toContain('InvokeResponseBody::from');
+    for (const m of shipped.matchAll(/Channel<([^>]*)>/g)) expect(m[1]).toBe('InvokeResponseBody');
+    const sends = [...shipped.matchAll(/on_event\.send\(/g)];
+    expect(sends).toHaveLength(1);
+    expect(shipped).toContain('on_event.send(InvokeResponseBody::Raw(bytes))');
+    // The sink takes bytes, and nothing else is ever handed the channel.
+    expect(shipped).toContain('type Sink = Box<dyn FnMut(Vec<u8>) -> bool + Send>;');
+    expect([...shipped.matchAll(/\bon_event\b/g)]).toHaveLength(2); // the parameter and the send
+    // Every command answers `Result<(), String>`, and the only strings are fixed.
+    for (const cmd of commands) {
+      const body = commandBody(cmd);
+      expect(body, cmd).toContain(') -> Result<(), String> {');
+      const errs = [...body.matchAll(/Err\(([^)]*)\)/g)].map((m) => m[1]);
+      expect(errs.length, cmd).toBeGreaterThanOrEqual(1);
+      for (const e of errs) expect(['FORBIDDEN.to_string(', 'FAILED.to_string('], `${cmd}: Err(${e}`).toContain(e);
+      // Nothing is formatted into a command's answer.
+      expect(body, cmd).not.toMatch(/format!|to_owned\(|String::from/);
+    }
+    expect(galeaRs).toContain('const FORBIDDEN: &str = "E_FORBIDDEN";');
+    expect(galeaRs).toContain('const FAILED: &str = "E_FAILED";');
+  });
+
+  /**
+   * The signal page (galea_view.rs: a page in the web browser, served on this
+   * computer only — the owner's 2026-12-12 amendment of "to the main webview
+   * only") is handed the stream's frames and five of its own, and may ask for
+   * ONE thing: one filter setting, which crosses to the webview as a SETTING
+   * frame. Everything else about it stays on the Rust side.
+   */
+  it('what the signal page asks for crosses as a SETTING frame, read against the same lists', () => {
+    // The six settings and their sizes: Rust's vocabularies, the app's order.
+    const sizes = /const SETTING_SIZES: \[u8; 6\] = \[([\s\S]*?)\];/.exec(galeaRs);
+    expect(sizes).not.toBeNull();
+    const lists = [...sizes![1].matchAll(/(\w+)\.len\(\) as u8/g)].map((m) => m[1]);
+    expect(lists).toEqual(['EEG_FILTERS', 'EEG_REGIONS', 'EMG_MODES', 'MAINS', 'SMOOTHINGS', 'RANGES']);
+    expect(lists.map((name) => rustStrings(name))).toEqual(
+      galea.GALEA_SETTING_FIELDS.map((field) => [...galea.GALEA_SETTING_OPTIONS[field]]),
+    );
+    // The CONFIG frame lists them in that order too.
+    const indices = /fn indices\(self\) -> \[u8; SETTING_SIZES\.len\(\)\] \{\s*\[([\s\S]*?)\]\s*\}/.exec(galeaRs);
+    expect(indices).not.toBeNull();
+    const camel = [...indices![1].matchAll(/self\.(\w+) as u8/g)].map((m) =>
+      m[1].replace(/_(\w)/g, (_, c: string) => c.toUpperCase()),
+    );
+    expect(camel).toEqual([...galea.GALEA_SETTING_FIELDS]);
+    // A request is its bytes behind the tag, as `valid_ask` passed them; the
+    // longest, the sockets, sensors, band and compensation kinds are the same
+    // number on both sides. The longest is a compensation of four rows.
+    expect(rustConst('ASK_SOCKETS', 'u8')).toBe(galea.GALEA_ASK_SOCKETS);
+    expect(rustConst('ASK_SENSORS', 'u8')).toBe(galea.GALEA_ASK_SENSORS);
+    expect(rustConst('ASK_BAND', 'u8')).toBe(galea.GALEA_ASK_BAND);
+    expect(rustConst('ASK_COMP', 'u8')).toBe(galea.GALEA_ASK_COMP);
+    expect(galeaRs).toContain('const MAX_ASK_BYTES: usize = 6 + 3 * COMP_MAX_ROWS;');
+    expect(galea.GALEA_ASK_MAX_BYTES).toBe(6 + 3 * rustConst('COMP_MAX_ROWS', 'usize'));
+    expect(shipped).toMatch(
+      /fn setting_frame\(ask: &\[u8\]\) -> Vec<u8> \{\s*let mut frame = Vec::with_capacity\(1 \+ MAX_ASK_BYTES\);\s*frame\.push\(FRAME_SETTING\);\s*frame\.extend_from_slice\(ask\);\s*frame\s*\}/,
+    );
+    const session = readFileSync(join(ROOT, 'src', 'utils', 'galeaSession.ts'), 'utf8');
+    expect(session).toContain('const SETTING_FRAME_MIN_BYTES = 3;');
+    expect(session).toContain('const SETTING_FRAME_MAX_BYTES = 1 + GALEA_ASK_MAX_BYTES;');
+    // What the hub queues passed `valid_ask`, its ONE check, and nothing else.
+    const view = readFileSync(join(TAURI, 'src', 'galea_view.rs'), 'utf8');
+    expect(view).toMatch(/fn ask\(&self, ask: &\[u8\], now: Instant\) -> Asked \{\s*if !valid_ask\(ask\) \{\s*return Asked::Unknown;\s*\}/);
+    expect(view.match(/asks\.push_back\(/g)).toHaveLength(1);
+    // It is built in ONE place, from the hub's queue, and goes to the channel
+    // alone — Rust changes no setting itself: the webview holds the node.
+    expect([...shipped.matchAll(/setting_frame\(/g)]).toHaveLength(2); // the builder and its one caller
+    expect(shipped).toMatch(
+      /for ask in tap\.hub\.take_asks\(tap\.session\) \{\s*if self\.alive && !\(self\.sink\)\(setting_frame\(&ask\)\) \{/,
+    );
+  });
+
+  it('the shared request vectors live under src-tauri and the Rust tests read them', () => {
+    expect(existsSync(join(TAURI, 'tests', 'galea-asks.json'))).toBe(true);
+    expect(galeaRs).toContain('include_str!("../tests/galea-asks.json")');
+  });
+
+  it('the page\'s own frames go to the page alone, and only while one is watching', () => {
+    // `show` publishes to the hub and never touches the channel's sink.
+    const show = /fn show\(&mut self, frame: Vec<u8>\) \{([\s\S]*?)\n    \}/.exec(shipped);
+    expect(show).not.toBeNull();
+    expect(show![1]).toContain('tap.hub.publish(tap.session, &frame);');
+    expect(show![1]).not.toContain('sink');
+    for (const builder of ['signals_frame', 'raw_frame', 'quality_frame']) {
+      const uses = [...shipped.matchAll(new RegExp(String.raw`\b${builder}\(`, 'g'))];
+      expect(uses, builder).toHaveLength(2); // the builder and its one caller
+      expect(shipped, builder).toMatch(new RegExp(String.raw`emitter\.show\(${builder}\(`));
+    }
+    // CONFIG is published by the emitter's `config`, to the hub alone.
+    expect([...shipped.matchAll(/\bconfig_frame\(/g)]).toHaveLength(2);
+    expect(shipped).toMatch(/tap\.hub\s*\.publish\(tap\.session, &config_frame\(tap\.source, config\)\);/);
+    // The monitor that fills them exists only while a page is connected.
+    expect(shipped).toContain('self.pipeline.watch(emitter.watched());');
+    expect(shipped).toMatch(/fn watched\(&self\) -> bool \{\s*self\.tap\.as_ref\(\)\.is_some_and\(\|tap\| tap\.hub\.watched\(\)\)\s*\}/);
+    // Each stays under the 1 KiB the channel frames keep to as well.
+    expect(galeaRs).toContain('const _: () = assert!(SIGNALS_FRAME_BYTES < 1024 && QUALITY_FRAME_BYTES < 1024);');
+  });
+
+  it('opening the page is a fourth command, in galea_view.rs, that can start nothing', () => {
+    const viewRs = readTauri('src/galea_view.rs');
+    const viewTests = viewRs.indexOf('\n#[cfg(test)]\nmod tests');
+    expect(viewTests).toBeGreaterThan(-1);
+    const viewShipped = rustCode(viewRs.slice(0, viewTests));
+    expect(registeredCommands().get(ipc.GALEA_VIEW)).toBe('galea_view');
+    expect(viewRs).toMatch(new RegExp(String.raw`#\[tauri::command\]\s*pub\s+async\s+fn\s+${ipc.GALEA_VIEW}\b`));
+    expect([...viewShipped.matchAll(/#\[tauri::command\]/g)]).toHaveLength(1);
+    expect(mainRs).toMatch(/^mod galea_view;$/m);
+    expect(mainRs).toContain('.manage(galea_view::ViewState::default())');
+    const at = viewRs.indexOf(`pub async fn ${ipc.GALEA_VIEW}(`);
+    const body = viewRs.slice(at, viewRs.indexOf('\n}\n', at));
+    // Main webview only, first thing; it takes a language and nothing else.
+    expect(body).toMatch(/lang: String,\s*\) -> Result<\(\), String> \{\s*if webview\.label\(\) != MAIN_WEBVIEW \{\s*return Err\(FORBIDDEN\.to_string\(\)\);/);
+    expect([...body.slice(0, body.indexOf(') -> Result')).matchAll(/^\s+(\w+): /gm)].map((m) => m[1])).toEqual([
+      'webview',
+      'galea',
+      'view',
+      'lang',
+    ]);
+    // Its only answers are the two fixed codes: the address never crosses.
+    const errs = [...body.matchAll(/Err\(([^)]*)\)/g)].map((m) => m[1]);
+    expect(errs.length).toBeGreaterThanOrEqual(2);
+    for (const e of errs) expect(['FORBIDDEN.to_string(', 'FAILED.to_string(']).toContain(e);
+    expect(body.match(/\bOk\(/g)).toHaveLength(1);
+    expect(body).toContain('Ok(())');
+    // The whole module names no way to start, stop or redirect a stream, and
+    // opens no socket to a device.
+    expect(viewShipped).not.toMatch(/\.start\(|\bJob::|\bUdpSocket\b|\bgalea_start\b|\bparse_device_ip\b|\bDEVICE_PORT\b|\.shutdown\(\)|\.stop\(\d|\.configure\(/);
+    // It listens on this computer only, on a port the system picks.
+    expect(viewShipped).toMatch(/Ipv4Addr::LOCALHOST/);
+    expect(viewShipped).not.toMatch(/0\.0\.0\.0|UNSPECIFIED/);
+  });
+
+  it('the destination is a hand-parsed private IPv4 on the one port; loopback only under cfg(test)', () => {
+    // No std or platform parser, no name lookup.
+    expect(shipped).not.toMatch(/\.parse::<|\.parse\(\)|from_str|to_socket_addrs|lookup_host|ToSocketAddrs/);
+    expect(shipped).toContain('fn parse_dotted_quad(text: &str) -> Option<Ipv4Addr> {');
+    expect(shipped).toMatch(/fn parse_device_ip\(text: &str\) -> Option<Ipv4Addr> \{\s*parse_dotted_quad\(text\)\.filter\(\|ip\| is_private\(\*ip\)\)\s*\}/);
+    // The typed address reaches a socket only through that parser, at DEVICE_PORT.
+    expect(shipped).toMatch(/Job::Device\(ip\) => match parse_device_ip\(&ip\) \{\s*Some\(ip\) => \{\s*let address = SocketAddr::new\(IpAddr::V4\(ip\), DEVICE_PORT\);/);
+    expect(shipped).toMatch(/None => END_BAD_ADDRESS,/);
+    // A discovered address passes the same parser.
+    const candidate = shipped.slice(shipped.indexOf('fn discovery_candidate('), shipped.indexOf('fn search_sockets('));
+    expect(candidate).toContain('parse_device_ip(');
+    expect(candidate).toContain('DEVICE_PORT');
+    // Loopback: no literal, and the two jobs that take a free address exist only in tests.
+    expect(shipped).not.toMatch(/127\.0\.0\.1|LOCALHOST|is_loopback|localhost/);
+    expect(galeaRs).toMatch(/#\[cfg\(test\)\]\n\s*Loopback\(SocketAddr, Timing\),/);
+    expect(galeaRs).toMatch(/#\[cfg\(test\)\]\n\s*Search\(Vec<SocketAddr>, AcceptBox, Timing\),/);
+    for (const m of shipped.matchAll(/Job::(Loopback|Search)\(/g)) {
+      const before = shipped.slice(Math.max(0, m.index! - 40), m.index!);
+      expect(before, m[0]).toMatch(/#\[cfg\(test\)\]\s*$/);
+    }
+  });
+
+  it('the shared address vectors live under src-tauri and the Rust tests read them', () => {
+    expect(existsSync(join(TAURI, 'tests', 'galea-addrs.json'))).toBe(true);
+    expect(galeaRs).toContain('include_str!("../tests/galea-addrs.json")');
+  });
+
+  it('adds no crate: std, serde, tauri and the LAN-address crate the bench already uses', () => {
+    const roots = new Set([...shipped.matchAll(/^use (\w+)/gm)].map((m) => m[1]));
+    // `crate` is its own signal-page module (galea_view.rs), and nothing else.
+    expect([...roots].sort()).toEqual(['crate', 'serde', 'std', 'tauri']);
+    expect([...shipped.matchAll(/^use crate::(\w+)/gm)].map((m) => m[1])).toEqual(['galea_view']);
+    const paths = new Set([...shipped.matchAll(/\b([a-z_]+)::[a-z_]+\(/g)].map((m) => m[1]));
+    const crates = [...cargoToml.matchAll(/^([a-z][a-z0-9_-]*)\s*=/gm)].map((m) => m[1].replace(/-/g, '_'));
+    for (const name of paths) {
+      if (name === 'local_ip_address') continue;
+      expect(crates.includes(name) && !['serde', 'tauri'].includes(name), name).toBe(false);
+    }
+    expect(readTauri('src/bench_server.rs')).toContain('local_ip_address::');
+    expect(cargoToml).toMatch(/^local-ip-address\s*=/m);
+    // The signal page's server is std plus the one HTTP crate the bench
+    // server already ships with (tiny_http), written out in full at each use.
+    const viewRs = readTauri('src/galea_view.rs');
+    const viewShipped = rustCode(viewRs.slice(0, viewRs.indexOf('\n#[cfg(test)]\nmod tests')));
+    expect([...new Set([...viewShipped.matchAll(/^use (\w+)/gm)].map((m) => m[1]))].sort()).toEqual(['crate', 'std']);
+    expect([...viewShipped.matchAll(/^use crate::(\w+)/gm)].map((m) => m[1])).toEqual(['galea']);
+    const viewPaths = new Set([...viewShipped.matchAll(/\b([a-z_]+)::[A-Za-z_]+/g)].map((m) => m[1]));
+    for (const name of viewPaths) {
+      // `tauri::` is the command's own signature and its `State`.
+      if (name === 'tiny_http' || name === 'tauri') continue;
+      expect(crates.includes(name), name).toBe(false);
+    }
+    expect(readTauri('src/bench_server.rs')).toContain('tiny_http::');
+    expect(cargoToml).toMatch(/^tiny_http\s*=/m);
+    // No signal-processing or socket crate crept in.
+    expect(cargoToml).not.toMatch(/^(rustfft|realfft|biquad|brainflow|socket2|tokio|mio|ssdp[a-z-]*)\b/m);
+  });
+
+  it('the macOS bundle asks for the local network, and the credit is where the notices are', () => {
+    const plist = readTauri('Info.plist');
+    expect(plist).toMatch(/<key>NSLocalNetworkUsageDescription<\/key>\s*<string>[^<]{20,}<\/string>/);
+    expect(galeaRs).toContain('c2f37279248e588b6acfe093e64fbeca1990019e');
+    expect(galeaRs).toContain('MIT License');
+    const notices = readFileSync(join(ROOT, 'public', 'THIRD-PARTY-NOTICES.txt'), 'utf8');
+    expect(notices).toContain('BrainFlow — MIT. Copyright (c) 2018 Andrey Parfenov.');
+    expect(notices).toContain('c2f37279248e588b6acfe093e64fbeca1990019e');
+  });
+
+  it('says in its own header what it was verified against', () => {
+    const header = galeaRs.slice(0, galeaRs.indexOf('\nuse '));
+    expect(header.replace(/\n\/\/! ?/g, ' ')).toContain(
+      'The signal processing was verified against the simulated source and a fake device on loopback only: no output value was ever checked on real hardware.',
+    );
   });
 });

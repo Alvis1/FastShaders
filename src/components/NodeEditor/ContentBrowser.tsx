@@ -1,5 +1,5 @@
 import { memo, useState, useMemo, useRef, useCallback, useEffect } from 'react';
-import { CATEGORIES } from '@/registry/nodeCategories';
+import { CATEGORIES, listedInCategory } from '@/registry/nodeCategories';
 import {
   NODE_REGISTRY,
   getEditorDefinitions,
@@ -745,7 +745,10 @@ export const ContentBrowser = memo(function ContentBrowser() {
     ) {
       defs = allDefs;
     } else {
-      defs = allDefs.filter((d) => d.category === activeCategory);
+      // Its own category's nodes plus the few another tab lists too
+      // (ALSO_LISTED_IN: Galea under DataViz). allDefs already left out what
+      // this session must not offer (the study, "In editor").
+      defs = allDefs.filter((d) => listedInCategory(d, activeCategory));
     }
     // Cheapest first, everywhere — the strip reads as a difficulty/budget ramp,
     // and the GPU price is the one number every node tile already shows. (The

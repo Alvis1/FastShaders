@@ -22,6 +22,7 @@ import { columnStats, isNormalizeMode, planNormalize, type ColumnStats, type Nor
 import { hasCustomFormula } from '@/utils/dataRangeFormula';
 import { intLiteral, isIntSource, type IntGraph } from './intPromotion';
 import { SOUND_CHANNELS, soundChannelForHandle } from '@/utils/soundAnalysis';
+import { GALEA_OUTPUTS, galeaOutputForHandle, isGaleaNodeType, readGaleaSettings } from '@/utils/galeaOutputs';
 import { readSoundSettings } from '@/utils/soundSettings';
 import { unwrapCollapsedGroupEdges, unwrapGroupsOnly } from '@/utils/edgeUtils';
 import { isPassThroughNode, isTunnelIn, passThroughSources, type PassThroughSource } from '@/utils/passThrough';
@@ -428,7 +429,7 @@ export function getFieldUpstreamSet(nodes: AppNode[], edges: AppEdge[]): Readonl
 /** Field seeds that are ONE value per frame across the whole surface — uniforms
  *  — so a range on a label, never a coordinate on the surface. */
 const UNIFORM_FIELD_TYPES: ReadonlySet<string> = new Set([
-  'soundNode', 'cameraPosition', 'cameraNear', 'cameraFar',
+  'soundNode', 'galeaNode', 'cameraPosition', 'cameraNear', 'cameraFar',
 ]);
 
 /**
@@ -645,7 +646,7 @@ const SPLIT_HANDLE_INDEX = new Map<string, number>([['x', 0], ['y', 1], ['z', 2]
 /** Sources whose output sockets are NOT the bare variable, so a Split fed by one
  *  must read per SOURCE SOCKET (resolveEdgeRef's split branch): members of ONE
  *  emitted call (Fresnel, Color Ramp, toHsl, the Texture node's channels in wide
- *  mode) or variables of their own (Sound's `sound1_bass`, Data Viz's `value`
+ *  mode) or variables of their own (Sound's `sound1_bass`, Galea's `galea1_alpha`, Data Viz's `value`
  *  `_dataviz1_t`, the Data node's `data1_col0`). Without the entry the Split read
  *  the bare name: Image Alpha → Split.x was red, Data Viz Value → Split.x the
  *  ramp's red, and Sound/Data → Split named a variable nothing declares. A
@@ -653,7 +654,7 @@ const SPLIT_HANDLE_INDEX = new Map<string, number>([['x', 0], ['y', 1], ['z', 2]
  *  emits `<bare>.<comp>`, byte-identical. Lives HERE, beside the evaluator's
  *  twin of that branch (`splitReadsScalarSocket`), and graphToCode imports it. */
 export const SPLIT_SOCKET_AWARE: ReadonlySet<string> = new Set([
-  'fresnel', 'colorRamp', 'toHsl', 'imageNode', 'soundNode', 'dataviz', 'dataNode',
+  'fresnel', 'colorRamp', 'toHsl', 'imageNode', 'soundNode', 'galeaNode', 'dataviz', 'dataNode',
 ]);
 
 /** Does a Split fed from this socket see ONE scalar socket rather than the
@@ -734,6 +735,10 @@ export function handleChannels(
   // Sound's whole vector is [level, bass, mid, treble]; a null or tampered
   // handle reads `level`, as the emitter's `soundChannelForHandle` does.
   if (node?.data.registryType === 'soundNode') return SOUND_CHANNELS.indexOf(soundChannelForHandle(handle));
+  // Galea's whole vector is one channel per output, in table order; a null or
+  // tampered handle reads the first default socket, as the emitter's
+  // `galeaOutputForHandle` does.
+  if (isGaleaNodeType(node?.data.registryType)) return GALEA_OUTPUTS.indexOf(galeaOutputForHandle(handle));
   return handleSlice(node, handle);
 }
 
@@ -1101,6 +1106,13 @@ function evaluate(
       // until then). The node is a RANGE source (analyticalRange: 0…1 × gain),
       // so a label never shows this point as the wire's value.
       result = [0, 0, 0, 0];
+      break;
+    case 'galeaNode':
+      // 0 on every output: the value until a stream is armed, and for good on
+      // every web build (the 3D preview and a downloaded shader really are 0).
+      // The node is a RANGE source (analyticalRange), so a label never shows
+      // this point as the wire's value.
+      result = GALEA_OUTPUTS.map(() => 0);
       break;
     case 'float':
     case 'property_float':
@@ -1993,6 +2005,18 @@ function analyticalRange(node: AppNode): RangeResult | null {
   // Sound's four channels move with the audio: 0…1 here, the seed of the field
   // set; computeRange multiplies in the gain before it ever reads this entry.
   if (type === 'soundNode') return { min: [0, 0, 0, 0], max: [1, 1, 1, 1] };
+
+  // Galea's outputs move with the headset. Range 0–1 (the default) is 0…1 on
+  // every output: the desktop bridge normalises and clamps, and the pump
+  // clamps again before it posts. Under Raw units an output is in µV, µS, bpm
+  // or °/s with no bound this side knows, so the wire is UNKNOWN rather than
+  // an invented interval.
+  if (isGaleaNodeType(type)) {
+    const n = GALEA_OUTPUTS.length;
+    return readGaleaSettings(getNodeValues(node)).range === 'raw'
+      ? unboundedRange(n)
+      : { min: GALEA_OUTPUTS.map(() => 0), max: GALEA_OUTPUTS.map(() => 1) };
+  }
 
   // Fresnel/Facing: both in [0, 1] for a unit normal — the analytical seed.
   // A WIRED non-unit normal widens it, which computeRange decides first.
@@ -3065,7 +3089,7 @@ const liveUpstreamByCtx = new WeakMap<EvalCtx, ReadonlySet<string>>();
 
 /**
  * Every node whose value CHANGES ON ITS OWN (nodes included): fed by a Time
- * node, or by the Sound node. The canvas's "this wire is live" question — a
+ * node, by the Sound node or by the Galea node (seeded like Sound, armed or not). The canvas's "this wire is live" question — a
  * live wire marches, a still one is drawn solid with direction chevrons
  * (TypedEdge, PreviewLink). One forward BFS over the UNWRAPPED edges, memoized
  * on the same ctx as getTimeUpstreamSet, so a per-edge selector pays a Set
@@ -3078,7 +3102,8 @@ export function getLiveUpstreamSet(nodes: AppNode[], edges: AppEdge[]): Readonly
   let live = liveUpstreamByCtx.get(ctx);
   if (!live) {
     live = buildDownstreamClosure(nodes, ctx.evalEdges, (n) =>
-      n.data.registryType === 'time' || n.data.registryType === 'soundNode');
+      n.data.registryType === 'time' || n.data.registryType === 'soundNode' ||
+      isGaleaNodeType(n.data.registryType));
     liveUpstreamByCtx.set(ctx, live);
   }
   return live;

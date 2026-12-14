@@ -190,6 +190,7 @@ describe('the embedded look, wired for the embed alone', () => {
       MathPreviewNode: "background: 'var(--node-bg)'",
       ClockNode: "background: 'var(--node-bg)'",
       SoundNode: "background: 'var(--node-bg)'",
+      GaleaNode: "background: 'var(--node-bg)'",
       OutputNode: "background: 'var(--node-bg)'",
       RaymarchOutputNode: "background: 'var(--node-bg)'",
       SplatOutputNode: "background: 'var(--node-bg)'",

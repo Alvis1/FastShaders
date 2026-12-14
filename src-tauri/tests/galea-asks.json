@@ -1,0 +1,1228 @@
+{
+  "about": "Signal-page request cases shared by the desktop Galea bridge and the app. `bytes`: a request as the page POSTs it to its server and as the SETTING frame carries it after its tag. `ok`: whether src-tauri/src/galea.rs valid_ask takes it, and so whether the app's decodeGaleaAsk (src/utils/galeaOutputs.ts) reads it. `means`: what the app reads, as `setting <field> <choice>`, `sockets <outputs in table order>`, `sensors off <sensors in table order>` `band <group> <low>-<high>` (hertz, as the node stores it; `own` for the group's own band) or `compensation <channels in table order> <source>:<percent>,\u2026` (`none` for no rows). Lives under src-tauri/ so the Rust gate still runs in a copy of that folder.",
+  "cases": [
+    {
+      "bytes": [
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "setting eegFilter band-blink",
+      "why": "EEG filter, first choice"
+    },
+    {
+      "bytes": [
+        0,
+        1
+      ],
+      "ok": true,
+      "means": "setting eegFilter band",
+      "why": "EEG filter, last choice"
+    },
+    {
+      "bytes": [
+        1,
+        4
+      ],
+      "ok": true,
+      "means": "setting eegRegion occipital",
+      "why": "EEG region, last of five"
+    },
+    {
+      "bytes": [
+        2,
+        1
+      ],
+      "ok": true,
+      "means": "setting emgMode onoff",
+      "why": "EMG filter, last choice"
+    },
+    {
+      "bytes": [
+        3,
+        2
+      ],
+      "ok": true,
+      "means": "setting mains off",
+      "why": "mains, last of three"
+    },
+    {
+      "bytes": [
+        4,
+        3
+      ],
+      "ok": true,
+      "means": "setting smoothing heavy",
+      "why": "smoothing, last of four"
+    },
+    {
+      "bytes": [
+        5,
+        0
+      ],
+      "ok": true,
+      "means": "setting range unit",
+      "why": "range, first choice"
+    },
+    {
+      "bytes": [
+        5,
+        1
+      ],
+      "ok": true,
+      "means": "setting range raw",
+      "why": "range, last choice"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sockets ",
+      "why": "no socket shown"
+    },
+    {
+      "bytes": [
+        16,
+        4,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sockets alpha",
+      "why": "one socket, bit 2"
+    },
+    {
+      "bytes": [
+        16,
+        68,
+        0,
+        10
+      ],
+      "ok": true,
+      "means": "sockets alpha,emg,eda_response,beat",
+      "why": "a fresh node's four"
+    },
+    {
+      "bytes": [
+        16,
+        1,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sockets delta",
+      "why": "the first output, bit 0"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        32
+      ],
+      "ok": true,
+      "means": "sockets motion",
+      "why": "the last output, bit 21"
+    },
+    {
+      "bytes": [
+        16,
+        255,
+        255,
+        63
+      ],
+      "ok": true,
+      "means": "sockets delta,theta,alpha,beta,gamma,engagement,emg,emg1,emg2,emg3,emg4,emg5,emg6,blink,eog_h,eog_v,eda_level,eda_response,hr,beat,beat_phase,motion",
+      "why": "all 22"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off ",
+      "why": "every sensor used"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        1,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off f1",
+      "why": "F1 off, bit 8"
+    },
+    {
+      "bytes": [
+        17,
+        32,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off eog_v",
+      "why": "EOG V off, bit 5"
+    },
+    {
+      "bytes": [
+        17,
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off emg1",
+      "why": "the first sensor, bit 0"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        2,
+        0
+      ],
+      "ok": true,
+      "means": "sensors off pz",
+      "why": "the last EEG sensor, bit 17"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        1
+      ],
+      "ok": true,
+      "means": "sensors off ppg",
+      "why": "the pulse sensor, bit 24"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        4
+      ],
+      "ok": true,
+      "means": "sensors off gyro",
+      "why": "the last sensor, bit 26"
+    },
+    {
+      "bytes": [
+        17,
+        255,
+        255,
+        3,
+        7
+      ],
+      "ok": true,
+      "means": "sensors off emg1,emg2,emg3,emg4,eog_h,eog_v,emg5,emg6,f1,f2,c3,c4,p3,p4,o1,o2,cz,pz,ppg,eda,gyro",
+      "why": "all 21 that feed an output"
+    },
+    {
+      "bytes": [],
+      "ok": false,
+      "why": "nothing"
+    },
+    {
+      "bytes": [
+        0
+      ],
+      "ok": false,
+      "why": "one byte"
+    },
+    {
+      "bytes": [
+        4
+      ],
+      "ok": false,
+      "why": "a setting without its value"
+    },
+    {
+      "bytes": [
+        6,
+        0
+      ],
+      "ok": false,
+      "why": "there is no seventh setting"
+    },
+    {
+      "bytes": [
+        7,
+        0
+      ],
+      "ok": false,
+      "why": "no such setting"
+    },
+    {
+      "bytes": [
+        255,
+        0
+      ],
+      "ok": false,
+      "why": "no such setting"
+    },
+    {
+      "bytes": [
+        0,
+        2
+      ],
+      "ok": false,
+      "why": "the EEG filter has two choices"
+    },
+    {
+      "bytes": [
+        1,
+        5
+      ],
+      "ok": false,
+      "why": "the EEG region has five"
+    },
+    {
+      "bytes": [
+        2,
+        2
+      ],
+      "ok": false,
+      "why": "the EMG filter has two"
+    },
+    {
+      "bytes": [
+        3,
+        3
+      ],
+      "ok": false,
+      "why": "mains has three"
+    },
+    {
+      "bytes": [
+        4,
+        4
+      ],
+      "ok": false,
+      "why": "smoothing has four"
+    },
+    {
+      "bytes": [
+        5,
+        2
+      ],
+      "ok": false,
+      "why": "range has two"
+    },
+    {
+      "bytes": [
+        0,
+        255
+      ],
+      "ok": false,
+      "why": "no such choice"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        64
+      ],
+      "ok": false,
+      "why": "bit 22: past the last output"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        128
+      ],
+      "ok": false,
+      "why": "bit 23"
+    },
+    {
+      "bytes": [
+        16,
+        255,
+        255,
+        255
+      ],
+      "ok": false,
+      "why": "every bit"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sockets request one byte short"
+    },
+    {
+      "bytes": [
+        16,
+        0
+      ],
+      "ok": false,
+      "why": "a sockets request two bytes short"
+    },
+    {
+      "bytes": [
+        16,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sockets request one byte long"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sensors request one byte short"
+    },
+    {
+      "bytes": [
+        15,
+        4,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "no such request"
+    },
+    {
+      "bytes": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "four bytes that are not the sockets"
+    },
+    {
+      "bytes": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a setting padded to four bytes"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0
+      ],
+      "ok": false,
+      "why": "a setting with a byte after it"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a setting padded to five bytes"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        4,
+        0
+      ],
+      "ok": false,
+      "why": "X1 feeds no output, bit 18"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        128,
+        0
+      ],
+      "ok": false,
+      "why": "X6 feeds no output, bit 23"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        8
+      ],
+      "ok": false,
+      "why": "bit 27: past the last sensor"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        128
+      ],
+      "ok": false,
+      "why": "bit 31, the sign bit of a 32-bit number"
+    },
+    {
+      "bytes": [
+        17,
+        255,
+        255,
+        255,
+        255
+      ],
+      "ok": false,
+      "why": "every bit"
+    },
+    {
+      "bytes": [
+        17,
+        255,
+        255,
+        255,
+        7
+      ],
+      "ok": false,
+      "why": "all 21 and X1-X6"
+    },
+    {
+      "bytes": [
+        17,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sensors request one byte long"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a setting padded to six bytes"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "band eeg own",
+      "why": "EEG back to its own band"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        20,
+        0,
+        44,
+        1
+      ],
+      "ok": true,
+      "means": "band eeg 2-30",
+      "why": "EEG 2\u201330 Hz, edges in tenths of a hertz, little-end first"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        144,
+        1
+      ],
+      "ok": true,
+      "means": "band eeg 1-40",
+      "why": "EEG's own band spelt out"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        176,
+        4
+      ],
+      "ok": true,
+      "means": "band eeg 0-120",
+      "why": "no high-pass, up to the top of a 250 Hz group"
+    },
+    {
+      "bytes": [
+        18,
+        1,
+        44,
+        1,
+        232,
+        3
+      ],
+      "ok": true,
+      "means": "band emg 30-100",
+      "why": "EMG 30\u2013100 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        1,
+        0,
+        0,
+        10,
+        0
+      ],
+      "ok": true,
+      "means": "band emg 0-1",
+      "why": "the narrowest band from 0: 1 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        2,
+        0,
+        0,
+        80,
+        0
+      ],
+      "ok": true,
+      "means": "band eog 0-8",
+      "why": "EOG: an 8 Hz low-pass"
+    },
+    {
+      "bytes": [
+        18,
+        3,
+        5,
+        0,
+        200,
+        0
+      ],
+      "ok": true,
+      "means": "band eda 0.5-20",
+      "why": "EDA up to its top, 20 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        4,
+        7,
+        0,
+        30,
+        0
+      ],
+      "ok": true,
+      "means": "band pulse 0.7-3",
+      "why": "pulse 0.7\u20133 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        4,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "band pulse own",
+      "why": "the pulse back to its own band, the last group"
+    },
+    {
+      "bytes": [
+        18,
+        5,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a sixth group: head motion has no filter"
+    },
+    {
+      "bytes": [
+        18,
+        255,
+        10,
+        0,
+        144,
+        1
+      ],
+      "ok": false,
+      "why": "group 255"
+    },
+    {
+      "bytes": [
+        18,
+        4,
+        0,
+        0,
+        201,
+        0
+      ],
+      "ok": false,
+      "why": "the pulse above 20 Hz, past its top"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        177,
+        4
+      ],
+      "ok": false,
+      "why": "EEG above 120 Hz, past its top"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        19,
+        0
+      ],
+      "ok": false,
+      "why": "1\u20131.9 Hz: less than 1 Hz wide"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        0,
+        0,
+        9,
+        0
+      ],
+      "ok": false,
+      "why": "0\u20130.9 Hz: less than 1 Hz wide"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        30,
+        0,
+        20,
+        0
+      ],
+      "ok": false,
+      "why": "the lower edge above the upper"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a lower edge and no upper one"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        255,
+        255,
+        255,
+        255
+      ],
+      "ok": false,
+      "why": "both edges at 6553.5 Hz"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        144
+      ],
+      "ok": false,
+      "why": "a band request one byte short"
+    },
+    {
+      "bytes": [
+        18,
+        0,
+        10,
+        0,
+        144,
+        1,
+        0
+      ],
+      "ok": false,
+      "why": "a band request one byte long"
+    },
+    {
+      "bytes": [
+        4,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a setting padded to seven bytes"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": true,
+      "means": "compensation f1 eog_v:-32",
+      "why": "F1: -32 % of EOG V, the weight little-end first, signed"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "ok": true,
+      "means": "compensation f1 none",
+      "why": "no rows: F1 has no compensation again"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        255,
+        3,
+        0,
+        1,
+        24,
+        156,
+        255
+      ],
+      "ok": true,
+      "means": "compensation f1,f2,c3,c4,p3,p4,o1,o2,cz,pz avg:-100",
+      "why": "every EEG channel: -100 % of the EEG mean, an average reference"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        4,
+        4,
+        10,
+        0,
+        5,
+        246,
+        255,
+        18,
+        200,
+        0,
+        24,
+        56,
+        255
+      ],
+      "ok": true,
+      "means": "compensation f1 eog_h:10,eog_v:-10,x1:200,avg:-200",
+      "why": "four rows, the most: X1 may be a source, and 200 % either way"
+    },
+    {
+      "bytes": [
+        19,
+        255,
+        255,
+        3,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "ok": true,
+      "means": "compensation emg1,emg2,emg3,emg4,eog_h,eog_v,emg5,emg6,f1,f2,c3,c4,p3,p4,o1,o2,cz,pz emg1:1",
+      "why": "every channel compensation may change; 1 %, the smallest weight"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        0,
+        0,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "a compensation for no channel"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        4,
+        0,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "X1 feeds no output, so it is not compensated"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        0,
+        1,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "bit 24: the pulse wave is no electrode channel"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        0,
+        0,
+        128,
+        1,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "bit 31, the sign bit of a 32-bit number"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "a weight of 0 %"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        201,
+        0
+      ],
+      "ok": false,
+      "why": "201 %, past the most"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        55,
+        255
+      ],
+      "ok": false,
+      "why": "-201 %, past the most"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        255,
+        127
+      ],
+      "ok": false,
+      "why": "the largest 16-bit weight"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        0,
+        128
+      ],
+      "ok": false,
+      "why": "the smallest 16-bit weight"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        25,
+        10,
+        0
+      ],
+      "ok": false,
+      "why": "source 25: past the EEG mean, the last source"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        255,
+        10,
+        0
+      ],
+      "ok": false,
+      "why": "source 255"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        2,
+        10,
+        10,
+        0,
+        5,
+        10,
+        0
+      ],
+      "ok": false,
+      "why": "the sources not in rising order"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        2,
+        5,
+        10,
+        0,
+        5,
+        20,
+        0
+      ],
+      "ok": false,
+      "why": "one source twice"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        5,
+        1,
+        1,
+        0,
+        2,
+        2,
+        0,
+        3,
+        3,
+        0,
+        4,
+        4,
+        0,
+        5,
+        5,
+        0
+      ],
+      "ok": false,
+      "why": "five rows: one more than a channel may have"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1
+      ],
+      "ok": false,
+      "why": "one row named and none there"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        0,
+        5,
+        224,
+        255
+      ],
+      "ok": false,
+      "why": "no rows named and one there"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        224
+      ],
+      "ok": false,
+      "why": "a row one byte short"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        1,
+        5,
+        224,
+        255,
+        0
+      ],
+      "ok": false,
+      "why": "a row one byte long"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0
+      ],
+      "ok": false,
+      "why": "no row count"
+    },
+    {
+      "bytes": [
+        19,
+        0,
+        1,
+        0,
+        0,
+        4,
+        4,
+        10,
+        0,
+        5,
+        246,
+        255,
+        18,
+        200,
+        0,
+        24,
+        56,
+        255,
+        0
+      ],
+      "ok": false,
+      "why": "nineteen bytes: longer than any request"
+    }
+  ]
+}

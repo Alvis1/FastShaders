@@ -6,6 +6,7 @@ import { isSplatLit } from '@/utils/splatLight';
 import { unwrapCollapsedGroupEdges, unwrapGroupsOnly } from '@/utils/edgeUtils';
 import { generateEdgeId } from '@/utils/idGenerator';
 import { isPassThroughNode, isTunnelIn, resolvePassThroughEndpoint } from '@/utils/passThrough';
+import { isGaleaNodeType, readGaleaShown } from '@/utils/galeaOutputs';
 
 /** The one output socket a Branch / Portal Out shows (its handle is `out`). */
 const PASS_THROUGH_OUTPUTS: PortDefinition[] = [{ id: 'out', label: 'Value', dataType: 'any' }];
@@ -93,6 +94,12 @@ export const PREVIEW_KEEP_SELECTOR = '.context-menu, .palette-pop, .mesh-picker_
  * `outputs`. Empty for the sinks (both Output kinds declare `outputs: []`),
  * groups and notes — a node with nothing to route gets no Preview row and
  * Alt+click on it falls through to ordinary selection.
+ *
+ * The Galea node declares 22 outputs and draws the few its menu ticks, so it
+ * offers the ones it SHOWS (`values.outputs`, in table order): Alt+click then
+ * previews a socket that is on the card (the first declared one, Delta, is
+ * not there by default), and the menu's Preview rows and Attach's socket
+ * chips are four, not twenty-two.
  */
 export function previewableOutputs(node: AppNode): PortDefinition[] {
   if (node.type === 'group' || node.type === 'note') return [];
@@ -103,7 +110,12 @@ export function previewableOutputs(node: AppNode): PortDefinition[] {
   const dynamic = data.dynamicOutputs;
   if (Array.isArray(dynamic) && dynamic.length > 0) return dynamic;
   const def = NODE_REGISTRY.get(String(data.registryType ?? ''));
-  return def?.outputs ?? [];
+  const outputs = def?.outputs ?? [];
+  if (isGaleaNodeType(def?.type)) {
+    const shown = new Set<string>(readGaleaShown(data.values));
+    return outputs.filter((p) => shown.has(p.id));
+  }
+  return outputs;
 }
 
 /**

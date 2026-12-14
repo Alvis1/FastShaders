@@ -10,6 +10,7 @@ import { ParamRow } from './ParamRow';
 import { ImageNodeSettings } from './ImageNodeSettings';
 import { PreviewChannelRow } from './PreviewChannelRow';
 import { SoundNodeSettings } from './SoundNodeSettings';
+import { GaleaNodeSettings, GaleaResetButton } from './GaleaNodeSettings';
 import { NoiseNodeSettings } from './NoiseNodeSettings';
 import { UnitRangeSettings } from './UnitRangeSettings';
 import { WireframeNodeSettings } from './WireframeNodeSettings';
@@ -122,6 +123,17 @@ export function NodeSettingsMenu({ nodeId }: NodeSettingsMenuProps) {
           brought them to the menu — the channel preview. */}
       {imageNode ? (
         <PreviewChannelRow nodeId={nodeId} />
+      ) : node.data.registryType === 'galeaNode' ? (
+        // The Galea node's name shares its row with Reset (owner, 2026-12-14),
+        // at the name's own padding and size — see GaleaResetButton.
+        <div style={{ padding: 'var(--space-2) var(--space-3)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+            <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-secondary)' }}>
+              {def ? formatNodeLabel(def.label, node.data.registryType, language) : node.data.registryType}
+            </div>
+            <GaleaResetButton nodeId={nodeId} />
+          </div>
+        </div>
       ) : (
         <div style={{ padding: 'var(--space-2) var(--space-3)' }}>
           <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-secondary)', marginBottom: 'var(--space-2)' }}>
@@ -173,6 +185,12 @@ export function NodeSettingsMenu({ nodeId }: NodeSettingsMenuProps) {
           reaches node.data.values, so it has no undo entry and never ships in a
           shared project. See SoundNodeSettings. */}
       {node.data.registryType === 'soundNode' && <SoundNodeSettings />}
+
+      {/* Galea node: which outputs it shows and how each signal group is
+          filtered (the document's, in node.data.values), plus where the
+          desktop app connects (session-only, never stored) — see
+          GaleaNodeSettings. */}
+      {node.data.registryType === 'galeaNode' && <GaleaNodeSettings nodeId={nodeId} />}
 
       {/* The noise RANGE mode. Its own component (and its own values key rather
           than a defaultValues entry) because on a noise node defaultValues is

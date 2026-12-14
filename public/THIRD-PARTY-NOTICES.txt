@@ -81,6 +81,13 @@ Desktop app (macOS and Windows binaries only)
 - Gemma 4 E2B (the AI model, downloaded only when the user asks for it, never
   shipped in the installer) — Apache License 2.0 per Google's model card.
   https://huggingface.co/google/gemma-4-E2B-it
+- BrainFlow — MIT. Copyright (c) 2018 Andrey Parfenov.
+  https://github.com/brainflow-dev/brainflow
+  The Galea node's link to an OpenBCI Galea headset (src-tauri/src/galea.rs)
+  follows the wire protocol of BrainFlow's Galea board (its galea.cpp at
+  commit c2f37279248e588b6acfe093e64fbeca1990019e): the commands, the packet
+  layout, the scale factors and the default amplifier gains. It is an
+  independent implementation; no BrainFlow library is linked or shipped.
 
 Generate nodes from text — Claude route (its own chunk, loaded only when used)
 ------------------------------------------------------------------------------

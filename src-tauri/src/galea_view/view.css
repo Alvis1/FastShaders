@@ -1,0 +1,177 @@
+/* The Galea signal page (galea_view.rs serves it). The tokens and the group
+   colours are the owner's earlier "Galea live viewer". Every colour is a
+   token, so the dark scheme is one block.
+
+   The page is as tall as the window: a top bar, the list of signal groups
+   (the one part that may scroll) and, while a sensor is picked, its details
+   at the bottom. Each group is ONE band: its head line holds the group's
+   name, its filters and the outputs it makes; its sensors follow, one trace
+   row each. The outputs sit on the head line while it has room and wrap
+   under it when it has not, so the page has one structure at every width. */
+:root {
+  color-scheme: light dark;
+  --plane: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11, 11, 11, .10); --pick: #e4eefb;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
+  --good: #0aac23; --warn: #fbb315; --crit: #dc3c3d;
+  /* A sensor row's height: view.js sets it so the list fits the window. */
+  --rowh: 28px;
+  /* A sensor row's columns: tick, name, status, trace, scale. The time axis
+     under the list uses the same ones, so its ticks sit under the traces. */
+  --cols: 18px 46px 14px minmax(0, 1fr) 88px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plane: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255, 255, 255, .10); --pick: #16273b;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; background: var(--plane); color: var(--ink); font: 12px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 5px; padding: 2px 7px; min-height: 24px; }
+button { cursor: pointer; }
+button[aria-pressed=true] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+select { padding-right: 2px; max-width: 100%; }
+select:disabled { color: var(--ink2); border-color: var(--grid); }
+:focus-visible { outline: 2px solid var(--s1); outline-offset: 1px; }
+.ic { font-size: 9px; }
+.ic.good { color: var(--good); } .ic.warn { color: var(--warn); } .ic.crit { color: var(--crit); }
+.dim { color: var(--ink2); }
+
+/* ---- the top bar. The connection line takes what the controls leave; when
+   it would be cut short, view.js folds the three stream settings into a
+   popover (.fold), then drops the title and the figures (.tight). */
+header { position: relative; z-index: 5; flex: none; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 5px 10px; background: var(--surface); border-bottom: 1px solid var(--border); }
+h1 { font-size: 13px; margin: 0; font-weight: 650; white-space: nowrap; }
+#conn { flex: 1 1 0; min-width: 0; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#conn b { color: var(--ink); font-weight: 600; }
+#conn .ic { margin-right: 4px; }
+.seg { display: inline-flex; flex: none; }
+.seg button { border-radius: 0; }
+.seg button:first-child { border-radius: 5px 0 0 5px; }
+.seg button:last-child { border-radius: 0 5px 5px 0; border-left: 0; }
+.gear { display: none; }
+.globals { display: flex; gap: 8px; align-items: center; color: var(--ink2); white-space: nowrap; }
+.globals label { display: inline-flex; gap: 4px; align-items: center; }
+header.fold .gear { display: inline-block; }
+header.fold .globals { display: none; position: absolute; right: 8px; top: 100%; margin-top: 4px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; flex-direction: column; align-items: stretch; }
+header.fold .globals.open { display: flex; }
+header.fold .globals label { justify-content: space-between; }
+header.tight h1, header.tight #conn .more { display: none; }
+
+.banner { flex: none; margin: 6px 8px 0; padding: 5px 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; display: flex; gap: 6px; align-items: baseline; }
+.banner[hidden] { display: none; }
+
+/* ---- the list: one band per signal group */
+/* The padding below keeps a row scrolled into sight clear of the time axis,
+   which stays at the list's lower edge. */
+main { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; scroll-padding-bottom: 20px; padding: 6px 8px 0; }
+.group { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; overflow: hidden; }
+.ghead { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 1px 8px; min-height: 26px; }
+.ident { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; white-space: nowrap; }
+.tw { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 0 2px 0 0; }
+.tw .arrow { width: 12px; color: var(--ink2); text-align: center; }
+.tw b { font-weight: 650; }
+.sw { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.sum { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sum .ic { margin: 0 2px 0 4px; }
+.gctl { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; min-height: 26px; color: var(--ink2); }
+.gctl label { display: inline-flex; gap: 4px; align-items: center; white-space: nowrap; }
+.fnote { font-size: 11px; white-space: nowrap; }
+/* A band of the group's own choosing: a dot and a ↺ before its filter, two
+   fields after it. A refused entry keeps what was typed and says why. */
+.mark { width: 6px; height: 6px; border-radius: 50%; background: var(--s1); display: inline-block; flex: none; }
+.reset { border: 0; background: none; color: var(--ink2); padding: 0 3px; min-height: 0; }
+.bandf { display: inline-flex; flex-wrap: wrap; gap: 2px 3px; align-items: center; white-space: nowrap; }
+.bandf input { width: 46px; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 5px; padding: 2px 4px; min-height: 24px; text-align: right; }
+.bandf input:disabled { color: var(--ink2); border-color: var(--grid); }
+.bandf.bad input { border-color: var(--crit); }
+.bandf .msg { color: var(--crit); white-space: normal; }
+.mark[hidden], .reset[hidden], .bandf[hidden] { display: none; }
+/* What the group makes. view.js gives the grid the width of its cells in a
+   row as its flex-basis: beside the filters when the line has that much
+   room, on lines of its own under them when not. A cell's name ends at its
+   chart and its number starts there, so a number is read with its own
+   name, never with the next cell's; the room left over is between cells. */
+.outs { flex: 1 1 auto; min-width: min(100%, 300px); display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
+.orow { display: grid; grid-template-columns: 100px 36px 36px; gap: 4px; justify-content: start; align-items: center; height: 20px; }
+/* The socket tick sits just before its name, and the two end at the chart. */
+.orow .name { display: flex; justify-content: flex-end; align-items: center; gap: 4px; min-width: 0; }
+.orow .name span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+input[type=checkbox] { margin: 0; width: 13px; height: 13px; flex: none; accent-color: var(--ink); }
+input[type=checkbox]:not(:disabled) { cursor: pointer; }
+/* A socket with a wire stays: its tick is locked on and its name is bold. */
+.orow.wired .name span { font-weight: 600; }
+/* An output none of whose sensors is used reads 0: it is drawn grey. */
+.orow.unused .name span, .orow.unused .val { color: var(--ink2); }
+.orow.unused canvas { opacity: .35; }
+.otick { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.orow canvas { width: 36px; height: 16px; display: block; }
+.orow .val { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sensors { border-top: 1px solid var(--grid); }
+.group.closed .sensors { display: none; }
+.srow { display: grid; grid-template-columns: var(--cols); grid-template-rows: minmax(0, 1fr); align-items: center; height: var(--rowh); overflow: hidden; padding-left: 8px; border-bottom: 1px solid var(--grid); cursor: pointer; }
+.srow:last-child { border-bottom: 0; }
+.srow:hover { background: var(--plane); }
+.srow.sel { background: var(--pick); box-shadow: inset 2px 0 0 var(--s1); }
+.srow .name { font-weight: 600; white-space: nowrap; }
+/* A compensated sensor: how many rows it has, after its name. */
+.srow .cmark { color: var(--s1); font-size: 10px; font-weight: 500; margin-left: 3px; }
+/* A sensor that is not used is a thin line with no trace; its status mark
+   stays, so a loose electrode can be seen to be fine again. */
+.srow.off { height: min(var(--rowh), 17px); }
+.srow.off canvas, .srow.off .scale { visibility: hidden; }
+.srow.off .name { font-weight: 400; color: var(--ink2); }
+.srow canvas { width: 100%; height: 100%; min-height: 0; display: block; align-self: stretch; }
+.scale { text-align: right; padding-right: 8px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-variant-numeric: tabular-nums; }
+/* One time axis for every row, kept in sight at the bottom of the list. */
+.axis { position: sticky; bottom: 0; display: grid; grid-template-columns: var(--cols); padding: 0 1px 2px 9px; background: var(--plane); }
+.ticks { position: relative; height: 15px; }
+.tick { position: absolute; top: 0; transform: translateX(50%); font-size: 11px; color: var(--ink2); white-space: nowrap; }
+.tick.now { transform: none; }
+@media (max-width: 660px) {
+  :root { --cols: 18px 46px 14px minmax(0, 1fr); }
+  .srow .scale, .axis .pad, .fnote { display: none; }
+}
+
+/* ---- one sensor's details, always in the same place */
+#insp { position: relative; flex: none; max-height: 46vh; overflow: auto; background: var(--surface); border-top: 1px solid var(--axis); padding: 5px 10px 6px; }
+#insp[hidden] { display: none; }
+.ihead { display: flex; flex-wrap: wrap; gap: 0 12px; align-items: baseline; padding-right: 28px; }
+.ihead .id { font-size: 13px; font-weight: 650; }
+.ihead .ic { margin-right: 4px; }
+.nums { display: inline-flex; flex-wrap: wrap; gap: 0 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.nums[hidden] { display: none; }
+.nums b { color: var(--ink); font-weight: 600; margin-left: 4px; }
+.x { position: absolute; top: 2px; right: 6px; border: 0; background: none; min-width: 24px; padding: 0; color: var(--ink2); font-size: 16px; line-height: 1; }
+.bigrow { display: grid; grid-template-columns: minmax(0, 1fr) 88px; align-items: center; margin-top: 4px; }
+.bigrow canvas { width: 100%; height: 72px; display: block; border: 1px solid var(--grid); border-radius: 4px; }
+@media (max-width: 660px) {
+  .bigrow { grid-template-columns: minmax(0, 1fr); }
+  .bigrow .scale { text-align: left; padding: 0; }
+}
+/* Compensation: one line per row (its share typed or dragged, its signal, ×),
+   the same rows as one formula, and the buttons. A refused entry keeps what
+   was typed and says why. */
+.comp { margin-top: 6px; padding-top: 4px; border-top: 1px solid var(--grid); }
+.comp[hidden] { display: none; }
+.chead { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.chead b { font-weight: 650; }
+.comp .msg { color: var(--crit); }
+.crow { display: grid; grid-template-columns: 52px 12px minmax(80px, 150px) minmax(88px, 1fr) 24px; gap: 4px; align-items: center; max-width: 480px; margin: 3px 0; }
+.comp input[type=text] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 5px; padding: 2px 4px; min-height: 24px; }
+.crow input[type=text] { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.crow input[type=range] { width: 100%; margin: 0; accent-color: var(--s1); }
+.crow .reset { font-size: 14px; }
+.comp input:disabled, .comp button:disabled { color: var(--ink2); border-color: var(--grid); cursor: default; }
+.comp input.bad { border-color: var(--crit); }
+.cform { display: flex; flex-wrap: wrap; gap: 3px 6px; align-items: center; margin-top: 4px; max-width: 640px; }
+.cform label { color: var(--ink2); white-space: nowrap; }
+.cform input { flex: 1 1 220px; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.cform .msg { flex-basis: 100%; }
+.cform .msg:empty { display: none; }
+.cbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+
+.tip { position: fixed; z-index: 9; left: 0; top: 0; pointer-events: none; display: none; background: var(--ink); color: var(--surface); padding: 3px 8px; border-radius: 6px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }

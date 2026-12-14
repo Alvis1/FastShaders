@@ -227,7 +227,7 @@ describe('a card is laid out at the price it is DRAWN at', () => {
   });
 
   it('every card that scales itself is in the ONE set the hit boxes read — the Sound card too', () => {
-    expect([...COST_SCALED_TYPES].sort()).toEqual(['clock', 'mathPreview', 'preview', 'shader', 'sound']);
+    expect([...COST_SCALED_TYPES].sort()).toEqual(['clock', 'galea', 'mathPreview', 'preview', 'shader', 'sound']);
     // Sound is 0 in the shipped table, so only a profile that prices it shows a difference.
     const sound = Object.assign(makeNode('s', 'soundNode'), { type: 'sound', measured: { width: 100, height: 80 } }) as AppNode;
     expect(measuredSize(sound)).toEqual({ width: 100, height: 80 });

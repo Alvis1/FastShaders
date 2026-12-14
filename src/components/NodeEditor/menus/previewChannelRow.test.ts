@@ -126,7 +126,10 @@ describe('the footer opt-out is explicit and defaults to today', () => {
 describe('the two “Image” subheaders are gone, the divider stays', () => {
   it('the generic menu prints the node name for every type EXCEPT this one', () => {
     expect(MENU).toContain('formatNodeLabel(def.label, node.data.registryType, language)');
-    expect(MENU).toMatch(/\{imageNode \? \(\s*<PreviewChannelRow nodeId=\{nodeId\} \/>\s*\) : \(/);
+    // The Galea node's own branch (its name shares the row with Reset, owner
+    // 2026-12-14) still prints the name: it is in both branches after the image's.
+    expect(MENU).toMatch(/\{imageNode \? \(\s*<PreviewChannelRow nodeId=\{nodeId\} \/>\s*\) : node\.data\.registryType === 'galeaNode' \? \(/);
+    expect(MENU.match(/formatNodeLabel\(def\.label, node\.data\.registryType, language\)/g)).toHaveLength(2);
   });
 
   it('ImageNodeSettings opens on a divider and no heading', () => {
