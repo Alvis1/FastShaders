@@ -1,4 +1,6 @@
-import { useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
+import { placePopover } from '@/components/inputs/colorPickerModel';
 import { useAppStore } from '@/store/useAppStore';
 import { t, portLabel, type Language } from '@/i18n';
 import { getNodeValues } from '@/types';
@@ -48,19 +50,19 @@ import {
 } from '@/utils/galeaSession';
 import { isEvalMode } from '@/eval/evalArm';
 import { galeaOnMac, galeaStateLabel, galeaStatusHint } from '@/utils/galeaStatusMessage';
-import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyle } from './menuShared';
+import { rowStyle, labelStyle, checkStyle, hintStyle, fieldStyle } from './menuShared';
 
 /**
  * The Galea node's settings, as compact as the choices allow:
  *
  *   Source [Galea ▾]  IP [            ]        (desktop app only)
  *   Streaming · 250 packets/s · battery 82 %     [Signals…]
- *   EEG    [2 of 6 ▾] [1–40 Hz + blink removal ▾] [All ▾]
- *   EMG    [1 of 7 ▾] [20–120 Hz envelope ▾]
- *   EOG    [0 of 3 ▾]  10 Hz low-pass
- *   EDA    [1 of 2 ▾]  3 Hz low-pass
- *   Pulse  [1 of 3 ▾]  0.5–4 Hz
- *   Motion [0 of 1 ▾]
+ *   EEG    2 of 6 [▾] [1–40 Hz + blink removal ▾] [All ▾]
+ *   EMG    1 of 7 [▾] [20–120 Hz envelope ▾]
+ *   EOG    0 of 3 [▾]  10 Hz low-pass
+ *   EDA    1 of 2 [▾]  3 Hz low-pass
+ *   Pulse  1 of 3 [▾]  0.5–4 Hz
+ *   Motion 0 of 1 [▾]
  *   Mains [50 Hz ▾]  Smoothing [Off ▾]  Range [0–1 ▾]
  *
  * The hertz printed are each group's band IN FORCE: its own, or — as
@@ -91,10 +93,12 @@ import { rowStyle, labelStyle, checkLabelStyle, checkStyle, hintStyle, fieldStyl
  * session), and with nothing streaming the page says so and waits. The menu
  * stays open under it: the page is another window, and covers nothing here.
  *
- * "N of M ▾" is a disclosure, not a new control: it opens that group's
- * outputs as ordinary checkbox rows under its line, one group at a time. A
- * WIRED output is always drawn and so always ticked; unticking it removes its
- * wires in the same undo entry, as hiding a wired socket does everywhere else.
+ * "N of M" says how many of a group's outputs the node shows; the ▾ beside it
+ * is a button of its own (owner, 2026-12-14), which opens that group's outputs
+ * as ordinary checkboxes in a list ON TOP of the menu (`GroupOutputs`), one
+ * group at a time. A WIRED output is always drawn and so always ticked;
+ * unticking it removes its wires in the same undo entry, as hiding a wired
+ * socket does everywhere else.
  */
 
 type Values = Record<string, string | number>;
@@ -149,9 +153,43 @@ function bandWords(bands: readonly GaleaBand[], group: GaleaBandGroup, language:
 }
 
 const lineStyle: CSSProperties = { ...rowStyle, justifyContent: 'flex-start' };
-const groupLabelStyle: CSSProperties = { ...labelStyle, minWidth: 40 };
+const groupLabelStyle: CSSProperties = { ...labelStyle, minWidth: 46 };
 const selectStyle: CSSProperties = { minWidth: 0 };
 const discloseStyle: CSSProperties = { ...fieldStyle, width: 'auto', cursor: 'pointer', whiteSpace: 'nowrap' };
+/** "2 of 6": a value, so in the field's ink, and wide enough that the ▾
+ *  buttons below one another line up. */
+const countStyle: CSSProperties = {
+  ...labelStyle,
+  color: 'var(--text-primary)',
+  minWidth: 38,
+  whiteSpace: 'nowrap',
+  fontVariantNumeric: 'tabular-nums',
+};
+/** The ▾ button: a field's box, as tall as the selects beside it. */
+const caretStyle: CSSProperties = {
+  ...fieldStyle,
+  width: 22,
+  height: 20,
+  padding: 0,
+  display: 'inline-flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  flex: 'none',
+  cursor: 'pointer',
+};
+const caretOpenStyle: CSSProperties = { ...caretStyle, border: '1px solid var(--border-default)' };
+/** The ▾ itself, drawn (a text ▾ at the menu's size is a speck). */
+const caretMarkStyle: CSSProperties = {
+  width: 0,
+  height: 0,
+  borderLeft: '4px solid transparent',
+  borderRight: '4px solid transparent',
+  borderTop: '5px solid var(--text-secondary)',
+};
+/** The menu's own checkbox size (ContextMenu.css sizes only boxes INSIDE the
+ *  menu, and this list is portalled out of it). */
+const popCheckStyle: CSSProperties = { ...checkStyle, width: 14, height: 14 };
+const popTextStyle: CSSProperties = { fontSize: 'var(--font-size-xs)', color: 'var(--text-primary)', whiteSpace: 'nowrap' };
 
 /**
  * Show or hide one output socket. Hiding a WIRED one removes its wires in the
@@ -228,6 +266,130 @@ function Choice<T extends string>({ label, options, labels, lvKeys, fill, value,
         </option>
       ))}
     </select>
+  );
+}
+
+/**
+ * One group's outputs: "2 of 6" as text and a ▾ button of its own, which opens
+ * the group's outputs as checkboxes in a list ON TOP of the menu.
+ *
+ * The list is the mesh picker's (`MeshTargetPicker`): portalled to the body
+ * under its class, `.mesh-picker__pop`, which ContextMenu's outside-press
+ * closer, Preview mode's keep list and Firefox's scrollbar rule already know —
+ * so a tick in it keeps the menu open. A press outside it or on its ▾ closes
+ * it, and Escape closes it alone (capture phase, so the menu stays open) and
+ * gives the keyboard back to the ▾. Opened from the keyboard, the first box
+ * takes the focus, or Tab could never reach a list that sits at the end of the
+ * page.
+ */
+function GroupOutputs({ nodeId, group, drawn, wired, open, onOpen, language }: {
+  nodeId: string;
+  group: (typeof GALEA_GROUPS)[number];
+  drawn: ReadonlySet<string>;
+  wired: ReadonlySet<string>;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  language: Language;
+}) {
+  // Placed in a layout effect, so where it starts is never painted.
+  const [pos, setPos] = useState({ left: 0, top: 0 });
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+  // The ▾ was pressed from the keyboard (a click with no pointer: detail 0).
+  const fromKeys = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (popRef.current?.contains(target) || btnRef.current?.contains(target)) return;
+      onOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      onOpen(false);
+      btnRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, onOpen]);
+
+  // Measured and placed before paint, under the ▾ (above it near the bottom
+  // of the window): the MeshTargetPicker rule.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = popRef.current;
+    const a = btnRef.current?.getBoundingClientRect();
+    if (!el || !a) return;
+    const r = el.getBoundingClientRect();
+    const next = placePopover(
+      { left: a.left, top: a.top, bottom: a.bottom },
+      { width: r.width, height: r.height },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+    setPos((prev) => (prev.left === next.left && prev.top === next.top ? prev : next));
+    if (fromKeys.current) {
+      fromKeys.current = false;
+      el.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+    }
+  }, [open]);
+
+  const count = group.outputs.filter((o) => drawn.has(o)).length;
+  const countText = fillTemplate(t('{n} of {total}', language), { n: count, total: group.outputs.length });
+  const groupName = t(group.label, language);
+
+  return (
+    <>
+      <span style={countStyle}>{countText}</span>
+      <button
+        ref={btnRef}
+        type="button"
+        className="nodrag"
+        style={open ? caretOpenStyle : caretStyle}
+        aria-label={`${groupName}: ${countText}`}
+        aria-haspopup="true"
+        aria-expanded={open}
+        title={t('Choose which of these outputs the node shows as sockets', language)}
+        onClick={(e) => {
+          fromKeys.current = !open && e.detail === 0;
+          onOpen(!open);
+        }}
+      >
+        <span style={caretMarkStyle} aria-hidden="true" />
+      </button>
+      {open && createPortal(
+        <div
+          ref={popRef}
+          className="mesh-picker__pop nodrag"
+          role="group"
+          aria-label={groupName}
+          style={{ left: pos.left, top: pos.top }}
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          {group.outputs.map((output) => (
+            <label
+              key={output}
+              className="mesh-picker__row"
+              title={wired.has(output) ? t('Unticking removes the wires from this output', language) : undefined}
+            >
+              <input
+                type="checkbox"
+                style={popCheckStyle}
+                checked={drawn.has(output)}
+                onChange={(e) => setGaleaOutputShown(nodeId, output, e.target.checked)}
+              />
+              <span style={popTextStyle}>{portLabel(GALEA_OUTPUT_LABELS[output], language)}</span>
+            </label>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 
@@ -371,24 +533,20 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
       )}
 
       {GALEA_GROUPS.map((group) => {
-        const count = group.outputs.filter((o) => drawn.has(o)).length;
-        const open = openGroup === group.id;
         const fixed = FIXED_FILTER_GROUPS.has(group.id) ? bandWords(settings.bands, group.id as GaleaBandGroup, language) : null;
         return (
           <div key={group.id}>
             <div style={lineStyle}>
               <span style={groupLabelStyle}>{t(group.label, language)}</span>
-              <button
-                type="button"
-                className="nodrag"
-                style={discloseStyle}
-                aria-expanded={open}
-                title={t('Choose which of these outputs the node shows as sockets', language)}
-                onClick={() => setOpenGroup(open ? null : group.id)}
-              >
-                {fillTemplate(t('{n} of {total}', language), { n: count, total: group.outputs.length })}
-                {open ? ' ▴' : ' ▾'}
-              </button>
+              <GroupOutputs
+                nodeId={nodeId}
+                group={group}
+                drawn={drawn}
+                wired={wired}
+                open={openGroup === group.id}
+                onOpen={(on) => setOpenGroup((current) => (on ? group.id : current === group.id ? null : current))}
+                language={language}
+              />
               {group.id === 'eeg' && (
                 <>
                   <Choice
@@ -426,35 +584,6 @@ export function GaleaNodeSettings({ nodeId }: { nodeId: string }) {
               )}
               {fixed && <span style={labelStyle}>{fixed}</span>}
             </div>
-            {open && (
-              <div
-                style={{
-                  ...rowStyle,
-                  display: 'grid',
-                  gridTemplateColumns: 'auto auto',
-                  justifyContent: 'flex-start',
-                  columnGap: 'var(--space-3)',
-                  rowGap: '2px',
-                  paddingTop: 0,
-                }}
-              >
-                {group.outputs.map((output) => (
-                  <label
-                    key={output}
-                    style={{ ...checkLabelStyle, cursor: 'pointer' }}
-                    title={wired.has(output) ? t('Unticking removes the wires from this output', language) : undefined}
-                  >
-                    <input
-                      type="checkbox"
-                      style={checkStyle}
-                      checked={drawn.has(output)}
-                      onChange={(e) => setGaleaOutputShown(nodeId, output, e.target.checked)}
-                    />
-                    {portLabel(GALEA_OUTPUT_LABELS[output], language)}
-                  </label>
-                ))}
-              </div>
-            )}
           </div>
         );
       })}
