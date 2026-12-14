@@ -1470,6 +1470,7 @@
     "Galea is frozen at the moment of the bake.": "Galea tiek iesaldēta iecepšanas brīdī.",
     "Signals…": "Signāli…",
     "Opens a page in your web browser with every sensor’s signal, how well each electrode sits, and these filters. Opening it connects to nothing": "Atver tīmekļa pārlūkā lapu, kurā redzams katra sensora signāls, tas, cik labi pieguļ katrs elektrods, un šie filtri. Atverot lapu, ne ar ko netiek veidots savienojums",
+    "Put this node’s settings back to their defaults: the filters, Smoothing, Range, and the bands, sensors and compensation chosen on the signal page. The outputs it shows, Mains and the connection stay": "Atjaunot šī mezgla noklusējuma iestatījumus: filtrus, gludināšanu, diapazonu un signālu lapā izvēlētās frekvenču joslas, sensorus un kompensāciju. Rādītās izejas, elektrotīkls un savienojums paliek",
     "The signal page could not be opened in a web browser.": "Signālu lapu neizdevās atvērt tīmekļa pārlūkā.",
     "Channel": "Kanāls",
     "Start listening": "Sākt klausīšanos",

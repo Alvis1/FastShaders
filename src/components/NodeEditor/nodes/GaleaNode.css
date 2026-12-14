@@ -18,6 +18,35 @@
   border-color: rgba(var(--node-ink-rgb), 0.25);
 }
 
+/* The light holds a small picture of the signal page (GaleaLightGlyph),
+   centred. Its own class beside `.shader-node__sound-btn`, so the Sound
+   node's light is untouched; both classes in the selector, so it outranks
+   that rule's `display: block` whichever stylesheet loads first. */
+.shader-node__sound-btn.galea-node__light {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Three traces in one dark ink, the same in both themes: the light's colour
+   is the reading, and the picture must read on every one of them (green,
+   amber, the red blink, grey). The pointer goes to the button, never the
+   picture. */
+.galea-node__glyph {
+  display: block;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+}
+
+.galea-node__glyph path {
+  fill: none;
+  stroke: rgba(22, 26, 30, 0.62);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* The status dot under the light: what the STREAM is doing, where the light
    says what the USER asked for. Round, as the light and every socket are.
    Placement is inline, from galeaGeometry.ts. Colours are literals, the same

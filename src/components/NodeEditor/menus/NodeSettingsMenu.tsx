@@ -10,7 +10,7 @@ import { ParamRow } from './ParamRow';
 import { ImageNodeSettings } from './ImageNodeSettings';
 import { PreviewChannelRow } from './PreviewChannelRow';
 import { SoundNodeSettings } from './SoundNodeSettings';
-import { GaleaNodeSettings } from './GaleaNodeSettings';
+import { GaleaNodeSettings, GaleaResetButton } from './GaleaNodeSettings';
 import { NoiseNodeSettings } from './NoiseNodeSettings';
 import { UnitRangeSettings } from './UnitRangeSettings';
 import { WireframeNodeSettings } from './WireframeNodeSettings';
@@ -123,6 +123,17 @@ export function NodeSettingsMenu({ nodeId }: NodeSettingsMenuProps) {
           brought them to the menu — the channel preview. */}
       {imageNode ? (
         <PreviewChannelRow nodeId={nodeId} />
+      ) : node.data.registryType === 'galeaNode' ? (
+        // The Galea node's name shares its row with Reset (owner, 2026-12-14),
+        // at the name's own padding and size — see GaleaResetButton.
+        <div style={{ padding: 'var(--space-2) var(--space-3)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+            <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-secondary)' }}>
+              {def ? formatNodeLabel(def.label, node.data.registryType, language) : node.data.registryType}
+            </div>
+            <GaleaResetButton nodeId={nodeId} />
+          </div>
+        </div>
       ) : (
         <div style={{ padding: 'var(--space-2) var(--space-3)' }}>
           <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--text-secondary)', marginBottom: 'var(--space-2)' }}>

@@ -13,6 +13,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { NODE_REGISTRY, getAllDefinitions, getEditorDefinitions, getFlowNodeType, searchNodes } from '@/registry/nodeRegistry';
 import { STUDY_WITHHELD_NODE_TYPES } from '@/registry/editorVisibility';
+import { ALSO_LISTED_IN, CATEGORIES, listedInCategory } from '@/registry/nodeCategories';
 import { nodeTypes, rawNodeTypes } from '../flowTypes';
 import { GaleaNode } from './GaleaNode';
 import { COST_SCALED_TYPES, estimateNodeSize } from '@/engine/layoutEngine';
@@ -120,8 +121,23 @@ describe('the arm light', () => {
 
   it('is a real <button>, pressable without dragging the node', () => {
     expect(code).toMatch(/<button\s+type="button"/);
-    expect(code).toContain("'shader-node__sound-btn nodrag'");
+    expect(code).toContain("'shader-node__sound-btn nodrag galea-node__light'");
     expect(code).toContain('aria-pressed={active}');
+  });
+
+  it('holds the small picture of the signal page, the ONE copy the tile draws too', () => {
+    expect(code).toMatch(/aria-pressed=\{active\}\s*>\s*<GaleaLightGlyph \/>\s*<\/button>/);
+    const glyph = read('components', 'NodeEditor', 'nodes', 'GaleaLightGlyph.tsx');
+    // A picture, never a control or a second name: the button says what it does.
+    expect(glyph).toContain('aria-hidden="true"');
+    expect(glyph).toContain('className="galea-node__glyph"');
+    expect(codeOf(glyph)).not.toMatch(/onClick|<button|tabIndex|<title/);
+    // One ink, the same in both themes, and never a pointer target.
+    const css = read('components', 'NodeEditor', 'nodes', 'GaleaNode.css');
+    const rule = css.slice(css.indexOf('.galea-node__glyph {'), css.indexOf('.galea-node__dot {'));
+    expect(rule).toContain('pointer-events: none');
+    expect(rule).not.toMatch(/var\(--/);
+    expect(css).toContain('.shader-node__sound-btn.galea-node__light {');
   });
 
   it('in a study it is disabled and its click does nothing', () => {
@@ -163,6 +179,44 @@ describe('the palette tile and the overview card', () => {
     const body = codeOf(card.slice(card.indexOf('function GaleaCardContent'), card.indexOf('OutputCardContent — static replica')));
     expect(body).toContain('shader-node__sound-btn--inert');
     expect(body).not.toMatch(/<button|onClick|GaleaNodeButton|armGalea|tabIndex/);
+  });
+
+  it('its light holds the canvas light\'s picture, from the same component', () => {
+    const body = codeOf(card.slice(card.indexOf('function GaleaCardContent'), card.indexOf('OutputCardContent — static replica')));
+    expect(body).toMatch(/className="shader-node__sound-btn shader-node__sound-btn--inert galea-node__light" aria-hidden="true">\s*<GaleaLightGlyph \/>/);
+    expect(card).toContain("import { GaleaLightGlyph } from './nodes/GaleaLightGlyph';");
+  });
+});
+
+describe('the palette tabs', () => {
+  it('lists Galea under DataViz as well as Inputs, and its category stays Input', () => {
+    expect(def.category).toBe('input');
+    expect(listedInCategory(def, 'input')).toBe(true);
+    expect(listedInCategory(def, 'dataviz')).toBe(true);
+    expect(listedInCategory(def, 'noise')).toBe(false);
+  });
+
+  it('names only registry nodes of ANOTHER category, under tabs that exist', () => {
+    const tabs = new Set(CATEGORIES.map((c) => c.id));
+    for (const [tab, types] of Object.entries(ALSO_LISTED_IN)) {
+      expect(tabs.has(tab as never)).toBe(true);
+      for (const type of types ?? []) {
+        const listed = NODE_REGISTRY.get(type);
+        expect(listed, type).toBeTruthy();
+        expect(listed!.category).not.toBe(tab);
+      }
+    }
+  });
+
+  it('the content browser filters a tab through that rule, over the defs this session may offer', () => {
+    const browser = codeOf(read('components', 'NodeEditor', 'ContentBrowser.tsx'));
+    expect(browser).toContain('defs = allDefs.filter((d) => listedInCategory(d, activeCategory));');
+    expect(browser).toMatch(/const allDefs = useMemo\(\s*\(\) => getEditorDefinitions\(/);
+  });
+
+  it('stays a leaf the comparison page can import', () => {
+    const src = read('registry', 'nodeCategories.ts');
+    expect(src.match(/^import .*$/gm)).toEqual(["import type { NodeCategory } from '@/types';"]);
   });
 });
 

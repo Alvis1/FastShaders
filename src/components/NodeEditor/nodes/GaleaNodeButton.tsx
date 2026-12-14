@@ -14,6 +14,7 @@ import {
 import { readGaleaSettings } from '@/utils/galeaOutputs';
 import { showGaleaDesktopNotice } from '@/utils/galeaNotice';
 import { galeaOnMac, galeaStateLabel, galeaStatusHint } from '@/utils/galeaStatusMessage';
+import { GaleaLightGlyph } from './GaleaLightGlyph';
 
 /**
  * The arm light ON the Galea node card — the ONE click path into `armGalea`.
@@ -71,7 +72,7 @@ export function GaleaNodeButton({ values }: {
       type="button"
       // `nodrag` so pressing the button never starts a node drag.
       className={
-        'shader-node__sound-btn nodrag' +
+        'shader-node__sound-btn nodrag galea-node__light' +
         (available || study ? '' : ' galea-node__light--away') +
         (live ? ' is-live' : '') +
         (starting ? ' is-starting' : '') +
@@ -92,6 +93,8 @@ export function GaleaNodeButton({ values }: {
       title={title()}
       aria-label={active ? t('Disconnect Galea', language) : t('Connect Galea', language)}
       aria-pressed={active}
-    />
+    >
+      <GaleaLightGlyph />
+    </button>
   );
 }

@@ -52,6 +52,7 @@ import {
   galeaOutTop,
 } from './nodes/galeaGeometry';
 import { GALEA_DEFAULT_SHOWN } from '@/utils/galeaOutputs';
+import { GaleaLightGlyph } from './nodes/GaleaLightGlyph';
 import './nodes/OutputNode.css';
 import { MARCH_NODE_CONFIG, type MarchNodeConfig } from './nodes/RaymarchOutputNode';
 import { SPLAT_NODE_CONFIG, SPLAT_OWN_COLOUR_KEY } from './nodes/SplatOutputNode';
@@ -536,9 +537,12 @@ function GaleaCardContent(props: ContentProps) {
       <div className="sound-node__body" style={{ width: GALEA_BODY_W, height: galeaBodyHeight(GALEA_DEFAULT_SHOWN.length) }}>
         {/* Inert: a plain div, never a <button>. A palette tile must not become
             a way to start a stream — armGalea has exactly ONE click path, the
-            light on the canvas node. Grey, as a light that cannot be armed is. */}
+            light on the canvas node. Grey, as a light that cannot be armed is;
+            the same picture of the signal page as the canvas node's light. */}
         <div className="shader-node__arm-wrap" style={{ top: GALEA_BTN_TOP }}>
-          <div className="shader-node__sound-btn shader-node__sound-btn--inert" aria-hidden="true" />
+          <div className="shader-node__sound-btn shader-node__sound-btn--inert galea-node__light" aria-hidden="true">
+            <GaleaLightGlyph />
+          </div>
         </div>
         <span
           className="galea-node__dot"

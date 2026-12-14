@@ -51,6 +51,8 @@ import {
 import { isEvalMode } from '@/eval/evalArm';
 import { galeaOnMac, galeaStateLabel, galeaStatusHint } from '@/utils/galeaStatusMessage';
 import { rowStyle, labelStyle, checkStyle, hintStyle, fieldStyle } from './menuShared';
+import { NODE_REGISTRY } from '@/registry/nodeRegistry';
+import { isAtDefaultValues, resetNodeValues } from '@/utils/resetNodeValues';
 
 /**
  * The Galea node's settings, as compact as the choices allow:
@@ -390,6 +392,67 @@ function GroupOutputs({ nodeId, group, drawn, wired, open, onOpen, language }: {
         document.body,
       )}
     </>
+  );
+}
+
+/**
+ * Reset's write (GaleaResetButton), read at the click — never the render's
+ * copy. ONE `updateNodeData`, so one undo entry, and no write at all when
+ * there is nothing to reset: a write that changes nothing would still push an
+ * entry and empty the redo stack. True when it wrote.
+ */
+export function resetGaleaNode(nodeId: string): boolean {
+  const store = useAppStore.getState();
+  const live = store.nodes.find((n) => n.id === nodeId);
+  const def = NODE_REGISTRY.get('galeaNode');
+  if (!live || !def || live.data.registryType !== 'galeaNode') return false;
+  const current = getNodeValues(live) as Values;
+  if (isAtDefaultValues(def, current)) return false;
+  store.updateNodeData(nodeId, { values: resetNodeValues(def, current) });
+  return true;
+}
+
+const resetStyle: CSSProperties = { ...fieldStyle, width: 'auto', cursor: 'pointer', whiteSpace: 'nowrap' };
+/** Nothing to reset: dimmed as a disabled menu row is (ContextMenu.css), and no pointer. */
+const resetIdleStyle: CSSProperties = { ...resetStyle, opacity: 0.4, cursor: 'default' };
+
+/**
+ * "Reset" on the menu's title row, beside the node's name (owner, 2026-12-14:
+ * "a reset button (resets the node) at the top settings in the galea
+ * settings"). NodeSettingsMenu draws it there for the Galea node only.
+ *
+ * It is the node menu's own "Reset Values" (utils/resetNodeValues.ts) in ONE
+ * undo entry: every document setting goes back to its default — the filters,
+ * the EEG region, Smoothing, Range, and the bands, sensors and compensation
+ * the signal page chose. The outputs the node shows STAY: they are its socket
+ * list, which no reset touches, and they may carry wires. Mains (this
+ * computer's) and Source/IP (the session's) are not the node's, so a reset
+ * never reaches them, and it never starts or stops a stream — a running one
+ * is reconfigured, as by any other setting.
+ *
+ * The menu stays open, so the reset is seen. `aria-disabled`, never
+ * `disabled`, so the tooltip still says why there is nothing to do.
+ */
+export function GaleaResetButton({ nodeId }: { nodeId: string }) {
+  const language = useAppStore((s) => s.language);
+  const node = useAppStore((s) => s.nodes.find((n) => n.id === nodeId));
+  const def = NODE_REGISTRY.get('galeaNode');
+  if (!node || !def) return null;
+  const atDefaults = isAtDefaultValues(def, getNodeValues(node) as Values);
+  return (
+    <button
+      type="button"
+      className="nodrag"
+      style={atDefaults ? resetIdleStyle : resetStyle}
+      aria-disabled={atDefaults || undefined}
+      title={atDefaults
+        ? t('Already at the default values', language)
+        : t('Put this node’s settings back to their defaults: the filters, Smoothing, Range, and the bands, sensors and compensation chosen on the signal page. The outputs it shows, Mains and the connection stay', language)}
+      onClick={() => resetGaleaNode(nodeId)}
+    >
+      {'↺ '}
+      {t('Reset', language)}
+    </button>
   );
 }
 

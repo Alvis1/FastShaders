@@ -7,6 +7,9 @@ import { getNodeValues } from '@/types';
 import { embedProjectState } from '@/engine/fastShadersProject';
 import { GALEA_VALUE_KEYS, readGaleaShown } from '@/utils/galeaOutputs';
 import {
+  getGaleaIp,
+  getGaleaMains,
+  getGaleaSource,
   resetGaleaSessionForTest,
   setGaleaIp,
   setGaleaMains,
@@ -14,7 +17,7 @@ import {
 } from '@/utils/galeaSession';
 import { resetNodeValues } from '@/utils/resetNodeValues';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
-import { setGaleaOutputShown } from './GaleaNodeSettings';
+import { resetGaleaNode, setGaleaOutputShown } from './GaleaNodeSettings';
 
 /**
  * The Galea settings menu: what it WRITES and, more to the point, what it
@@ -153,6 +156,64 @@ describe('showing and hiding an output socket', () => {
     const def = NODE_REGISTRY.get('galeaNode')!;
     const reset = resetNodeValues(def, { outputs: 'delta,hr', eegFilter: 'band', range: 'raw', smoothing: 'heavy' });
     expect(reset).toEqual({ outputs: 'delta,hr' });
+  });
+});
+
+describe('Reset on the title row', () => {
+  const menu = readFileSync(join(__dirname, 'NodeSettingsMenu.tsx'), 'utf8');
+  const button = code.slice(code.indexOf('export function GaleaResetButton'), code.indexOf('export function GaleaNodeSettings'));
+
+  it('puts every setting back in ONE undo entry, and keeps the shown outputs and their wires', () => {
+    seed(
+      { outputs: 'delta,hr', eegFilter: 'band', eegRegion: 'frontal', range: 'raw', smoothing: 'heavy', sensorsOff: 3, eegBand: '2-30' },
+      [makeEdge('g', 'delta', 'out', 'emissive')],
+    );
+    expect(resetGaleaNode('g')).toBe(true);
+    expect(values()).toEqual({ outputs: 'delta,hr' });
+    expect(wires()).toEqual(['delta>emissive']);
+    expect(useAppStore.getState().past).toHaveLength(1);
+    useAppStore.getState().undo();
+    expect(values().smoothing).toBe('heavy');
+    expect(values().eegBand).toBe('2-30');
+  });
+
+  it('writes nothing at the defaults: no undo entry, and the redo stack stays', () => {
+    seed({ outputs: 'delta,hr' });
+    const future = [{ nodes: [], edges: [] }] as never;
+    useAppStore.setState({ future });
+    expect(resetGaleaNode('g')).toBe(false);
+    expect(useAppStore.getState().past).toHaveLength(0);
+    expect(useAppStore.getState().future).toBe(future);
+    expect(resetGaleaNode('missing')).toBe(false);
+    expect(resetGaleaNode('out')).toBe(false);
+  });
+
+  it('never reaches the session: Source, IP and Mains stay as they were', () => {
+    setGaleaSource('simulated');
+    setGaleaIp('192.168.1.40');
+    setGaleaMains('60');
+    seed({ smoothing: 'heavy' });
+    resetGaleaNode('g');
+    const json = JSON.stringify(useAppStore.getState().nodes);
+    expect(json).not.toContain('192.168.1.40');
+    expect(json).not.toContain('simulated');
+    expect(getGaleaSource()).toBe('simulated');
+    expect(getGaleaIp()).toBe('192.168.1.40');
+    expect(getGaleaMains()).toBe('60');
+  });
+
+  it('sits on the menu\'s title row beside the name, for the Galea node only', () => {
+    expect(menu).toMatch(/node\.data\.registryType === 'galeaNode' \? \([\s\S]*?formatNodeLabel\([\s\S]*?<GaleaResetButton nodeId=\{nodeId\} \/>/);
+    expect(menu.match(/<GaleaResetButton/g)).toHaveLength(1);
+  });
+
+  it('keeps its tooltip when there is nothing to do, keeps the menu open, and starts or stops nothing', () => {
+    expect(button).toContain('aria-disabled={atDefaults || undefined}');
+    expect(button).not.toMatch(/\sdisabled=\{/);
+    expect(button).toContain("t('Already at the default values', language)");
+    expect(button).toContain('onClick={() => resetGaleaNode(nodeId)}');
+    expect(code).not.toMatch(/closeContextMenu/);
+    expect(button).not.toMatch(/armGalea|disarmGalea|setGalea(Source|Ip|Mains)/);
   });
 });
 
