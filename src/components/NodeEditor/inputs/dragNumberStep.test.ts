@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   DRAG_PX_PER_STEP,
+  arrowNumberStep,
   dragOffset,
   dragRate,
   dragStep,
@@ -85,5 +86,23 @@ describe('the step readout', () => {
     expect(formatDragStep(0.1 / 10)).toBe('0.01');
     expect(formatDragStep(0.001 * 100)).toBe('0.1');
     expect(formatDragStep(0.0001)).toBe('0.0001');
+  });
+});
+
+describe('arrowNumberStep', () => {
+  it('→ ← one plain step, ↑ ↓ ten: 0.1 and 1 on an ordinary field', () => {
+    expect(arrowNumberStep('ArrowRight', 0.1)).toBeCloseTo(0.1);
+    expect(arrowNumberStep('ArrowLeft', 0.1)).toBeCloseTo(-0.1);
+    expect(arrowNumberStep('ArrowUp', 0.1)).toBeCloseTo(1);
+    expect(arrowNumberStep('ArrowDown', 0.1)).toBeCloseTo(-1);
+  });
+  it('follows the field: a whole-number field moves 1 and 10, a fine one keeps its step', () => {
+    expect(arrowNumberStep('ArrowRight', 1)).toBe(1);
+    expect(arrowNumberStep('ArrowUp', 1)).toBe(10);
+    expect(arrowNumberStep('ArrowRight', 0.001)).toBe(0.001);
+    expect(arrowNumberStep('ArrowUp', undefined)).toBeCloseTo(1);
+  });
+  it('answers null for any other key', () => {
+    for (const k of ['a', 'Enter', 'Tab', 'Escape', 'ArrowSomething']) expect(arrowNumberStep(k, 0.1)).toBeNull();
   });
 });

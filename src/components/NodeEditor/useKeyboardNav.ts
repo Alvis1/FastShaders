@@ -14,6 +14,7 @@ import { isTypingTarget } from '@/utils/isTypingTarget';
 import { nodeEl } from './nodeElement';
 import { topologyEdges } from '@/utils/passThrough';
 import { branchOutActive } from './branchOut';
+import { numberKeyTaken } from './inputs/hoveredNumber';
 
 /**
  * App-wide keyboard navigation.
@@ -217,6 +218,10 @@ export function useKeyboardNav({ drawToolActive }: Options): void {
 
       const dir = arrowDirection(e.key);
       if (!dir) return;
+      // The mouse is over a number box that takes this arrow (inputs/
+      // hoveredNumber.ts): its own listener, registered after this one, steps
+      // the number and stops the key — a focused node must not move with it.
+      if (numberKeyTaken(e)) return;
 
       // ── Cmd/Ctrl + Arrow: move the SELECTION along the graph ────────────
       if ((e.metaKey || e.ctrlKey) && !e.altKey && nodeId) {

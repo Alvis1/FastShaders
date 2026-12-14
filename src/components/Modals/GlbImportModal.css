@@ -37,3 +37,17 @@
   gap: var(--space-1);
   margin: var(--space-2) 0;
 }
+
+/* ── the stored-shader question (the owner, 2026-12-07) ─────────────────────
+   "Open" (the green plate — the accent) and "Import only 3D model" (a plain
+   plate), centred and only as wide as their words: these two answers are NOT
+   equal, the file was made to be opened. */
+.glb-import-modal__choices--compact {
+  justify-content: center;
+  margin-top: var(--space-3);
+  flex-wrap: wrap;
+}
+.glb-import-modal__answer {
+  flex: none;
+  min-width: 96px;
+}

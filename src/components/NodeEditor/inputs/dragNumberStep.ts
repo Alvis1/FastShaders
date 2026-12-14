@@ -80,3 +80,21 @@ export function stepDecimals(step: number, min: number): number {
 export function formatDragStep(step: number): string {
   return String(Number(step.toPrecision(10)));
 }
+
+/**
+ * What a bare arrow key does to the number the MOUSE is over (owner,
+ * 2026-12-07: "when the mouse cursor is on a number, the arrow keys change it
+ * — right, left by 0.1, up, down by 1"): → and ← one plain drag step (0.1 on
+ * an ordinary field), ↑ and ↓ ten of them (1) — a drag's plain and Ctrl/⌘
+ * steps, so a whole-number field moves by 1 and 10 and a fine one keeps its
+ * fineness. Null for any other key.
+ */
+export function arrowNumberStep(key: string, step: unknown): number | null {
+  switch (key) {
+    case 'ArrowRight': return dragStepAt(step, 'plain');
+    case 'ArrowLeft': return -dragStepAt(step, 'plain');
+    case 'ArrowUp': return dragStepAt(step, 'coarse');
+    case 'ArrowDown': return -dragStepAt(step, 'coarse');
+    default: return null;
+  }
+}

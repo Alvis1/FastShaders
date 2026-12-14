@@ -484,9 +484,10 @@ export function outputDefaultContributes(
  * list; `wired` is "any edge lands on its channel handles", passed in so this
  * stays free of the edge list.
  *
- * False is a normal, momentary state (every new Output node pointed at a mesh
- * starts here), so it is MARKED rather than prevented: seeding a value would
- * repaint the claimed mesh the instant the node appears.
+ * False is a normal, momentary state, so it is MARKED rather than prevented.
+ * The mesh picker's FIRST mesh for an Output that sets nothing seeds a random
+ * Colour (`seedFirstTargetColor`, owner 2026-12-07), so this state is now
+ * reached mostly with Colour hidden.
  * See docs/dev/outputs-and-materials.md; pinned by outputSilentSection.test.ts.
  */
 export function addedMaterialContributes(
@@ -940,6 +941,65 @@ export function assignMeshTargetsAcross(
   });
   return changed ? (next as AppNode[]) : (nodes as AppNode[]);
 }
+
+/** A random, clearly visible colour (`#rrggbb`): any hue, saturation 0.55–0.8,
+ *  lightness 0.5–0.65 — never grey, never near black or white. */
+export function randomMaterialColor(rand: () => number = Math.random): string {
+  const pick = () => {
+    const r = rand();
+    return Number.isFinite(r) ? Math.min(Math.max(r, 0), 1) : 0.5;
+  };
+  const h = pick() * 360;
+  const sat = 0.55 + pick() * 0.25;
+  const l = 0.5 + pick() * 0.15;
+  const a = sat * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const c = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(c * 255).toString(16).padStart(2, '0');
+  };
+  return '#' + f(0) + f(8) + f(4);
+}
+
+/**
+ * The mesh picker's write, with one addition (owner, 2026-12-07: "when a new
+ * Output is created and an object is assigned, assign a random colour"):
+ * when `assignMeshTargetsAcross` gives node `nodeId` its FIRST mesh and that
+ * node's COLOUR is unset — no wire into it (`colorWired`), no stored value —
+ * its Colour is seeded with `color`, so the mesh visibly takes the new
+ * material at once instead of showing three's white or its own.
+ *
+ * Only when Colour is EXPOSED (emission is exposure-gated, so a hidden one
+ * would store a value that paints nothing) and only on the first mesh: a node
+ * that already shaded something keeps whatever it has. Pure; `after` comes
+ * back unchanged (same array) when nothing is seeded. ONE write, so the caller's
+ * one history entry holds the assignment and the colour together.
+ */
+export function seedFirstTargetColor(
+  before: readonly AppNode[],
+  after: AppNode[],
+  nodeId: string,
+  colorWired: boolean,
+  color: string,
+): AppNode[] {
+  if (after === before || colorWired || !HEX6_RE.test(color)) return after;
+  const prev = before.find((n) => n.id === nodeId);
+  const idx = after.findIndex((n) => n.id === nodeId);
+  if (!prev || idx < 0 || !isOutputNode(prev)) return after;
+  if (materialTargetNames(outputMaterials(prev)[0]).length > 0) return after;
+  const node = after[idx];
+  const material = outputMaterials(node)[0];
+  if (!material || isIndexSection(material)) return after;
+  if (materialTargetNames(material).length === 0) return after;
+  const values = material.values && typeof material.values === 'object' ? material.values : {};
+  if (storedValueEmits('color', values.color)) return after;
+  if (!materialExposedPorts(material, OUTPUT_DEFAULT_EXPOSED).includes('color')) return after;
+  const next = after.slice();
+  next[idx] = { ...node, data: { ...node.data, values: { ...values, color } } } as AppNode;
+  return next;
+}
+
+const HEX6_RE = /^#[0-9a-f]{6}$/i;
 
 /**
  * THE model signature that governs a module's `materialParts` table: the one

@@ -7,7 +7,9 @@ import { beginDragChrome } from '@/utils/dragChrome';
 import { NumberField } from '@/components/inputs/NumberField';
 import { fullscreenElement } from '@/components/inputs/colorPickerModel';
 import { clampFieldNumber, formatFieldNumber, parseFieldNumber } from '@/utils/numberField';
-import { dragOffset, dragRate, dragStepAt, formatDragStep, stepDecimals, type DragRate } from './dragNumberStep';
+import { isTypingTarget } from '@/utils/isTypingTarget';
+import { arrowNumberStep, dragOffset, dragRate, dragStepAt, formatDragStep, stepDecimals, type DragRate } from './dragNumberStep';
+import { hoverNumberBox, leaveNumberBox, type HoveredNumberBox } from './hoveredNumber';
 import { DRAG_PX_PER_RIDGE, PRESS_TURN, ridgeFractions } from './drumRidges';
 import { plateText } from './numberPlate';
 import './DragNumberInput.css';
@@ -46,6 +48,10 @@ interface DragNumberInputProps {
 }
 
 const DRAG_THRESHOLD = 3; // px before drag starts
+
+/** A run of arrow presses closer together than this is ONE undo entry — the
+ *  safety net that closes the bracket if no keyup ever arrives. */
+const KEY_RUN_IDLE_MS = 600;
 
 /** Sent to a field's root to open its edit box — Tab's hand-off (below). */
 const OPEN_EDIT_EVENT = 'fs-drag-num-edit';
@@ -321,6 +327,26 @@ export function DragNumberInput({
     useAppStore.getState().endInteraction();
   }, []);
 
+  // Snapshot the state before a gesture's FIRST change, ONCE, so the whole
+  // gesture — a drag, a run of arrow presses — collapses to a single undo step
+  // and the graph isn't deep-cloned on every frame. Never on a preference site.
+  const openBracket = useCallback(() => {
+    if (dragRef.current.bracketed || history !== 'bracket') return;
+    useAppStore.getState().beginInteraction();
+    dragRef.current.bracketed = true;
+  }, [history]);
+
+  // The arrow keys' run (hoveredNumber.ts): it ends on an arrow's release, the
+  // pointer leaving, a press, the window's blur, or KEY_RUN_IDLE_MS of quiet.
+  const keyIdleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const endKeyRun = useCallback(() => {
+    if (keyIdleRef.current) {
+      clearTimeout(keyIdleRef.current);
+      keyIdleRef.current = null;
+    }
+    endBracket();
+  }, [endBracket]);
+
   // The press's drag chrome, released once (beginDragChrome's end is idempotent).
   const endChrome = useCallback(() => {
     endChromeRef.current?.();
@@ -343,6 +369,8 @@ export function DragNumberInput({
       // display copy takes no press at all.
       if (editing || inert) return;
       e.preventDefault();
+      // A key run still open is over: the press starts a gesture of its own.
+      endKeyRun();
       e.currentTarget.setPointerCapture(e.pointerId);
       // A drag prints its own places and rounds back when it is released.
       setPressPlaces(null);
@@ -362,7 +390,7 @@ export function DragNumberInput({
         turnAtPress: turnRef.current,
       };
     },
-    [value, editing, inert],
+    [value, editing, inert, endKeyRun],
   );
 
   // A cancelled gesture (pointer stolen, touch interrupted) never fires
@@ -428,20 +456,14 @@ export function DragNumberInput({
         max,
       );
       if (Object.is(next, d.lastValue)) return;
-      if (!d.bracketed && history === 'bracket') {
-        // Snapshot the pre-drag state ONCE, before the first onChange, so the
-        // whole scrub collapses to a single undo step and the graph isn't
-        // deep-cloned on every frame. Deliberately not done on pointerdown (a
-        // press that turns out to be a click-to-edit would push a no-op
-        // entry), nor before the drag reaches its first step: opening the
-        // bracket empties the redo stack. Never on a preference site.
-        useAppStore.getState().beginInteraction();
-        dragRef.current.bracketed = true;
-      }
+      // Deliberately not on pointerdown (a press that turns out to be a
+      // click-to-edit would push a no-op entry), nor before the drag reaches
+      // its first step: opening the bracket empties the redo stack.
+      openBracket();
       d.lastValue = next;
       onChange(next);
     },
-    [onChange, onPointerCancel, editing, decimals, step, min, max, history, language],
+    [onChange, onPointerCancel, openBracket, editing, decimals, step, min, max, language],
   );
 
   const onPointerUp = useCallback(
@@ -480,6 +502,9 @@ export function DragNumberInput({
 
   // Same guarantee if this unmounts mid-drag (e.g. the node is deleted).
   useEffect(() => endBracket, [endBracket]);
+  useEffect(() => () => {
+    if (keyIdleRef.current) clearTimeout(keyIdleRef.current);
+  }, []);
   useEffect(() => endChrome, [endChrome]);
 
   // A press on a side of the drum steps once, the job the ◂ ▸ arrows had
@@ -487,25 +512,81 @@ export function DragNumberInput({
   // turns the drum a third of a ridge that way, and the plate shows the step's
   // places until the pointer leaves. At a bound nothing moves: no write (an
   // undo entry that restores nothing would empty the redo stack), no turn, and
-  // no extra places.
+  // no extra places. An arrow key over the box steps the same way (below), by
+  // its own amount, inside its run's bracket.
   const pressSide = useCallback(
-    (dir: 1 | -1) => {
-      const next = clampFieldNumber(roundTo(value + dir * step, 4), min, max);
+    (dir: 1 | -1, amount: number = step, bracket = false) => {
+      const next = clampFieldNumber(roundTo(value + dir * amount, stepDecimals(amount, 4)), min, max);
       if (next === value) return;
       setTurn((tn) => tn + dir * PRESS_TURN);
       setPressPlaces(stepDecimals(step, 0));
+      if (bracket) openBracket();
       onChange(next);
     },
-    [value, step, min, max, onChange],
+    [value, step, min, max, onChange, openBracket],
+  );
+
+  // ARROW KEYS while the mouse is over the box (owner, 2026-12-07): → ← one
+  // step, ↑ ↓ ten (dragNumberStep.ts `arrowNumberStep`). Bare arrows only —
+  // Shift, Ctrl/⌘ and Alt+Arrow keep their canvas meanings — and never while
+  // the box is being edited or dragged, while a text control has the focus
+  // (the search, the code panel, a slider: their arrows are their own), or
+  // under a dialog the box is not in. The box is registered while hovered
+  // (hoveredNumber.ts); the handlers read the latest render through a ref.
+  const keyStateRef = useRef({ editing, inert, pressSide, step, endKeyRun });
+  keyStateRef.current = { editing, inert, pressSide, step, endKeyRun };
+  const keyBoxRef = useRef<HoveredNumberBox | null>(null);
+  if (!keyBoxRef.current) {
+    keyBoxRef.current = {
+      wants: (e) => {
+        const k = keyStateRef.current;
+        if (k.editing || k.inert || dragRef.current.isDown) return false;
+        if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (arrowNumberStep(e.key, k.step) === null) return false;
+        if (isTypingTarget(e.target, { anyInputType: true })) return false;
+        const root = rootRef.current;
+        if (!root?.isConnected) return false;
+        const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+        return dialogs.length === 0 || dialogs[dialogs.length - 1].contains(root);
+      },
+      take: (e) => {
+        const k = keyStateRef.current;
+        const amount = arrowNumberStep(e.key, k.step);
+        if (amount === null) return;
+        if (keyIdleRef.current) clearTimeout(keyIdleRef.current);
+        keyIdleRef.current = setTimeout(() => keyStateRef.current.endKeyRun(), KEY_RUN_IDLE_MS);
+        k.pressSide(amount < 0 ? -1 : 1, Math.abs(amount), true);
+      },
+      keyUp: () => keyStateRef.current.endKeyRun(),
+    };
+  }
+  useEffect(() => {
+    const box = keyBoxRef.current!;
+    // A held key loses its release to a blur, and an unclosed bracket silently
+    // stops history recording for the rest of the session.
+    const onBlur = () => keyStateRef.current.endKeyRun();
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('blur', onBlur);
+      leaveNumberBox(box);
+    };
+  }, []);
+  const onRootEnter = useCallback(
+    (e: React.PointerEvent) => {
+      if (e.pointerType !== 'touch' && !inert) hoverNumberBox(keyBoxRef.current!);
+    },
+    [inert],
   );
 
   // The press's places end when the pointer leaves the box. A finger cannot
   // hover, so it "leaves" the moment it lifts: on touch they last until the
   // next press anywhere else instead (the effect below), which ends them for a
-  // mouse too.
+  // mouse too. The arrow keys leave with the pointer.
   const onRootLeave = useCallback((e: React.PointerEvent) => {
+    leaveNumberBox(keyBoxRef.current!);
+    endKeyRun();
     if (e.pointerType !== 'touch') setPressPlaces(null);
-  }, []);
+  }, [endKeyRun]);
   useEffect(() => {
     if (pressPlaces === null) return;
     const onPressElsewhere = (e: PointerEvent) => {
@@ -551,7 +632,7 @@ export function DragNumberInput({
 
   const variant = (compact ? ' drag-num--compact' : small ? ' drag-num--small' : '') + (inert ? ' drag-num--inert' : '');
   return (
-    <span ref={rootRef} className={`drag-num nodrag${variant} ${className}`} title={tip} onPointerLeave={onRootLeave}>
+    <span ref={rootRef} className={`drag-num nodrag${variant} ${className}`} title={tip} onPointerEnter={onRootEnter} onPointerLeave={onRootLeave}>
       {/* The drum's left side: a press steps down. */}
       <DrumSide side={-1} turn={turn} language={language} inert={inert} onPress={() => pressSide(-1)} />
 

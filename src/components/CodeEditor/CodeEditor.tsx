@@ -14,6 +14,7 @@ import { MARCH_WINDOW_GEOMETRY } from '@/engine/tslToPreviewHTML';
 import { marchWindowRadius } from '@/utils/sdfPartition';
 import { getUnwrappedEdges } from '@/engine/cpuEvaluator';
 import { detectMeshKind } from '@/utils/previewMesh';
+import { isSplatKind } from '@/utils/splatSniff';
 import { requestPreviewModelLoad } from '@/utils/previewModelDrop';
 import { evalLog } from '@/eval/telemetry';
 import { isEvalMode } from '@/eval/evalMode';
@@ -344,6 +345,18 @@ export function CodeEditor() {
       ? null
       : { kind: bundledModelKey.slice(0, bar) as AFrameBundledModel['kind'], file: bundledModelKey.slice(bar + 1) };
   }, [bundledModelKey]);
+  // The Gaussian splat the document holds, for a splat shader's Three.js page
+  // (tslToThreeHTML loads it from models/<name>, where the `.zip` puts it).
+  // A string selector (`<kind>|<file>`, or ''), split once per change below.
+  const splatFileKey = useAppStore((s) => {
+    const choice = exportModelChoice(s, isEvalMode(), 'primary');
+    const f = choice && choice.kind === 'dropped' ? exportModelFile(choice) : null;
+    return f && isSplatKind(f.kind) ? `${f.kind}|${f.name}` : '';
+  });
+  const splatFile = useMemo(() => {
+    const bar = splatFileKey.indexOf('|');
+    return bar < 0 ? null : { kind: splatFileKey.slice(0, bar), name: splatFileKey.slice(bar + 1) };
+  }, [splatFileKey]);
   // What the 3D pane RENDERS (ShaderPreview reports it to the store), so the
   // page follows the Model dropdown live. Before the pane has reported, the
   // persisted choice is read instead — the march window while a Raymarch
@@ -378,7 +391,8 @@ export function CodeEditor() {
 
   // The Three.js drop-in page. Same inputs and the same geometry rule as the
   // A-Frame page above — the same shader, differing only in what host it is
-  // wired into — except that it never loads a model: it stays on the primitive.
+  // wired into — except that it never loads a mesh model: it stays on the
+  // primitive. A splat shader's page loads the splat instead (tslToThreeHTML).
   const threeHtml = useMemo(() => {
     if (activeTab !== 'three') return '';
     try {
@@ -387,12 +401,13 @@ export function CodeEditor() {
         title: shaderName,
         geometry: pageGeometry,
         marchWindow: marchWindow ?? 1,
+        splatFile,
       });
     } catch (e) {
       return `<!-- Export error: ${e instanceof Error ? e.message : String(e)} -->`;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scriptCode, jsFileName, shaderName, activeTab, marchWindow, pageGeometry]);
+  }, [scriptCode, jsFileName, shaderName, activeTab, marchWindow, pageGeometry, splatFile]);
 
   // Whichever embed tab is open — the button sits in a bar shared by both, so
   // copying the A-Frame page from the Three.js tab is the bug this guards.

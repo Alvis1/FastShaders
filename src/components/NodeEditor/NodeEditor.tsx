@@ -4318,9 +4318,10 @@ export function NodeEditor() {
             size={1}
             color={gridColor}
           />
-          {/* Symbolic Output→preview wire. Sits at z-index -1 (behind node
-              cards, above the canvas bg) and is clipped by the pane, so it
-              tucks behind the code/preview frames. */}
+          {/* Symbolic Output→preview wire. In the viewport's layer at
+              z-index -1: over the group frames, behind every wire and node
+              card. Clipped by the pane, so it tucks behind the code/preview
+              frames. */}
           {!isEmbedMode() && <PreviewLink />}
           {/* Preview mode's straight route line — ABOVE the nodes (z 5, before
               the panels in DOM order so the canvas bar still wins). */}

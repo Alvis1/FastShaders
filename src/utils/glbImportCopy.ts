@@ -185,15 +185,19 @@ export const GLB_IMPORT_KEYS = Object.freeze({
  * Frozen; the lv.json coverage test sweeps the values.
  */
 export const GLB_RESTORE_KEYS = Object.freeze({
-  title: 'Restore the shader stored in {name}?',
+  title: 'Open the shader stored in {name}?',
   summaryProject: 'This model was exported from FastShaders with its shader and node graph.',
   summaryModule: 'This model carries a FastShaders shader without its node graph. Restoring opens it as shader code.',
-  restore: 'Restore the stored shader',
+  /** The accented answer (the owner, 2026-12-07: "Open" and "Import only 3D
+   *  model", the accent on Open — the shader-drop dialog's verb). */
+  restore: 'Open',
+  /** The other answer: the model on its own, the shader left as it is. */
+  modelOnly: 'Import only 3D model',
   restoreTitle: 'Replaces the current shader with the one stored in this model',
   moduleEdited:
     'The shader code inside this model was changed after it was exported. Restoring uses its node graph, which does not include those changes.',
   assetsRefused: 'Embedded images that cannot be used: {n}',
-  replacesRestore: 'Restoring replaces the current shader. Undo (Ctrl+Z / ⌘Z) brings it back while this tab stays open.',
+  replacesRestore: 'Opening replaces the current shader. Undo (Ctrl+Z / ⌘Z) brings it back while this tab stays open.',
   unreadable: 'The shader stored in this model could not be read ({reason}).',
   refusalNotice: 'The shader stored in {name} could not be read ({reason}), so only the model was loaded.',
   restoredProject: 'Restored the shader and node graph from {name}',
@@ -241,8 +245,9 @@ export interface GlbDialogCopy {
   /** The fact rows under the heading: textures, then materials. */
   facts: string[];
   lines: GlbDialogLine[];
-  /** The heading over the two buttons. */
-  importHeading: string;
+  /** The heading over the two buttons, or null over a restore's (its answers
+   *  are "Open" and "Import only 3D model", which say it themselves). */
+  importHeading: string | null;
   /** "Mesh with Materials", with the budget resolution folded in, or null
    *  when nothing can be built. */
   primaryLabel: string | null;
@@ -263,9 +268,9 @@ export interface GlbDialogCopy {
 
 /**
  * The dialog's every word for one plan, in `lang`. With a stored shader to
- * RESTORE (GLB Phase 7) the title asks about the restore, the restore summary
- * and its two warnings lead, the build lines follow only when a build is
- * offered, and the replace/undo line names what is offered; a refused stored
+ * RESTORE (GLB Phase 7) the title asks "Open the shader stored in …?", only
+ * the restore's two warnings are shown, and the answers are Open (accented)
+ * and "Import only 3D model" — no build, whatever the model holds; a refused stored
  * shader beside a build adds one warning line instead. Line order: the summary;
  * N12 memory (unless blocked); N11 (blocked → the off text; confirm → the on
  * text, plus the over-max line when materials are kept authored); N9 when the
@@ -301,7 +306,12 @@ export function glbDialogCopy(
       tone: 'warn',
     });
   }
-  if (building) buildLines(plan, lines, lang);
+  // A stored shader to open asks ONE question with TWO answers — Open, or
+  // the model alone (the owner, 2026-12-07) — so nothing of the build is
+  // offered or described beside it: no Mesh with Materials, no counts, no
+  // gate or budget warnings.
+  const offerBuild = building && !restore;
+  if (offerBuild) buildLines(plan, lines, lang);
 
   // WHAT EACH ANSWER DOES rides the answer, as a `title` the app-wide
   // TooltipLayer raises — it is not a condition the user has to read before
@@ -317,7 +327,7 @@ export function glbDialogCopy(
   // HAS, so they are shown whenever a build is on the table — including the
   // blocked gate, where the numbers are the whole explanation.
   const facts2: string[] = [];
-  if (building) {
+  if (offerBuild) {
     const mem = plan.memory;
     facts2.push(
       !mem
@@ -342,8 +352,9 @@ export function glbDialogCopy(
   // offered at all, and `plan.maxDim` still carries the resolution to the
   // builder — only the wording moved.
   const budget = plan.budget;
-  const primaryLabel =
-    plan.primary === 'build'
+  const primaryLabel = !offerBuild
+    ? null
+    : plan.primary === 'build'
       ? T(GLB_IMPORT_KEYS.withMaterials)
       : plan.primary === 'import-at' && budget && !budget.fits && budget.importAt !== null
         ? fillTemplate(T(GLB_IMPORT_KEYS.withMaterialsAt), { res: budget.importAt })
@@ -356,11 +367,11 @@ export function glbDialogCopy(
       ? fillTemplate(T(GLB_RESTORE_KEYS.title), { name })
       : (facts ? facts.fileName : (opts.fileName ?? '')),
     facts: facts2,
-    importHeading: T(GLB_IMPORT_KEYS.importHeading),
+    importHeading: restore ? null : T(GLB_IMPORT_KEYS.importHeading),
     // Warnings and their headings only — see `withMaterialsTitle` above.
     lines: lines.filter((l) => l.tone !== 'normal'),
     primaryLabel,
-    modelOnlyLabel: T(GLB_IMPORT_KEYS.meshOnly),
+    modelOnlyLabel: T(restore ? GLB_RESTORE_KEYS.modelOnly : GLB_IMPORT_KEYS.meshOnly),
     // The REFUSAL wins the tooltip when there is one: why the button cannot be
     // pressed outranks what it would have done.
     modelOnlyTitle: plan.modelOnlyRefusal ? meshRefusalMessage(plan.modelOnlyRefusal, lang) : meshOnlyTitle,
@@ -371,6 +382,7 @@ export function glbDialogCopy(
       opts.phase === 'building' && opts.progress
         ? fillTemplate(T(GLB_IMPORT_KEYS.progress), { i: opts.progress.done, n: opts.progress.total })
         : null,
+    // The accented answer.
     restoreLabel: restore ? T(GLB_RESTORE_KEYS.restore) : null,
     // Each answer explains itself: the restore's summary and its replace
     // warning ride its own tooltip.

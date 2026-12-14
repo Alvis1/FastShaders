@@ -102,7 +102,11 @@ describe('glbDialogCopy — restore', () => {
 
   it('restore only: the title asks, and its summary + replace warning ride the BUTTON', () => {
     const c = copy(planGlbImportDialog(null, CTX, { fact: FACT, refusal: null }), null);
-    expect(c.title).toBe('Restore the shader stored in “x.glb”?');
+    expect(c.title).toBe('Open the shader stored in “x.glb”?');
+    // Two answers (the owner, 2026-12-07): Open, then the model on its own.
+    expect(c.restoreLabel).toBe('Open');
+    expect(c.modelOnlyLabel).toBe('Import only 3D model');
+    expect(c.importHeading).toBeNull();
     // The body carries WARNINGS only now; what the answer does is its tooltip.
     expect(c.lines).toEqual([]);
     expect(c.primaryLabel).toBeNull();
@@ -126,20 +130,19 @@ describe('glbDialogCopy — restore', () => {
     expect(c.lines.map((l) => l.text)).toContain(GLB_RESTORE_KEYS.moduleEdited);
   });
 
-  it('both offered: each answer explains ITSELF, and the body stays empty', () => {
+  it('a buildable model with a stored shader: still only Open and Import only 3D model', () => {
+    // The owner, 2026-12-07: the stored-shader dialog has TWO entries, so the
+    // build is neither offered nor described beside them.
     const c = copy(planGlbImportDialog(buildable(), CTX, { fact: FACT, refusal: null }), buildable(), true);
-    // The build's counts are the header's FACT rows now, not prose lines.
-    expect(c.facts).toEqual([expect.stringMatching(/^Textures: 1 \(memory: .* MB\)$/), 'Materials: 1']);
+    expect(c.facts).toEqual([]);
     expect(c.lines).toEqual([]);
-    expect(c.primaryLabel).toBe(GLB_IMPORT_KEYS.withMaterials);
-    // The build tooltip promises the canvas survives; the restore's says it
-    // replaces. There is no combined sentence any more, because the two
-    // answers no longer do the same thing to the graph.
-    expect(c.primaryTitle).toContain(GLB_IMPORT_KEYS.replaces);
-    expect(c.primaryTitle).toContain(GLB_IMPORT_KEYS.modelReplaced);
+    expect(c.primaryLabel).toBeNull();
+    expect(c.importHeading).toBeNull();
+    expect(c.modelOnlyLabel).toBe(GLB_RESTORE_KEYS.modelOnly);
+    expect(c.modelOnlyTitle).toContain(GLB_IMPORT_KEYS.modelReplaced);
     expect(c.restoreTitle).toContain(GLB_RESTORE_KEYS.replacesRestore);
     expect(c.restoreLabel).toBe(GLB_RESTORE_KEYS.restore);
-    expect(c.title).toContain('Restore');
+    expect(c.title).toContain('Open');
   });
 
   it('build with a refused stored shader: one warning line, the build title, no restore button', () => {
@@ -219,10 +222,12 @@ describe('the wiring (source pins)', () => {
     expect(HOOK.match(/announceRefusal\(\)/g)?.length).toBe(2);
   });
 
-  it('the modal: Restore renders last, primary only then, never the focused default, nothing remembered', () => {
-    const build = MODAL.indexOf("onClick={() => onChoose('build')}");
+  it('the modal: Open is the accented plate, never the focused default, nothing remembered', () => {
     const restore = MODAL.indexOf("onClick={() => onChoose('restore')}");
-    expect(restore).toBeGreaterThan(build);
+    const plate = MODAL.slice(MODAL.lastIndexOf('<button', restore), restore);
+    expect(plate).toContain('csv-import-modal__button--yes');
+    expect(MODAL).toContain('{restoring ? (');
+    expect(MODAL).toContain("{modelOnly('csv-import-modal__button glb-import-modal__answer')}");
     expect(MODAL).toContain("title={copy.restoreTitle ?? undefined}");
     const focusAt = MODAL.indexOf('const btn = modelOnlyRef.current');
     const focus = MODAL.slice(focusAt, MODAL.indexOf('}, [open', focusAt));

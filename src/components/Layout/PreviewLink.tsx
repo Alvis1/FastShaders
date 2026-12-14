@@ -1,11 +1,15 @@
 import { memo, useEffect, useMemo, useRef } from 'react';
+import { ViewportPortal, useStoreApi } from '@xyflow/react';
 import { useAppStore } from '@/store/useAppStore';
 import { getLiveUpstreamSet } from '@/engine/cpuEvaluator';
 import { linkLabelText } from '@/components/NodeEditor/nodes/sectionLabelText';
 import { nodeEl } from '@/components/NodeEditor/nodeElement';
 import { resolveWireTargets, wireTargetsKey } from './previewWires';
 import { RAIL_INSET, railY } from './previewRailGeometry';
-import { linkArrows, linkPath, pickLinkAt, rectCenter, type LinkWire, type Pt } from './previewLinkGeometry';
+import {
+  linkArrows, linkPath, paneSpaceTransform, pickLinkAt, rectCenter, viewportOf,
+  type LinkWire, type Pt,
+} from './previewLinkGeometry';
 import { setLivePreviewWires } from './previewLinkHit';
 import './PreviewLink.css';
 
@@ -21,10 +25,15 @@ import './PreviewLink.css';
  * is `contributingOutputs` — the same one emission reads — so the canvas can
  * neither draw a wire from a node the module ignores nor miss one it emits.)
  *
- * It is mounted as a child of `<ReactFlow>` at `z-index: -1` (same layer as
- * React Flow's own background grid): that renders it ABOVE the opaque canvas
- * background but BEHIND the node cards (pane is z1, viewport/nodes z2), and the
- * canvas pane's `overflow: hidden` clips it at the divider.
+ * DEPTH: over the group frames, under every wire and every node card. The SVG
+ * is portalled into React Flow's VIEWPORT (`ViewportPortal`) at `z-index: -1`:
+ * the group frames are pinned at -1 too (GroupNode.css) and come EARLIER in
+ * the DOM, the canvas wires and the node cards sit at 0 and up, so the wire
+ * paints over a frame exactly as a canvas wire does and still tucks behind
+ * the cards. (Until 2026-12-11 it was a z -1 sibling of the whole renderer,
+ * under everything: an Output inside a group frame — an OPAQUE panel — lost
+ * its wire up to the frame's edge, and any frame on the way to the rail cut
+ * it again.) The canvas pane's `overflow: hidden` clips it at the divider.
  *
  * That clip is why each wire ends on the canvas RAIL (`previewRailGeometry`, a
  * socket per contributing Output on the pane's right edge) and no longer aims
@@ -33,22 +42,24 @@ import './PreviewLink.css';
  * The START endpoint is read straight off the DOM every animation frame (each
  * node's socket via its class inside that node's React Flow `data-id`
  * element), which tracks pan/zoom, node drags,
- * split-pane resizes and window resizes uniformly without wiring into React
- * Flow's transform. The SVG is NOT inside the transformed viewport, so client
- * rects are converted to the SVG's local space by subtracting its own bounding
- * box — which keeps the wires a constant on-screen thickness at any zoom.
+ * split-pane resizes and window resizes uniformly. The geometry is PANE
+ * pixels (client rects minus the pane's own box), although the SVG sits
+ * inside the transformed viewport: one `<g>` carries the inverse of the
+ * viewport's pan and zoom (`paneSpaceTransform`), written the moment React
+ * Flow's store moves the view and not a frame later, so the wires keep a
+ * constant on-screen thickness at any zoom and end exactly on the rail, which
+ * is drawn in pane pixels too.
  *
  * A wire hides ONLY when there is nothing meaningful to draw for it: its Output
  * node missing from the DOM, or rendered `display: none` (a collapsed group
  * member). It deliberately does NOT hide when the node is merely panned off
  * screen — see the tick loop.
  *
- * HOVER AND CLICK. The wire itself can never receive a pointer event:
- * `.preview-link` is a z-index -1 sibling of `.react-flow__renderer`, which is
- * itself a stacking context wrapping the hit-testable pane, so no
- * `pointer-events` value reaches it without lifting the whole layer over every
- * node card; and `isPointInStroke` falls through the wire's own
- * `stroke-dasharray` gaps. So hovering is a `pointermove` on the canvas running
+ * HOVER AND CLICK. The wire itself never receives a pointer event: it sits
+ * in the viewport's layer UNDER the wires and the node cards, where a
+ * hittable stroke would take presses aimed at the pane beneath it (a marquee,
+ * a pan, the Add-node menu); and `isPointInStroke` falls through the wire's
+ * own `stroke-dasharray` gaps. So hovering is a `pointermove` on the canvas running
  * the pure `pickLinkAt` against the endpoints this loop already has, painting a
  * hot class and a label IMPERATIVELY (a React render per pointermove is exactly
  * what this component's memo() exists to avoid), and CLICKING is React Flow's
@@ -117,9 +128,15 @@ export const PreviewLink = memo(function PreviewLink() {
 
   const svgRef = useRef<SVGSVGElement>(null);
   const labelRef = useRef<HTMLDivElement>(null);
+  const flowStore = useStoreApi();
 
   useEffect(() => {
     let raf = 0;
+    // The React Flow root: the PANE's box (the wires' coordinate origin and
+    // the rail's edge) and the hover's listener host. Found from the LABEL,
+    // which is in the DOM from the first commit; the SVG is portalled into the
+    // viewport and mounts a render later, once React Flow knows its own DOM.
+    const host = labelRef.current?.closest('.react-flow') as HTMLElement | null;
     const lastDs: string[] = [];
     const lastArrows: string[] = [];
     let lastShown = '';
@@ -195,10 +212,37 @@ export const PreviewLink = memo(function PreviewLink() {
       }
     };
 
+    // Undo the viewport's pan and zoom for everything the SVG draws: it lives
+    // in the viewport's layer for its DEPTH, and its geometry stays pane
+    // pixels. Read from React Flow's STORE, the state the viewport element's
+    // own transform is rendered from, and written again the moment that state
+    // moves (the subscription below): an animated glide (F, the zoom buttons)
+    // moves the view from a frame callback that runs AFTER this component's
+    // tick, so a counter written only by the tick was one frame behind and the
+    // wire's far end trailed the rail by a frame's travel (measured 2026-12-11:
+    // up to 23 px during a zoom glide). Compared with the ATTRIBUTE, never a
+    // remembered string: a remounted <g> starts with none.
+    const syncPane = (): boolean => {
+      const view = viewportOf(flowStore.getState().transform);
+      const paneGroup = svgRef.current?.querySelector('.preview-link__pane');
+      if (!view || !paneGroup) return false;
+      const counter = paneSpaceTransform(view);
+      if (paneGroup.getAttribute('transform') !== counter) paneGroup.setAttribute('transform', counter);
+      return true;
+    };
+    let lastTransform: unknown = null;
+    const unsubscribeView = flowStore.subscribe((s) => {
+      // The store notifies on every node drag frame too: only a NEW transform
+      // array is a view change.
+      if (s.transform === lastTransform) return;
+      lastTransform = s.transform;
+      syncPane();
+    });
+
     const tick = () => {
       raf = requestAnimationFrame(tick);
       const svg = svgRef.current;
-      if (!svg) return;
+      if (!svg || !host) return;
 
       // Freeze while a splitter / asset-bar seam drag is in flight. The
       // getBoundingClientRect calls below force a SYNCHRONOUS layout, and a
@@ -255,15 +299,23 @@ export const PreviewLink = memo(function PreviewLink() {
         return;
       }
 
-      // The SVG's own box is the React Flow pane (it's an absolute-positioned
-      // child filling `.react-flow`) and serves as the coordinate origin for
-      // the client → local conversion below.
+      // The React Flow pane's box is the coordinate origin for the client →
+      // pane conversion below, and its right edge carries the rail.
       // The getBoundingClientRect calls per frame ARE the tracking mechanism
       // (pan/zoom/drag/resize all land there) — don't cache those.
-      const svgRect = svg.getBoundingClientRect();
+      const paneRect = host.getBoundingClientRect();
       // Pane not laid out yet or collapsed → hide EXPLICITLY instead of relying
       // on (0,0) falling outside it.
-      if (svgRect.width < 1 || svgRect.height < 1) {
+      if (paneRect.width < 1 || paneRect.height < 1) {
+        setShown(svg, false);
+        publish([]);
+        return;
+      }
+
+      // Everything drawn below is pane pixels: no usable view (never, short
+      // of a React Flow whose store holds something else) hides the wires
+      // rather than drawing them somewhere else.
+      if (!syncPane()) {
         setShown(svg, false);
         publish([]);
         return;
@@ -280,7 +332,7 @@ export const PreviewLink = memo(function PreviewLink() {
       // the off-pane rects above are real and the geometry stays correct.
       // Each wire ends on its own rail socket (previewRailGeometry): the pane
       // clips the SVG, so it can never reach the preview.
-      const endX = svgRect.right - RAIL_INSET;
+      const endX = paneRect.right - RAIL_INSET;
 
       // React writes `wiresRef` during RENDER, so for the one frame between a
       // render and its commit the list can be longer (or shorter) than the
@@ -303,11 +355,11 @@ export const PreviewLink = memo(function PreviewLink() {
         const startClient = rectCenter(
           anchorRect && anchorRect.height >= 1 ? anchorRect : nodeRect,
         );
-        const start = { x: startClient.x - svgRect.left, y: startClient.y - svgRect.top };
+        const start = { x: startClient.x - paneRect.left, y: startClient.y - paneRect.top };
         // This wire's own rail socket — client space, so the published
         // endpoints the hover and click hit-test against are the drawn ones.
-        const endClient = { x: endX, y: railY(svgRect.top, svgRect.height, i, count) };
-        const end = { x: endClient.x - svgRect.left, y: endClient.y - svgRect.top };
+        const endClient = { x: endX, y: railY(paneRect.top, paneRect.height, i, count) };
+        const end = { x: endClient.x - paneRect.left, y: endClient.y - paneRect.top };
         setD(paths, arrows, i, { start, end });
         next.push({ id: list[i].id, label: list[i].label, start: startClient, end: endClient });
       }
@@ -328,9 +380,8 @@ export const PreviewLink = memo(function PreviewLink() {
     };
 
     const onMove = (e: PointerEvent) => {
-      const svg = svgRef.current;
       const label = labelRef.current;
-      if (!svg || !label) return;
+      if (!host || !label) return;
       // A canvas gesture owns the pointer: a node drag, a pan, a marquee or a
       // connection drag (`fs-canvas-busy`, NodeEditor's refcounted flag), or a
       // seam drag (`fs-dragging`). Nothing is being INSPECTED mid-gesture, and
@@ -370,7 +421,7 @@ export const PreviewLink = memo(function PreviewLink() {
       // converge on the preview, which is in the OTHER column, so a hover
       // usually happens near the canvas's right edge — where `overflow:
       // hidden` would eat an unclamped label whole.
-      const r = svg.getBoundingClientRect();
+      const r = host.getBoundingClientRect();
       const maxX = Math.max(LABEL_EDGE_PAD, r.width - labelW - LABEL_EDGE_PAD);
       const x = Math.min(Math.max(e.clientX - r.left + LABEL_DX, LABEL_EDGE_PAD), maxX);
       const y = Math.min(Math.max(e.clientY - r.top + LABEL_DY, LABEL_EDGE_PAD), r.height - LABEL_EDGE_PAD);
@@ -383,11 +434,11 @@ export const PreviewLink = memo(function PreviewLink() {
     // it), and this must see every move to know when the pointer LEAVES a
     // wire. It never preventDefaults and never stops propagation, so it cannot
     // interfere with a drag, a marquee or a connection.
-    const host = svgRef.current?.closest('.react-flow') as HTMLElement | null;
     host?.addEventListener('pointermove', onMove, true);
     host?.addEventListener('pointerleave', clearHot);
     return () => {
       cancelAnimationFrame(raf);
+      unsubscribeView();
       host?.removeEventListener('pointermove', onMove, true);
       host?.removeEventListener('pointerleave', clearHot);
       // Nothing imperative may outlive the canvas: the hot class would strand
@@ -396,22 +447,30 @@ export const PreviewLink = memo(function PreviewLink() {
       clearHot();
       setLivePreviewWires([]);
     };
-  }, []);
+  }, [flowStore]);
 
   return (
     <>
-      <svg ref={svgRef} className="preview-link" aria-hidden="true" style={{ opacity: 0 }}>
-        {/* One <g> per wire: its line and its chevrons, so the halo, the
-            opacity and the hover weight apply to them as ONE silhouette (the
-            chevrons sit on the line in the same ink — two translucent
-            elements would darken where they cross). */}
-        {Array.from({ length: pathCount }, (_, i) => (
-          <g key={i} className="preview-link__wire" data-live={liveKey[i] === '1' ? '' : undefined}>
-            <path className="preview-link__path" fill="none" d="" />
-            <path className="preview-link__arrows" fill="none" d="" />
+      {/* In the VIEWPORT's layer, for its depth: over the group frames, under
+          the wires and the node cards (see DEPTH above). */}
+      <ViewportPortal>
+        <svg ref={svgRef} className="preview-link" aria-hidden="true" style={{ opacity: 0 }}>
+          {/* Everything inside is PANE pixels: the effect writes the inverse of
+              the viewport's pan and zoom here (`paneSpaceTransform`). */}
+          <g className="preview-link__pane">
+            {/* One <g> per wire: its line and its chevrons, so the halo, the
+                opacity and the hover weight apply to them as ONE silhouette (the
+                chevrons sit on the line in the same ink — two translucent
+                elements would darken where they cross). */}
+            {Array.from({ length: pathCount }, (_, i) => (
+              <g key={i} className="preview-link__wire" data-live={liveKey[i] === '1' ? '' : undefined}>
+                <path className="preview-link__path" fill="none" d="" />
+                <path className="preview-link__arrows" fill="none" d="" />
+              </g>
+            ))}
           </g>
-        ))}
-      </svg>
+        </svg>
+      </ViewportPortal>
       {/* The hover label. Its own HTML element rather than a `title` on the
           `<path>`: TooltipLayer resolves its host with `closest('[title]')`
           from an HTMLElement, so a title on an SVG element silently never

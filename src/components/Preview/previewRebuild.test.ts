@@ -408,6 +408,32 @@ describe('preview rebuild policy: a lost swap must not leave the old picture', (
     expect(branch).toContain("win.postMessage({ type: 'fs:uniform', name, value }, '*');");
   });
 
+  it('replays the geometry on every fs:preview-ready: the document may be older than the graph that decides it', () => {
+    // The stored graph is seeded by App's mount effect, AFTER the first
+    // document was baked from an empty store and BEFORE its iframe exists, so
+    // a driving SDF Output's window sphere (the one document input read off
+    // the graph) was posted into nothing: every reload marched through the
+    // plain radius-1 sphere (measured 2026-12-11, Window 20).
+    const start = SRC.indexOf('const handler = (e: MessageEvent) => {');
+    const end = SRC.indexOf("window.addEventListener('message', handler);", start);
+    const handler = codeOnly(SRC.slice(start, end));
+    const ready = handler.indexOf("if (data.type === 'fs:preview-ready') {");
+    const branch = handler.slice(ready, handler.indexOf("} else if (data.type === 'fs:camera') {", ready));
+    expect(branch).toContain("if (geometryMessageRef.current) win.postMessage(geometryMessageRef.current, '*');");
+
+    const at = SRC.indexOf('const prevGeometryRef = useRef(previewGeometry);');
+    const effect = codeOnly(SRC.slice(at, SRC.indexOf('}, [previewGeometry, effectiveSubdivision, marchWindow, chargeRetained]);', at)));
+    // Recorded whether or not a document can hear it: an early return on a
+    // missing window above the record is the bug coming back.
+    const record = effect.indexOf('geometryMessageRef.current = message;');
+    expect(record).toBeGreaterThan(-1);
+    expect(effect.slice(record)).toContain("win?.postMessage(message, '*');");
+    expect(effect).not.toContain('if (!win) return;');
+    // A model on either side is a cold rebuild's: nothing to replay, and a
+    // primitive must never reach the model document still attached.
+    expect(effect).toMatch(/if \(isModelGeometry\(previewGeometry\) \|\| prevWasModel\) \{\s*geometryMessageRef\.current = null;\s*return;\s*\}/);
+  });
+
   it('gives up on the in-flight swap when a rebuild supersedes it', () => {
     const at = SRC.indexOf('A new srcDoc means a full document reload');
     expect(at).toBeGreaterThan(-1);

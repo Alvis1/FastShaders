@@ -37,6 +37,36 @@ function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+/** The canvas's pan and zoom: `pane = flow * zoom + (x, y)`. */
+export interface ViewportTransform {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/**
+ * React Flow's own `transform` triple (`[x, y, zoom]`, the state its viewport
+ * element is rendered from) as a usable pan and zoom, or null for anything
+ * that is not three finite numbers with a positive zoom.
+ */
+export function viewportOf(transform: readonly unknown[] | null | undefined): ViewportTransform | null {
+  if (!Array.isArray(transform) || transform.length < 3) return null;
+  const [x, y, zoom] = transform as unknown[];
+  if (typeof x !== 'number' || typeof y !== 'number' || typeof zoom !== 'number') return null;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(zoom) || zoom <= 0) return null;
+  return { x, y, zoom };
+}
+
+/**
+ * The SVG `transform` that UNDOES the viewport's pan and zoom, so what is
+ * drawn inside it, in the viewport's own layer, lands at PANE pixels and keeps
+ * a constant on-screen weight at any zoom. The wire lives in that layer for
+ * its depth alone (PreviewLink.tsx): over the group frames, under every node.
+ */
+export function paneSpaceTransform(v: ViewportTransform): string {
+  return `scale(${1 / v.zoom}) translate(${-v.x} ${-v.y})`;
+}
+
 /**
  * The two cubic control points the link curve bends through. The control-handle
  * reach is the canvas wires' own (`bezierControlOffset`, React Flow's forward
@@ -120,12 +150,11 @@ export function linkArrows(start: Pt, end: Pt): string {
 /**
  * Distance in screen px from a point to the drawn link curve.
  *
- * This is the ONLY way the wire can be hit-tested, and the alternatives were
- * checked rather than assumed. `.preview-link` is a z-index -1 sibling of
- * `.react-flow__renderer`, which is itself a stacking context (z-index 4)
- * wrapping the hit-testable pane — so NO `pointer-events` value makes a
- * decorative wire receive a pointer event without lifting it above every node
- * card, which would then have it swallowing presses aimed at the graph. And
+ * This is the ONLY way the wire is hit-tested, and the alternatives were
+ * checked rather than assumed. `.preview-link` sits in the viewport's layer
+ * under the canvas wires and the node cards, over the pane (PreviewLink.tsx,
+ * DEPTH) — so a stroke that took pointer events would swallow presses aimed
+ * at the canvas beneath it (a marquee, a pan, the Add-node menu). And
  * `isPointInStroke` is defeated by the wire's own `stroke-dasharray`, which
  * leaves gaps the pointer falls through. So the hit test is arithmetic on the
  * same control points the path is drawn from, run from a pointermove on the

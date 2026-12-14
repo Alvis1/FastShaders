@@ -105,7 +105,8 @@ describe('every number field is the shared one', () => {
       expect(switches.length, rel).toBeGreaterThan(0);
       for (const el of switches) expect(el, rel).toContain('history="none"');
     }
-    expect(code(read('components/NodeEditor/inputs/DragNumberInput.tsx'))).toMatch(/if \(!d\.bracketed && history === 'bracket'\) \{/);
+    // Every bracket the switch opens (a drag, a run of arrow keys) goes through openBracket, which a preference site skips.
+    expect(code(read('components/NodeEditor/inputs/DragNumberInput.tsx'))).toMatch(/const openBracket = useCallback\(\(\) => \{\s*if \(dragRef\.current\.bracketed \|\| history !== 'bracket'\) return;/);
   });
 
   it('a display copy is INERT: the intro\'s switches open no box, step nothing and take no Tab stop', () => {

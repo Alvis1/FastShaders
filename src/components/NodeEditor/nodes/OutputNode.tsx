@@ -1,8 +1,11 @@
 import { memo, useCallback, useEffect, useMemo } from 'react';
 import { valueNum } from '@/utils/valueCoerce';
 import { Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { getTargetEdges } from '@/engine/cpuEvaluator';
 import {
   assignMeshTargetsAcross,
+  randomMaterialColor,
+  seedFirstTargetColor,
   outputMaterials,
   dormantIndicesForPreview,
   storedValueEmits,
@@ -288,7 +291,16 @@ export const OutputNode = memo(function OutputNode({
   const setMeshTargets = useCallback(
     (names: string[]) => {
       const state = useAppStore.getState();
-      const next = assignMeshTargetsAcross(state.nodes, id, names);
+      // The FIRST mesh of an Output whose Colour is unset (unwired, no stored
+      // value) also seeds a random Colour (owner, 2026-12-07), in the same
+      // write and the same undo entry.
+      const next = seedFirstTargetColor(
+        state.nodes,
+        assignMeshTargetsAcross(state.nodes, id, names),
+        id,
+        getTargetEdges(state.nodes, state.edges, id).some((e) => e.targetHandle === 'color'),
+        randomMaterialColor(),
+      );
       if (next === state.nodes) return;
       asOneHistoryEntry(() => { useAppStore.getState().setNodes(next); });
     },

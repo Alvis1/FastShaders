@@ -78,17 +78,19 @@ describe('GlbImportModal', () => {
 
   it('the build is rendered only with a label, and DOM order is reading order', () => {
     expect(code).toContain('{copy.primaryLabel && (');
-    // Only Mesh, Mesh with Materials, [Restore], Cancel — so Tab walks the
-    // dialog the way it reads and the answer that changes nothing is last.
-    // This inverts the old order, where Cancel came first.
-    const model = code.indexOf('ref={modelOnlyRef}');
-    const primary = code.indexOf("onClick={() => onChoose('build')}");
+    // Only Mesh, Mesh with Materials, Cancel — or, for a stored shader,
+    // Open, Import only 3D model, Cancel — so Tab walks the dialog the way
+    // it reads and the answer that changes nothing is last.
     const restore = code.indexOf("onClick={() => onChoose('restore')}");
+    const restoreModel = code.indexOf("{modelOnly('csv-import-modal__button glb-import-modal__answer')}");
+    const buildModel = code.indexOf("{modelOnly('csv-import-modal__button csv-import-modal__button--yes csv-import-modal__choice')}");
+    const primary = code.indexOf("onClick={() => onChoose('build')}");
     const cancel = code.indexOf("onClick={() => onChoose('cancel')}", primary);
-    expect(model).toBeGreaterThan(-1);
-    expect(primary).toBeGreaterThan(model);
-    expect(restore).toBeGreaterThan(primary);
-    expect(cancel).toBeGreaterThan(restore);
+    expect(restore).toBeGreaterThan(-1);
+    expect(restoreModel).toBeGreaterThan(restore);
+    expect(buildModel).toBeGreaterThan(restoreModel);
+    expect(primary).toBeGreaterThan(buildModel);
+    expect(cancel).toBeGreaterThan(primary);
   });
 
   it('what each answer DOES is a tooltip, not a paragraph in the panel', () => {
@@ -103,7 +105,7 @@ describe('GlbImportModal', () => {
     // A dialog whose two answers look different has already recommended one.
     // The layout is SHARED with the NEW dialog (CsvImportModal.css), so the
     // two questions with two answers cannot drift apart.
-    const choices = code.split('csv-import-modal__choice"').length - 1;
+    const choices = code.split('csv-import-modal__choice\'').length - 1 + code.split('csv-import-modal__choice"').length - 1;
     expect(choices).toBeGreaterThanOrEqual(2);
     expect(code).toContain('csv-import-modal__button--yes csv-import-modal__choice');
     expect(code).toContain('className="csv-import-modal__cancel"');

@@ -91,10 +91,15 @@ describe('DragNumberInput source guards', () => {
     );
   });
 
-  it('every teardown routes through endBracket (pointerup, pointercancel, unmount)', () => {
-    // pointerup + pointercancel call it; the unmount effect RETURNS it as its
-    // cleanup (the shape useHistoryBracket.ts:54 uses).
-    expect((src.match(/endBracket\(\)/g) ?? []).length).toBe(2);
+  it('every teardown routes through endBracket (pointerup, pointercancel, the arrow-key run, unmount)', () => {
+    // pointerup + pointercancel + endKeyRun call it (the key run ends on an
+    // arrow's release, the pointer leaving, a press, a blur or the idle timer —
+    // each through endKeyRun); the unmount effect RETURNS it as its cleanup
+    // (the shape useHistoryBracket.ts:54 uses).
+    expect((src.match(/endBracket\(\)/g) ?? []).length).toBe(3);
+    expect(src).toMatch(/const endKeyRun = useCallback\(\(\) => \{[\s\S]*?endBracket\(\);\s*\}, \[endBracket\]\);/);
+    // A press first ends a key run still open, before dragRef is rebuilt.
+    expect(src).toMatch(/endKeyRun\(\);\s*e\.currentTarget\.setPointerCapture/);
     expect(src, 'the unmount cleanup must be endBracket itself').toMatch(
       /useEffect\(\(\) => endBracket, \[endBracket\]\)/,
     );

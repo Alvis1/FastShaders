@@ -38,9 +38,11 @@ interface Props {
  * its reduced resolution INTO the second label ("Mesh with Materials
  * (1024 px)") rather than standing as a third answer — a dialog that grows a
  * button in the one case the user is least equipped to judge is the wrong
- * shape. The only third button is "Restore the stored shader", which is not
- * an import at all: it replaces the whole project with code that came out of
- * someone else's model file, so it keeps its own row and its own wording.
+ * shape. A file carrying a FastShaders shader asks a DIFFERENT question with
+ * two answers of its own (the owner, 2026-12-07): "Open" — accented, the
+ * shader-drop dialog's verb, replacing the project with the code stored in
+ * the model — and "Import only 3D model"; nothing of the build is offered
+ * beside them, and the plates are the width of their words.
  * There is deliberately NO checkbox, no "don't ask again" and no localStorage:
  * rewiring a shader is never remembered.
  *
@@ -130,6 +132,23 @@ export function GlbImportPanel({
 }) {
   const modelOnlyBlocked = copy.modelOnlyDisabledReason !== null;
   const tab = inert ? -1 : undefined;
+  const restoring = copy.restoreLabel !== null;
+  const modelOnly = (className: string) => (
+    <button
+      ref={modelOnlyRef}
+      tabIndex={tab}
+      className={className}
+      // `aria-disabled`, never `disabled`, for the refused case: a truly
+      // disabled control drops its native `title` in WebKit, and the
+      // title is the only place the refusal is explained.
+      aria-disabled={modelOnlyBlocked || undefined}
+      title={copy.modelOnlyTitle}
+      disabled={building}
+      onClick={() => { if (!modelOnlyBlocked) onChoose('model'); }}
+    >
+      {copy.modelOnlyLabel}
+    </button>
+  );
   return (
     <div
       ref={panelRef}
@@ -164,49 +183,38 @@ export function GlbImportPanel({
       {copy.progress && (
         <div className="glb-import-modal__progress" aria-live="polite">{copy.progress}</div>
       )}
-      <div className="csv-import-modal__heading">{copy.importHeading}</div>
-      {/* DOM order IS visual order: the two answers, then the restore when
-          it is offered, then Cancel. Tab therefore walks the dialog the way
-          it reads, and Cancel — the one that changes nothing — is last
-          rather than first. */}
-      <div className="csv-import-modal__choices">
-        <button
-          ref={modelOnlyRef}
-          tabIndex={tab}
-          className="csv-import-modal__button csv-import-modal__button--yes csv-import-modal__choice"
-          // `aria-disabled`, never `disabled`, for the refused case: a truly
-          // disabled control drops its native `title` in WebKit, and the
-          // title is the only place the refusal is explained.
-          aria-disabled={modelOnlyBlocked || undefined}
-          title={copy.modelOnlyTitle}
-          disabled={building}
-          onClick={() => { if (!modelOnlyBlocked) onChoose('model'); }}
-        >
-          {copy.modelOnlyLabel}
-        </button>
-        {copy.primaryLabel && (
+      {copy.importHeading && <div className="csv-import-modal__heading">{copy.importHeading}</div>}
+      {/* DOM order IS visual order, and Cancel — the one that changes
+          nothing — is last. A stored shader (restore) asks Open, accented,
+          then "Import only 3D model", as two plates the width of their words
+          (the owner, 2026-12-07); otherwise the two EQUAL import answers. */}
+      {restoring ? (
+        <div className="csv-import-modal__choices glb-import-modal__choices--compact">
           <button
             tabIndex={tab}
-            className="csv-import-modal__button csv-import-modal__button--yes csv-import-modal__choice"
-            title={copy.primaryTitle}
-            disabled={building}
-            onClick={() => onChoose('build')}
-          >
-            {copy.primaryLabel}
-          </button>
-        )}
-      </div>
-      {copy.restoreLabel && (
-        <div className="csv-import-modal__choices">
-          <button
-            tabIndex={tab}
-            className="csv-import-modal__button csv-import-modal__button--primary csv-import-modal__choice"
+            className="csv-import-modal__button csv-import-modal__button--yes glb-import-modal__answer"
             title={copy.restoreTitle ?? undefined}
             disabled={building}
             onClick={() => onChoose('restore')}
           >
             {copy.restoreLabel}
           </button>
+          {modelOnly('csv-import-modal__button glb-import-modal__answer')}
+        </div>
+      ) : (
+        <div className="csv-import-modal__choices">
+          {modelOnly('csv-import-modal__button csv-import-modal__button--yes csv-import-modal__choice')}
+          {copy.primaryLabel && (
+            <button
+              tabIndex={tab}
+              className="csv-import-modal__button csv-import-modal__button--yes csv-import-modal__choice"
+              title={copy.primaryTitle}
+              disabled={building}
+              onClick={() => onChoose('build')}
+            >
+              {copy.primaryLabel}
+            </button>
+          )}
         </div>
       )}
       <button className="csv-import-modal__cancel" tabIndex={tab} disabled={building} onClick={() => onChoose('cancel')}>

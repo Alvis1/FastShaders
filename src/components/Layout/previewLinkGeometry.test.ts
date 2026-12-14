@@ -4,6 +4,8 @@ import {
   linkArrows,
   linkControlPoints,
   linkPath,
+  paneSpaceTransform,
+  viewportOf,
   pickLinkAt,
   rectCenter,
   LINK_ARROW_HALF,
@@ -113,11 +115,10 @@ describe('previewLinkGeometry', () => {
   });
 
   describe('distanceToLink (the wire hit test)', () => {
-    // The wire cannot be hit-tested by the DOM: `.preview-link` is a z-index -1
-    // sibling of `.react-flow__renderer`, a stacking context wrapping the
-    // hit-testable pane, so no pointer-events value reaches it without lifting
-    // it over every node card; and isPointInStroke falls through the wire's own
-    // stroke-dasharray gaps. So these numbers are the whole mechanism.
+    // The wire is not hit-tested by the DOM: it sits in the viewport's layer
+    // under the wires and the node cards, where a hittable stroke would take
+    // presses aimed at the pane; and isPointInStroke falls through the wire's
+    // own stroke-dasharray gaps. So these numbers are the whole mechanism.
 
     it('reports ~0 for points sampled off the DRAWN path', () => {
       const start = { x: 120, y: 80 };
@@ -303,6 +304,41 @@ describe('previewLinkGeometry', () => {
       const d = linkArrows({ x: -1e12, y: 300 }, end);
       expect(chevrons(d).length).toBe(ARROW_MAX);
       expect(d).not.toMatch(/NaN|Infinity/);
+    });
+  });
+
+  describe('pane pixels inside the viewport (the wire is drawn in the viewport layer)', () => {
+    // The SVG lives in React Flow's transformed viewport for its DEPTH (over
+    // the group frames, under the nodes) while its geometry stays pane pixels:
+    // one <g> carries the inverse of the viewport's pan and zoom.
+
+    it('reads React Flow\u2019s own transform triple', () => {
+      // `transform: [x, y, zoom]` in the React Flow store, the state its
+      // viewport element is rendered from.
+      expect(viewportOf([154, 137.748, 0.251712])).toEqual({ x: 154, y: 137.748, zoom: 0.251712 });
+      expect(viewportOf([-3601.5, -1276, 1.5])).toEqual({ x: -3601.5, y: -1276, zoom: 1.5 });
+      expect(viewportOf([0, 0, 1])).toEqual({ x: 0, y: 0, zoom: 1 });
+    });
+
+    it('answers null for anything else, so the wire hides instead of drawing elsewhere', () => {
+      for (const t of [null, undefined, [], [1, 2], [1, 2, 0], [1, 2, -1], [NaN, 0, 1], [0, Infinity, 1],
+        [0, 0, NaN], ['1', 2, 1], [1, 2, '1'], [null, 0, 1], [{}, 0, 1]] as unknown[]) {
+        expect(viewportOf(t as never), JSON.stringify(t)).toBeNull();
+      }
+    });
+
+    it('undoes the viewport: a pane point drawn inside lands on that pane point', () => {
+      // SVG applies a transform list right to left: translate, then scale.
+      const m = (t: string) => /^scale\((\S+)\) translate\((\S+) (\S+)\)$/.exec(t)!.slice(1).map(Number);
+      for (const v of [{ x: 154, y: 137.748, zoom: 0.251712 }, { x: -3601.5, y: -1276, zoom: 1.5 }, { x: 0, y: 0, zoom: 1 }, { x: 12345.6, y: -9876.5, zoom: 0.1 }, { x: -7, y: 3, zoom: 4 }]) {
+        const [k, tx, ty] = m(paneSpaceTransform(v));
+        for (const p of [{ x: 0, y: 0 }, { x: 1070, y: 377 }, { x: -250.5, y: 999.25 }]) {
+          // pane -> (inside the <g>) flow units -> (the viewport's transform) pane
+          const flow = { x: (p.x + tx) * k, y: (p.y + ty) * k };
+          expect(flow.x * v.zoom + v.x).toBeCloseTo(p.x, 6);
+          expect(flow.y * v.zoom + v.y).toBeCloseTo(p.y, 6);
+        }
+      }
     });
   });
 });

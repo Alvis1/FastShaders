@@ -1,14 +1,25 @@
-/* Symbolic Output→preview link. Mounted inside `.react-flow` at z-index -1
-   (the same layer as React Flow's background grid): above the opaque canvas
-   background, but BEHIND the node cards (pane z1, viewport/nodes z2). The
-   canvas pane's `overflow: hidden` clips it at the divider, so it tucks behind
-   the code/preview frames. `pointer-events: none` keeps the canvas fully
-   interactive. */
+/* Symbolic Output→preview link. Portalled into React Flow's VIEWPORT (the
+   transformed layer that holds the wires and the nodes) for its DEPTH: at
+   z-index -1 it sits with the group frames (GroupNode.css pins them at -1) and,
+   coming later in the DOM, paints OVER them, while every canvas wire and every
+   node card (0 and up) stays above it. As a z -1 sibling of the whole renderer
+   it was under the frames too, and a frame is an opaque panel: an Output
+   inside a group lost its wire up to the frame's edge. The viewport-portal div
+   has no z-index of its own (not a stacking context), so this -1 resolves
+   against the viewport's context (DrawingLayer's rule). The canvas pane's
+   `overflow: hidden` clips it at the divider, so it tucks behind the
+   code/preview frames. `pointer-events: none` keeps the canvas fully
+   interactive.
+
+   1x1 + overflow visible at the flow origin: a 0x0 SVG disables rendering per
+   spec, and the wires draw outside the box. Its one <g> undoes the viewport's
+   pan and zoom (PreviewLink.tsx), so the strokes below are screen pixels. */
 .preview-link {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
   pointer-events: none;
   overflow: visible;
   z-index: -1;
@@ -85,9 +96,9 @@
 
 /* The wire's hover label — its own element because a `title` on an SVG
    `<path>` never opens a tooltip (TooltipLayer's findHost requires an
-   HTMLElement). A sibling of the SVG inside `.react-flow`, so it shares the
-   pane's coordinate origin; lifted to the app's floating-chrome level because
-   the SVG's own `z-index: -1` would bury the label behind every node card.
+   HTMLElement). A direct child of `.react-flow` (never portalled with the
+   SVG), so it shares the pane's coordinate origin; lifted to the app's floating-chrome level because
+   the SVG's own depth would bury the label behind every node card.
    `pointer-events: none` is load-bearing: this element follows the pointer, so
    anything else would put it under the cursor and swallow the very click the
    label is inviting. */

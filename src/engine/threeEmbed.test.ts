@@ -201,6 +201,33 @@ describe('the Three.js embed page', () => {
     }
   });
 
+  it('puts a splat shader on the splat file, never on a sphere it cannot shade', () => {
+    // Reported 2026-12-09: the page hung a Splat Output's module on a sphere,
+    // where the loader finds no GaussianSplat, warns and shades nothing.
+    const SPLAT = MODULE.replace(/return \{[^}]*\};/, 'return { splat: { shade: sp1Shade } };');
+    expect(SPLAT).toContain('return { splat:');
+    const html = build(SPLAT, { splatFile: { name: 'Kurzemes-rajons.spz', kind: 'spz' } });
+    expect(html).not.toContain('SphereGeometry');
+    expect(html).not.toContain('new THREE.Mesh(');
+    // The runtime reads globalThis.THREE as it runs, so it loads AFTER use().
+    const use = html.indexOf('FastShaders.use(THREE);');
+    const runtime = html.indexOf(`runtime.src = '${CDN_BASE}/fs-splat-0.1.js';`);
+    expect(use).toBeGreaterThan(0);
+    expect(runtime).toBeGreaterThan(use);
+    expect(html).not.toContain(`<script src="${CDN_BASE}/fs-splat`);
+    expect(html).toContain("fetch('./models/Kurzemes-rajons.spz')");
+    expect(html).toContain("FastShadersSplat.parseBytes('spz', bytes)");
+    expect(html).toContain('FastShadersSplat.normalize(geometry, 1.6);');
+    expect(html).toContain('new FastShadersSplat.GaussianSplat(geometry)');
+    expect(html.indexOf('new FastShadersSplat.GaussianSplat')).toBeLessThan(html.indexOf('FastShaders.apply(mesh, shader'));
+    // No splat in the editor: the README's placeholder, beside the page.
+    expect(build(SPLAT)).toContain("fetch('./scene.splat')");
+    // A stored name is data: quotes and slashes never reach the script.
+    expect(build(SPLAT, { splatFile: { name: "a'/../b.spz", kind: 'spz' } })).toContain("fetch('./models/a..b.spz')");
+    // A mesh shader's page is untouched.
+    expect(build(MODULE, { splatFile: { name: 'x.spz', kind: 'spz' } })).toBe(build(MODULE));
+  });
+
   it('carries no comments, like its A-Frame sibling', () => {
     const html = build();
     const body = html.slice(html.indexOf('<body>'));

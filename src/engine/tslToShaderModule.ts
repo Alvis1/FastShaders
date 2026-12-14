@@ -75,6 +75,13 @@ export const SPLAT_RUNTIME_FILE = 'fs-splat-0.1.js';
  *  emission): `return { splat: { … } };`. */
 const SPLAT_RETURN_RE = /\breturn\s*\{\s*splat\s*:/;
 
+/** Whether this TSL (or the module built from it) shades Gaussian splats:
+ *  it returns loader 0.8's `splat` key. The Three.js tab asks it, since such a
+ *  module on a mesh renders nothing but the loader's no-GaussianSplat warning. */
+export function isSplatShaderCode(code: string): boolean {
+  return SPLAT_RETURN_RE.test(code);
+}
+
 /**
  * Schema keys the `shader` component already owns, so a property that
  * sanitizes to one of them can never be set from an `<a-entity>` attribute.

@@ -131,8 +131,11 @@ describe('the wires end on the rail, not the preview centre', () => {
   const LINK = read('./PreviewLink.tsx');
 
   it('each wire ends on its OWN rail socket, at the shared fraction', () => {
-    expect(LINK).toContain('railY(svgRect.top, svgRect.height, i, count)');
-    expect(LINK).toContain('const endX = svgRect.right - RAIL_INSET;');
+    // Measured on the PANE's box (the React Flow root), which the rail is
+    // laid out in too; the wire's SVG is a 1x1 anchor inside the viewport.
+    expect(LINK).toContain('railY(paneRect.top, paneRect.height, i, count)');
+    expect(LINK).toContain('const endX = paneRect.right - RAIL_INSET;');
+    expect(LINK).toContain('const paneRect = host.getBoundingClientRect();');
   });
 
   it('the preview element it used to aim at is gone', () => {

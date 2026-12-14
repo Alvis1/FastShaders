@@ -888,6 +888,22 @@ export function ShaderPreview() {
    * true, the side a fresh document is already on.
    */
   const renderContinuousRef = useRef(true);
+  /**
+   * The `fs:geometry` message the stage should be showing (the geometry
+   * effect's last one), for the same replay on fs:preview-ready; null while a
+   * model is on either side of the change, which is a cold rebuild's to bake.
+   *
+   * Geometry is the ONE document input read off the GRAPH (a driving SDF
+   * Output's window sphere and its Window radius), and the stored graph is
+   * seeded by App's mount effect, AFTER the first document was baked from an
+   * empty store and BEFORE its iframe exists: that post went nowhere, nothing
+   * sent it again, and every reload drew the march through the plain radius-1
+   * sphere until something rebuilt the document (measured 2026-12-11: Window
+   * 20, stage radius 1 after each reload). A post made while a fresh document
+   * is still booting is lost the same way, since the bridge listens only once
+   * its scene exists.
+   */
+  const geometryMessageRef = useRef<Record<string, unknown> | null>(null);
 
   const timelineRef = useRef<HTMLDivElement>(null);
   const thumbRef = useRef<HTMLDivElement>(null);
@@ -2022,14 +2038,23 @@ export function ShaderPreview() {
         // The render mode, for the same reason: a fresh document draws every
         // frame until told otherwise (previewRenderMode.ts).
         win.postMessage({ type: RENDER_MODE_MESSAGE, continuous: renderContinuousRef.current }, '*');
+        // The geometry, because the document may have been baked before the
+        // graph that decides it was there (`geometryMessageRef`). The stage
+        // drops a message equal to what it shows (`__lastGeometryKey`, seeded
+        // from the baked state), so this is a no-op on every ready but the
+        // one that follows a missed post, and it re-applies no shader unless
+        // the mesh itself is replaced (previewGeometryApply.test.ts).
+        if (geometryMessageRef.current) win.postMessage(geometryMessageRef.current, '*');
         // Uniforms aren't baked into the iframe HTML — shaderloader
         // initialises them from the module schema, so the user's
         // current slider values need to be pushed every time a fresh
         // shader binds. The other hot-update channels (bg-color,
-        // lighting, playing, geometry) ARE baked in via useMemo, so
-        // re-pushing them here would just redo work the iframe already
-        // did at boot — that's what was causing the post-refresh red
-        // material (the re-push was racing with shader application).
+        // lighting, playing) ARE baked in via useMemo from stored
+        // preferences, so re-pushing them here would just redo work the
+        // iframe already did at boot. (An UNGUARDED geometry re-push once
+        // raced the shader application and left a red material after a
+        // refresh; the stage's key and its mesh check are what make the
+        // replay above safe.)
         for (const [name, value] of Object.entries(uniformValuesRef.current)) {
           // Values persist by NAME across shader edits, so a name can come
           // back as a different KIND (float property deleted, colour property
@@ -2872,49 +2897,54 @@ export function ShaderPreview() {
     const prev = prevGeometryRef.current;
     const prevWasModel = isModelGeometry(prev);
     prevGeometryRef.current = previewGeometry;
-    if (isModelGeometry(previewGeometry) || prevWasModel) return;
+    if (isModelGeometry(previewGeometry) || prevWasModel) {
+      // Nothing to replay either: the rebuild bakes this geometry, and a
+      // primitive must never reach the model document still attached.
+      geometryMessageRef.current = null;
+      return;
+    }
     const win = iframeRef.current?.contentWindow;
-    if (!win) return;
+    // Recorded even when no document can hear it (the boot seed lands before
+    // the iframe exists): the ready handler posts it then (`geometryMessageRef`).
+    const post = (message: Record<string, unknown>) => {
+      geometryMessageRef.current = message;
+      win?.postMessage(message, '*');
+    };
     // A post that makes the stage RE-APPLY the shader imports the running
     // module once more, with its pictures, and the instance it replaces stays
     // behind (previewMemoryBudget.ts): a new tessellation re-emits
     // model-loaded, and a move to or from the teapot replaces the mesh. A
-    // primitive change keeps its mesh, so it does not.
+    // primitive change keeps its mesh, so it does not. Nothing was posted
+    // without a window, so nothing is charged.
     const chargeReapply = () => {
-      chargeRetained(runningTextureBytesRef.current);
+      if (win) chargeRetained(runningTextureBytesRef.current);
     };
     // The teapot hot-swaps like a primitive — it is tessellated in the
     // document (teapot-mesh), so a slider tick is a re-tessellation in place,
     // not a model rebuild. buildGeoAttr would have answered a SPHERE for it.
     if (isTeapotGeometry(previewGeometry)) {
       const teapot = buildTeapotAttr(effectiveSubdivision);
-      win.postMessage(
-        {
-          type: 'fs:geometry',
-          isObj: false,
-          teapot,
-          rotation: GEOMETRY_ROTATIONS.teapot,
-        },
-        '*',
-      );
+      post({
+        type: 'fs:geometry',
+        isObj: false,
+        teapot,
+        rotation: GEOMETRY_ROTATIONS.teapot,
+      });
       if (!isTeapotGeometry(prev) || teapot !== lastTeapotAttrRef.current) chargeReapply();
-      lastTeapotAttrRef.current = teapot;
+      if (win) lastTeapotAttrRef.current = teapot;
       return;
     }
     if (isTeapotGeometry(prev)) chargeReapply();
-    win.postMessage(
-      {
-        type: 'fs:geometry',
-        isObj: false,
-        geometry: buildGeoAttr(
-          previewGeometry as 'sphere' | 'cube' | 'plane' | 'marchSphere',
-          effectiveSubdivision,
-          marchWindow ?? 1,
-        ),
-        rotation: GEOMETRY_ROTATIONS[previewGeometry] ?? '45 45 0',
-      },
-      '*',
-    );
+    post({
+      type: 'fs:geometry',
+      isObj: false,
+      geometry: buildGeoAttr(
+        previewGeometry as 'sphere' | 'cube' | 'plane' | 'marchSphere',
+        effectiveSubdivision,
+        marchWindow ?? 1,
+      ),
+      rotation: GEOMETRY_ROTATIONS[previewGeometry] ?? '45 45 0',
+    });
   }, [previewGeometry, effectiveSubdivision, marchWindow, chargeRetained]);
 
   // OBJ model feed (see objTextCache above). By the iframe's load event its

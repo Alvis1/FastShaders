@@ -86,6 +86,7 @@ export const KEY_ROWS: readonly KeyRow[] = [
   { combos: [['Drag']], does: 'On a number: change it step by step (the step shows as you drag)' },
   { combos: [['ctrl', 'Drag'], ['mod', 'Drag']], does: 'On a number: steps ten times bigger' },
   { combos: [['shift', 'Drag']], does: 'On a number: steps ten times smaller' },
+  { combos: [['← →'], ['↑ ↓']], does: 'Mouse over a number: one step (← →), ten steps (↑ ↓)' },
   { combos: [['↑'], ['↓']], does: 'In a number box: one step up, down (with Shift, ten)' },
   { combos: [['Tab'], ['shift', 'Tab']], does: 'Next, previous box on the node' },
   { combos: [['Enter'], ['Esc']], does: 'Keep, cancel the typed value' },

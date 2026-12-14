@@ -38,6 +38,20 @@
  * mesh decoders: the page never loads a model (a model geometry falls back to
  * the sphere), so there is nothing for either to see.
  *
+ * The ONE exception is a Gaussian-splat shader (the module returns loader
+ * 0.8's `splat` key, a driving Splat Output). On a mesh it shades NOTHING: the
+ * loader finds no GaussianSplat, warns once and leaves the default material,
+ * so the page used to show a plain grey sphere — reported 2026-12-09, from a
+ * user who copied this tab for a splat shader. Such a page loads the splat
+ * runtime (`fs-splat-0.1.js`) and the splat file from `models/<name>`, where
+ * the `.zip` export puts it (exportBundle's `meshPairingSnippet`), scales it to
+ * the 1.6-unit frame the shader was previewed in (`FastShadersSplat.normalize`,
+ * what `splat-model`'s `size: 1.6` does) and applies the module to the
+ * GaussianSplat. The runtime is an IIFE that reads `globalThis.THREE` the
+ * moment it runs, so it is added from the module script AFTER
+ * `FastShaders.use(THREE)` has set that global, never as a `<script>` in the
+ * head. With no splat loaded in the editor the page names `scene.splat`.
+ *
  * The loader comes from the same CDN path the A-Frame tab and every export
  * header name (`CDN_BASE`/`LOADER_FILE`), so a copied page shares their
  * push-and-purge caveat. Three r184 comes from jsdelivr, pinned to the version
@@ -48,7 +62,8 @@
 import { escapeHtml, isModelGeometry, type GeometryType } from './tslToPreviewHTML.ts';
 import { hasDisplacement, parseShaderModuleSchema, safeShaderFile, type EmbedUniform } from './tslToAFrameHTML.ts';
 import { THREE_REVISION } from './threeRevision.ts';
-import { CDN_BASE, LOADER_FILE } from './tslToShaderModule.ts';
+import { CDN_BASE, LOADER_FILE, SPLAT_RUNTIME_FILE, isSplatShaderCode } from './tslToShaderModule.ts';
+import { isSplatKind, type SplatKind } from '@/utils/splatSniff';
 
 /**
  * The three version the page loads. Pinned deliberately — see the header.
@@ -71,6 +86,21 @@ export interface ThreeEmbedOptions {
   geometry?: GeometryType;
   /** Radius of the Raymarch Output's window sphere, when one drives. */
   marchWindow?: number;
+  /** The Gaussian splat shown in the editor, for a splat shader's page: it is
+   *  loaded from `models/<name>`, as the `.zip` export ships it. */
+  splatFile?: { name: string; kind: string } | null;
+}
+
+/** The splat file a splat shader's page loads: the shown one, its name put
+ *  through the same whitelist as the `.js` name (a restored session record is
+ *  someone's data), else the README's `scene.splat`. */
+function splatPageFile(file: ThreeEmbedOptions['splatFile']): { path: string; kind: SplatKind } {
+  if (file && isSplatKind(file.kind)) {
+    const cleaned = String(file.name ?? '').replace(/[^A-Za-z0-9._-]/g, '');
+    const name = cleaned && cleaned !== '.' && cleaned !== '..' ? cleaned : `scene.${file.kind}`;
+    return { path: `./models/${name}`, kind: file.kind };
+  }
+  return { path: './scene.splat', kind: 'splat' };
 }
 
 /**
@@ -151,7 +181,8 @@ export function buildThreeEmbedHTML(moduleSource: string, options: ThreeEmbedOpt
   const title = escapeHtml(options.title?.trim() || file);
   const geometry = isModelGeometry(options.geometry ?? 'sphere') ? 'sphere' : options.geometry;
   const displaced = hasDisplacement(moduleSource);
-  const march = geometry === 'marchSphere';
+  const splat = isSplatShaderCode(moduleSource) ? splatPageFile(options.splatFile) : null;
+  const march = !splat && geometry === 'marchSphere';
 
   const L: string[] = [];
   L.push('<!DOCTYPE html>');
@@ -179,6 +210,15 @@ export function buildThreeEmbedHTML(moduleSource: string, options: ThreeEmbedOpt
   L.push("    import * as THREE from 'three/webgpu';");
   L.push('');
   L.push('    FastShaders.use(THREE);');
+  if (splat) {
+    L.push('    await new Promise((resolve, reject) => {');
+    L.push("      const runtime = document.createElement('script');");
+    L.push(`      runtime.src = '${CDN_BASE}/${SPLAT_RUNTIME_FILE}';`);
+    L.push('      runtime.onload = resolve;');
+    L.push('      runtime.onerror = reject;');
+    L.push('      document.head.appendChild(runtime);');
+    L.push('    });');
+  }
   L.push(`    const shader = await FastShaders.load('./${file}');`);
   L.push('');
   L.push(...uniformLines(uniforms).map((l) => `    ${l}`));
@@ -198,8 +238,15 @@ export function buildThreeEmbedHTML(moduleSource: string, options: ThreeEmbedOpt
   L.push('    key.position.set(2, 3, 2);');
   L.push('    scene.add(key);');
   L.push('');
-  L.push(`    const geometry = ${geometryExpr(geometry, displaced, options.marchWindow)};`);
-  L.push('    const mesh = new THREE.Mesh(geometry);');
+  if (splat) {
+    L.push(`    const bytes = await (await fetch('${splat.path}')).arrayBuffer();`);
+    L.push(`    const { geometry } = await FastShadersSplat.parseBytes('${splat.kind}', bytes);`);
+    L.push('    FastShadersSplat.normalize(geometry, 1.6);');
+    L.push('    const mesh = new FastShadersSplat.GaussianSplat(geometry);');
+  } else {
+    L.push(`    const geometry = ${geometryExpr(geometry, displaced, options.marchWindow)};`);
+    L.push('    const mesh = new THREE.Mesh(geometry);');
+  }
   L.push('    scene.add(mesh);');
   L.push('    const binding = FastShaders.apply(mesh, shader, { values: params });');
   L.push('');

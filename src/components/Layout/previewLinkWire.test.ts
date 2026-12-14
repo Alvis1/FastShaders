@@ -262,11 +262,53 @@ describe('PreviewLink wiring (source pins — no DOM in this env)', () => {
     expect(LINK).not.toMatch(/<path[^>]*title=/);
   });
 
+  it('is drawn OVER the group frames and UNDER every wire and node card', () => {
+    // An Output inside a group frame lost its wire up to the frame's edge
+    // (owner report, 2026-12-11): the wire was a z -1 sibling of the whole
+    // renderer, under the frames, and a frame is an opaque panel. It now
+    // lives in the VIEWPORT's stacking context, where the depths are:
+    // frames -1 (earlier in the DOM), this wire -1 (the viewport portal, the
+    // viewport's LAST child), canvas wires 0, node cards 0 and up.
+    expect(LINK).toMatch(/<ViewportPortal>\s*<svg ref=\{svgRef\} className="preview-link"/);
+    const rule = LINK_CSS.slice(LINK_CSS.indexOf('.preview-link {'), LINK_CSS.indexOf('}', LINK_CSS.indexOf('.preview-link {')));
+    expect(rule).toMatch(/z-index:\s*-1;/);
+    // 1x1 at the flow origin with its content overflowing: `inset: 0` would
+    // size it by the transformed viewport, and a 0x0 SVG draws nothing.
+    expect(rule).toMatch(/width:\s*1px;[\s\S]*height:\s*1px;[\s\S]*overflow:\s*visible;/);
+    expect(rule).not.toMatch(/inset:/);
+    // The two rules this depth is relative to. Move either and the wire is
+    // under a frame again, or over a card.
+    expect(read('../NodeEditor/nodes/GroupNode.css')).toMatch(/\.react-flow__node\.react-flow__node-group \{\s*z-index: -1 !important;/);
+    expect(read('../NodeEditor/NodeEditor.css')).toMatch(/\.node-editor \.react-flow__edges > svg \{\s*z-index: 0 !important;/);
+  });
+
+  it('keeps PANE pixels inside the transformed viewport, in step with React Flow\u2019s own view', () => {
+    // One <g> undoes the viewport's pan and zoom, so the wire keeps its
+    // on-screen weight at any zoom and ends on the rail (pane pixels too).
+    expect(LINK).toContain('<g className="preview-link__pane">');
+    // From React Flow's STORE, the state the viewport element is rendered
+    // from, and written the moment it moves: a glide moves the view from a
+    // frame callback that runs after the wire's tick, so a counter written
+    // only by the tick trailed it by a frame (the far end left the rail by up
+    // to 23 px during a zoom glide).
+    expect(LINK).toContain('const flowStore = useStoreApi();');
+    expect(LINK).toContain('const view = viewportOf(flowStore.getState().transform);');
+    expect(LINK).toContain('const counter = paneSpaceTransform(view);');
+    expect(LINK).toContain("if (paneGroup.getAttribute('transform') !== counter) paneGroup.setAttribute('transform', counter);");
+    expect(LINK).toMatch(/const unsubscribeView = flowStore\.subscribe\(\(s\) => \{[\s\S]*?if \(s\.transform === lastTransform\) return;[\s\S]*?syncPane\(\);\s*\}\);/);
+    expect(LINK).toContain('unsubscribeView();');
+    // The tick still refuses to draw without a usable view.
+    expect(LINK).toMatch(/if \(!syncPane\(\)\) \{\s*setShown\(svg, false\);\s*publish\(\[\]\);\s*return;\s*\}/);
+    // The listener host comes from the LABEL: the portalled SVG is not in the
+    // DOM yet when the mount effect runs, and a host read off it was null.
+    expect(LINK).toContain("const host = labelRef.current?.closest('.react-flow') as HTMLElement | null;");
+    expect(LINK).not.toContain("svgRef.current?.closest('.react-flow')");
+  });
+
   it('the wire layer stays unhittable — pointer-events is only ever `none`', () => {
-    // The hit test MUST be the pure distance function: `.preview-link` is a
-    // z-index -1 sibling of `.react-flow__renderer`, itself a stacking context
-    // wrapping the pane, so making the wire hittable means lifting the layer
-    // over every node card — where it would swallow presses aimed at the graph.
+    // The hit test MUST be the pure distance function: the wire sits in the
+    // viewport's layer under the wires and the node cards, over the pane, so a
+    // hittable stroke would swallow presses aimed at the canvas beneath it.
     // A future reader's first instinct is to flip this value.
     const values = [...LINK_CSS.matchAll(/pointer-events:\s*([a-z-]+)/g)].map((m) => m[1]);
     expect(values.length).toBeGreaterThan(0);

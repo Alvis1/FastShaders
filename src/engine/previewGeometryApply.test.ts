@@ -338,6 +338,31 @@ describe('preview hot-update keys: the baked state mirrors the parent’s mount-
     });
   }
 
+  it('a document baked BEFORE the stored graph was seeded takes the march window from the ready replay', () => {
+    // Every reload: the first document is baked from an empty store (a plain
+    // sphere), the saved graph lands in App's mount effect, and the parent's
+    // fs:geometry for the SDF Output's window had no document to reach. The
+    // parent now posts it again on every fs:preview-ready (ShaderPreview's
+    // `geometryMessageRef`); this is what the stage does with that replay.
+    const b = makeBridge(sphereDoc(64), { teapot: false });
+    const windowMsg = primitiveMsg('marchSphere', 64, 20);
+    b.send(windowMsg);
+    b.flush();
+    expect(b.entityCalls.filter((c) => c[0] === 'set' && c[1] === 'geometry')).toEqual([
+      ['set', 'geometry', 'primitive: sphere; radius: 20; segmentsWidth: 48; segmentsHeight: 32'],
+    ]);
+    // The mesh is kept, so nothing is re-imported while the boot swap is in flight…
+    expect(b.applies()).toBe(0);
+    expect(b.posted).toEqual([]);
+    // …and the replay on each LATER ready (a swap's ack, a re-apply) is dropped by key.
+    const before = b.entityCalls.length;
+    b.send(windowMsg);
+    b.send(windowMsg);
+    b.flush();
+    expect(b.entityCalls.length).toBe(before);
+    expect(b.applies()).toBe(0);
+  });
+
   it('the harness does see a mismatch (the mirror tests above are not vacuous)', () => {
     const b = makeBridge(sphereDoc(64), { teapot: false });
     b.send(primitiveMsg('sphere', 32));

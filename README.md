@@ -188,6 +188,8 @@ An exported splat shader needs the splat runtime after the two scripts above, an
 ></a-entity>
 ```
 
+On plain Three.js, the code panel's **Three.js** tab writes the page for a splat shader: it loads the splat runtime after `FastShaders.use(THREE)`, reads the file with `FastShadersSplat.parseBytes`, and applies the shader to a `FastShadersSplat.GaussianSplat`.
+
 `splat-model` scales the scene to a longest side of 1.6 units, the frame the shader was authored in; `size: 0` keeps the file's own units, and every pattern the shader drives from position or UV (a Checker, a noise, an image on Color) then follows those units instead of the ones you previewed.
 
 ## Generate nodes from text (experimental)
