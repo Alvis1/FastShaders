@@ -428,7 +428,7 @@ describe('the signal page is one band per signal group', () => {
     for (const name of [
       'setClosed', 'pick', 'unpick', 'fit', 'foldBar', 'setGlobalsOpen', 'showSockets', 'countSockets', 'showConfig',
       'showSensors', 'countSensors', 'showUnused', 'setOff', 'showBand', 'openBand', 'buildBand', 'bandWords', 'filterWords',
-      'showComp', 'fillCompLine', 'parseFormula', 'formulaText', 'beforeShown', 'groupMask', 'nextSource', 'readPercent',
+      'showComp', 'fillCompLine', 'parseFormula', 'formulaText', 'beforeShown', 'othersMask', 'nextSource', 'readPercent',
     ]) {
       const at = CODE.indexOf(`function ${name}(`);
       expect(at, name).toBeGreaterThan(-1);
@@ -587,6 +587,23 @@ describe('the signal page sets a compensation', () => {
     // 40: the tag, the source, the six settings, three masks and five bands.
     expect(2 + GALEA_SETTING_FIELDS.length + 3 * 4 + GALEA_BAND_GROUPS.length * 4).toBe(40);
     expect(GALEA_RS).toMatch(/for \[low, high\] in config\.bands \{[^}]*\}\s*for row in config\.comp\.iter\(\)\.flatten\(\) \{\s*frame\.push\(row\.source\);\s*frame\.extend_from_slice\(&row\.percent\.to_le_bytes\(\)\);/);
+  });
+
+  it('"Same for all" gives the OTHER used sensors the rows without the EOG rows, in one request', () => {
+    // Owner, 2026-12-14: how much of the eyes a sensor picks up depends on
+    // where it sits, so F1's −30 % EOG V given to every EEG sensor ADDED the
+    // eyes to the ones far from them. The picked sensor keeps its own rows.
+    expect(CODE).toContain("allBtn.addEventListener('click', () => askComp(othersMask(), sharedRows()));");
+    expect(CODE).toContain("const EYE_SOURCES = GROUPS.find((group) => group.id === 'eog').traces;");
+    expect(CODE).toContain('const sharedRows = () => compOf().filter((row) => !EYE_SOURCES.includes(row[0]));');
+    expect(CODE).toMatch(/function othersMask\(\) \{\s*let mask = 0;\s*for \(const row of picked\.band\.rows\) \{\s*if \(row\.trace !== picked\.trace && compChannel\(row\.trace\) && row\.use\.checked\) mask \|= 1 << row\.trace;/);
+    // The EOG band's sensors are the two eye channels, as Rust numbers them.
+    const eog = /\{ id: 'eog', [^\n]*traces: \[(\d+), (\d+)\] \}/.exec(CODE);
+    expect(eog).not.toBeNull();
+    expect(eog!.slice(1).map(Number).sort()).toEqual([at('EOG H'), EOG_V].sort());
+    expect([at('EOG H'), EOG_V]).toEqual([rust('EOG_H_CHANNEL'), rust('EOG_V_CHANNEL')]);
+    // With no other used sensor there is no one to give them to.
+    expect(CODE).toContain('allBtn.disabled = !live || !othersMask();');
   });
 
   it('the grey line is the trace without compensation, drawn only on the large trace of a compensated sensor', () => {

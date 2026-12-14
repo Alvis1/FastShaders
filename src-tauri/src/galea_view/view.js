@@ -176,7 +176,7 @@ const LV = {
   "Clear": "Notīrīt",
   "Add a row: 10 % of another signal taken away. Then set the share.": "Pievienot rindu, kas atņem 10 % cita signāla. Pēc tam iestatiet daļu.",
   "Take away the mean of the EEG sensors in use: what all of them pick up.": "Atņemt izmantoto EEG sensoru vidējo: to, ko uztver visi sensori.",
-  "Give every used sensor of this group these rows. A sensor never takes a share of itself.": "Iestatīt šīs rindas visiem izmantotajiem šīs grupas sensoriem. Sensors nekad neņem daļu pats no sevis.",
+  "Give every other used sensor of this group these rows, without the EOG rows: each sensor picks up the eyes differently. A sensor never takes a share of itself.": "Iestatīt šīs rindas arī pārējiem izmantotajiem šīs grupas sensoriem, bez EOG rindām: katrs sensors acu kustības uztver citādi. Sensors nekad neņem daļu pats no sevis.",
   "Remove this sensor’s compensation.": "Noņemt šī sensora kompensāciju.",
   "Share, %": "Daļa, %",
   "Minus takes away, plus adds: −200 % to +200 %, whole percents.": "Mīnuss atņem, pluss pieskaita: no −200 % līdz +200 %, veselos procentos.",
@@ -1604,7 +1604,7 @@ const addBtn = el('button', null, t('+ Add a signal')), avgBtn = el('button', nu
 const allBtn = el('button'), clearBtn = el('button', null, t('Clear'));
 addBtn.title = t('Add a row: 10 % of another signal taken away. Then set the share.');
 avgBtn.title = t('Take away the mean of the EEG sensors in use: what all of them pick up.');
-allBtn.title = t('Give every used sensor of this group these rows. A sensor never takes a share of itself.');
+allBtn.title = t('Give every other used sensor of this group these rows, without the EOG rows: each sensor picks up the eyes differently. A sensor never takes a share of itself.');
 clearBtn.title = t('Remove this sensor’s compensation.');
 compBtns.append(addBtn, avgBtn, allBtn, clearBtn);
 compBox.append(compHead, compRows, formLine, compBtns);
@@ -1760,15 +1760,26 @@ function showComp() {
   addBtn.disabled = !live || list.length >= COMP_MAX_ROWS;
   clearBtn.disabled = !live || !list.length;
   allBtn.textContent = t('Same for all {g}').replace('{g}', picked.group.id.toUpperCase());
-  allBtn.disabled = !live || groupMask().toString(2).replace(/0/g, '').length < 2;
+  allBtn.disabled = !live || !othersMask();
 }
 
-/** The used sensors of the picked sensor's group, and the picked one. */
-function groupMask() {
-  let mask = compBit();
-  for (const row of picked.band.rows) if (compChannel(row.trace) && row.use.checked) mask |= 1 << row.trace;
+/** The other used sensors of the picked sensor's group: what "Same for all"
+ *  gives the picked one's rows to. The picked one keeps its own. */
+function othersMask() {
+  let mask = 0;
+  for (const row of picked.band.rows) {
+    if (row.trace !== picked.trace && compChannel(row.trace) && row.use.checked) mask |= 1 << row.trace;
+  }
   return mask;
 }
+
+/** The eye channels. How much of the eyes a sensor picks up depends on where
+ *  it sits, so "Same for all" never copies an EOG row (owner, 2026-12-14:
+ *  F1's −30 % EOG V given to every EEG sensor ADDED the eyes to the ones that
+ *  pick up little of them). */
+const EYE_SOURCES = GROUPS.find((group) => group.id === 'eog').traces;
+/** The picked sensor's rows as "Same for all" gives them: without the EOG rows. */
+const sharedRows = () => compOf().filter((row) => !EYE_SOURCES.includes(row[0]));
 
 /** The first of the likely sources no row has yet: the eyes, then for an EEG
  *  sensor the EEG mean, then any other channel. */
@@ -1786,7 +1797,7 @@ addBtn.addEventListener('click', () => {
   askComp(compBit(), [...list, [nextSource(picked.trace, list), -10]]);
 });
 avgBtn.addEventListener('click', () => askComp(compBit(), [...compOf().filter((row) => row[0] !== COMP_AVG), [COMP_AVG, -100]]));
-allBtn.addEventListener('click', () => askComp(groupMask(), compOf()));
+allBtn.addEventListener('click', () => askComp(othersMask(), sharedRows()));
 clearBtn.addEventListener('click', () => askComp(compBit(), []));
 
 /** The formula line read and asked for, or kept as typed with what to write. */
