@@ -13,7 +13,7 @@ Main features:
 
 **[Open](https://alvismisjuns.lv/fastshaders/)** · [GitHub Pages build](https://alvis1.github.io/FastShaders/)
 
-**[Desktop app downloads](https://github.com/Alvis1/FastShaders/releases/latest)**
+**[Desktop app downloads](https://github.com/Alvis1/FastShaders/releases/latest)** — once installed, the app updates itself: click **FastShaders** in its top bar, then **Check for updates**.
 
 ## How it works
 

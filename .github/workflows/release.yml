@@ -9,6 +9,11 @@
 #   - FastShaders-macOS.dmg               (universal: Apple Silicon + Intel)
 #   - FastShaders-Windows-Setup.exe       (NSIS installer)
 #   - FastShaders-Windows-Portable.zip    (portable: exe + ShaderCarousel resources — see the packaging step)
+# plus what the installed app updates itself from (src-tauri/src/update.rs):
+# FastShaders-macOS.app.tar.gz and FastShaders-Windows-Setup.exe, a `.sig`
+# beside each (signed with the TAURI_SIGNING_PRIVATE_KEY secret), and
+# latest.json, which the publish job writes from those signatures
+# (scripts/update-manifest.mjs) before the release is undrafted.
 # uploaded to a GitHub Release under those FIXED names — the toolbar's
 # "Download app" dropdown and the web build's desktop-app note link to
 # /releases/latest/download/<name>, which only stays stable if these filenames
@@ -58,6 +63,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      # The app's update packages are signed with it (src-tauri/src/update.rs):
+      # said here, before a build minute is spent or a draft is made.
+      - name: The update signing key is there
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::no TAURI_SIGNING_PRIVATE_KEY secret: the app's updates are signed with it (gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/fastshaders-updater.key)"; exit 1; }
       - run: npm ci
       # `npm run build`, not `tsc --noEmit` — see the note in ci.yml. A tag must
       # not be able to reach the native build legs with a broken vite config.
@@ -79,6 +91,8 @@ jobs:
           | Windows | `FastShaders-Windows-Setup.exe` | Installer. SmartScreen may show "Windows protected your PC" — click *More info → Run anyway* (the build is unsigned). |
           | Windows | `FastShaders-Windows-Portable.zip` | Portable build, no install — unzip anywhere and run `FastShaders.exe` (keep the `ShaderCarousel` folder next to it; the VR bench serves it). Needs the WebView2 runtime (preinstalled on Windows 10/11; the app prompts if missing). |
           | macOS | `FastShaders-macOS.dmg` | Universal (Apple Silicon + Intel). Unsigned: on first launch use System Settings → Privacy & Security → *Open Anyway*, or run `xattr -d com.apple.quarantine /Applications/FastShaders.app`. |
+
+          The installed app updates itself: click **FastShaders** in its top bar, then **Check for updates**, and **Update** downloads the new version, saves the shader and starts the app again. `FastShaders-macOS.app.tar.gz`, the `.sig` files and `latest.json` are what it downloads and checks, not something to open by hand. The portable copy says when a newer one is out.
           EOF
           )" || echo "release already exists — continuing"
 
@@ -135,8 +149,17 @@ jobs:
       #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
       #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
       # (see https://v2.tauri.app/distribute/sign/macos/)
+      #
+      # tauri.release.conf.json adds the app's update packages
+      # (`createUpdaterArtifacts`: the .app packed on macOS, the installer itself
+      # on Windows, a .sig beside each), signed with the release key, whose
+      # public half is in tauri.conf.json. A build without that file needs no
+      # key (a developer's own `npm run tauri build`).
       - name: Build desktop app
-        run: npm run tauri build -- ${{ matrix.build-args }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: npm run tauri build -- ${{ matrix.build-args }} --config src-tauri/tauri.release.conf.json
       # The crate's own unit tests (safe_name, the project-block name scan, the
       # bench server's path sanitizer). AFTER the build on purpose:
       # generate_context! needs ../dist and tauri-build needs carousel-dist/, and
@@ -154,9 +177,12 @@ jobs:
           set -euo pipefail
           if [ "$RUNNER_OS" = "macOS" ]; then
             mv src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg FastShaders-macOS.dmg
-            gh release upload "$GITHUB_REF_NAME" FastShaders-macOS.dmg --clobber
+            mv src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz FastShaders-macOS.app.tar.gz
+            mv src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig FastShaders-macOS.app.tar.gz.sig
+            gh release upload "$GITHUB_REF_NAME" FastShaders-macOS.dmg FastShaders-macOS.app.tar.gz FastShaders-macOS.app.tar.gz.sig --clobber
           else
             cp src-tauri/target/release/bundle/nsis/*-setup.exe FastShaders-Windows-Setup.exe
+            cp src-tauri/target/release/bundle/nsis/*-setup.exe.sig FastShaders-Windows-Setup.exe.sig
             # The portable artifact is a zip, NOT the bare exe: the LAN bench
             # server loads ShaderCarousel from resource_dir(), which on
             # Windows is the exe's own directory — tauri-build lays bundle
@@ -171,7 +197,7 @@ jobs:
             # resource_dir()/engine/<tag>/).
             cp -r src-tauri/target/release/engine portable/engine
             (cd portable && 7z a ../FastShaders-Windows-Portable.zip .)
-            gh release upload "$GITHUB_REF_NAME" FastShaders-Windows-Setup.exe FastShaders-Windows-Portable.zip --clobber
+            gh release upload "$GITHUB_REF_NAME" FastShaders-Windows-Setup.exe FastShaders-Windows-Setup.exe.sig FastShaders-Windows-Portable.zip --clobber
           fi
 
   # The web deploy rides the same tag so the site's __APP_VERSION__ (shown in
@@ -207,6 +233,26 @@ jobs:
     needs: [desktop, web]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The app's update manifest, written from the signatures both desktop legs
+      # uploaded and attached BEFORE the undraft, so /releases/latest/download/
+      # latest.json (tauri.conf.json `plugins.updater.endpoints`) never names a
+      # release whose packages are missing. The script checks the tag against
+      # package.json (the signatures carry the version) and fails on a missing
+      # signature, which leaves the release a draft.
+      - name: Write the update manifest (latest.json)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir sigs
+          gh release download "$GITHUB_REF_NAME" --dir sigs --pattern '*.sig'
+          node scripts/update-manifest.mjs "$GITHUB_REF_NAME" sigs latest.json
+          gh release upload "$GITHUB_REF_NAME" latest.json --clobber
       - name: Undraft the release
         env:
           GH_TOKEN: ${{ github.token }}

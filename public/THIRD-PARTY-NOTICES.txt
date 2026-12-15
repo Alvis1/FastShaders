@@ -71,11 +71,13 @@ Desktop app (macOS and Windows binaries only)
 ---------------------------------------------
 - Tauri v2 (desktop shell) — MIT OR Apache-2.0. © Tauri Programme within
   The Commons Conservancy.
-- The Rust crates Tauri and the shell build on (about 450, listed in
+- The Rust crates Tauri and the shell build on (about 500, listed in
   src-tauri/Cargo.lock) — almost all MIT and/or Apache-2.0; others are
-  BSD-3-Clause (alloc-no-stdlib, alloc-stdlib), Zlib, Unicode-3.0 (ICU data)
-  and MPL-2.0 (cssparser, cssparser-macros, selectors, dtoa-short, option-ext,
-  whose source is available unmodified from https://crates.io).
+  BSD-3-Clause (alloc-no-stdlib, alloc-stdlib, subtle), Zlib, Unicode-3.0
+  (ICU data), ISC (ring — Apache-2.0 AND ISC — rustls-webpki and untrusted,
+  the TLS of the app's own update check) and MPL-2.0 (cssparser,
+  cssparser-macros, selectors, dtoa-short, option-ext, whose source is
+  available unmodified from https://crates.io).
 - llama.cpp (the bundled AI engine) — MIT. Copyright (c) 2023-2026 The ggml
   authors. https://github.com/ggml-org/llama.cpp
 - Gemma 4 E2B (the AI model, downloaded only when the user asks for it, never

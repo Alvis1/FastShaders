@@ -3,7 +3,7 @@
  * the Windows installer), never needed on the web.
  *
  * Question: can shader code in the sandboxed preview frame reach the Tauri
- * IPC? Read from the Tauri 2.11 sources it cannot: macOS injects the init
+ * IPC? Read from the Tauri 2.11 sources (and again from 2.12.5, unchanged) it cannot: macOS injects the init
  * scripts and the invoke key into the main frame only (a frame can still post
  * to `webkit.messageHandlers.ipc`, but without the key, from an `about:srcdoc`
  * origin no capability names); on Windows WebView2 the init scripts reach

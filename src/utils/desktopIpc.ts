@@ -168,6 +168,21 @@ export const GALEA_END_REPLACED = 5;
 /** = Rust `DEVICE_PORT`: the one UDP port the bridge ever sends to. */
 export const GALEA_DEVICE_PORT = 2390;
 
+// --- The app's own update (src-tauri/src/update.rs) ---------------------------
+// utils/appUpdate.ts is the only caller. Every command refuses any webview but
+// `main`; none takes an argument, so the page names no address or file.
+
+/** Ask the newest release's latest.json: `{ version, current, by_hand }` or null. */
+export const UPDATE_CHECK = 'update_check';
+/** Fetch and signature-check what the last check found. */
+export const UPDATE_DOWNLOAD = 'update_download';
+/** `{ got, of }` bytes of the running download (`of` 0 while unknown). */
+export const UPDATE_PROGRESS = 'update_progress';
+/** Put the package in place and restart; answers only when it failed. */
+export const UPDATE_INSTALL = 'update_install';
+/** = Rust `by_hand` codes: why a copy cannot exchange itself. */
+export const UPDATE_BY_HAND_CODES = ['translocated', 'not-installed', 'portable', 'no-system'] as const;
+
 export interface DesktopError {
   /** The code without its `E_` prefix: `TOO_LARGE`, `BAD_NAME`, … */
   code: string;

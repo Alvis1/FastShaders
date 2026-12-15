@@ -185,6 +185,57 @@
   color: var(--text-primary);
 }
 
+/* The desktop app's update row (UpdateRow.tsx), the popover's first row: the
+   version left, one button right, and a line under them with the next step.
+   Set off from the author by the credits' own rule line. */
+.toolbar__update {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.toolbar__update-words {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.toolbar__update-btn[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.toolbar__update-btn[aria-disabled='true']:hover {
+  border-color: var(--border-subtle);
+}
+
+/* A newer version is out: the one press that does something, in the accent. */
+.toolbar__update-btn--go {
+  background: var(--text-accent);
+  border-color: var(--text-accent);
+  color: #fff;
+}
+
+.toolbar__update-btn--go:hover {
+  color: #fff;
+  filter: brightness(1.1);
+}
+
+.toolbar__update-note {
+  max-width: 260px;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+  color: var(--text-secondary);
+}
+
+.toolbar__update[data-state='failed'] .toolbar__update-note {
+  color: #b42318; /* .toolbar__vr-error's red, and its dark twin below */
+}
+
 .toolbar__version {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
@@ -818,7 +869,8 @@ button.toolbar__local-row.toolbar__wf-row--current {
   border-color: #e5484d;
 }
 
-:root[data-theme="dark"] .toolbar__vr-error {
+:root[data-theme="dark"] .toolbar__vr-error,
+:root[data-theme="dark"] .toolbar__update[data-state='failed'] .toolbar__update-note {
   color: #ff7b72;
 }
 

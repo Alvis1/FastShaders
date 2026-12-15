@@ -25,6 +25,7 @@ import { isEmbedMode } from '@/embed/embedMode';
 import { GeneratorLauncher } from './GeneratorLauncher';
 import { BakeLauncher } from './BakeLauncher';
 import { WorkFolder } from './WorkFolder';
+import { UpdateRow } from './UpdateRow';
 import { formatCategoryLabel, t } from '@/i18n';
 import { SettingButton } from '@/components/inputs/SettingButton';
 import { LANGUAGE_OPTIONS, languageTitle } from '@/eval/LangSwitch';
@@ -917,6 +918,11 @@ export function Toolbar() {
             role="dialog"
             aria-label={t('Contact', language)}
           >
+            {/* The desktop app updates itself from here (UpdateRow.tsx): the
+                first row, so the version and its check are the first thing the
+                header opens. `__FS_DESKTOP__ &&` keeps the module out of the
+                web bundle, as for WorkFolder below. */}
+            {__FS_DESKTOP__ && <UpdateRow language={language} />}
             <div className="toolbar__contact-label">{t('Author', language)}</div>
             <div className="toolbar__contact-name">{CONTACT.name}</div>
             <div className="toolbar__contact-row">

@@ -29,6 +29,12 @@ serde_json = "1"
 # Desktop autosave (src/autosave.rs): content-addressed image files, named by
 # their SHA-256, which Rust computes and re-verifies on every read.
 sha2 = "0.10"
+# The app updates itself (src/update.rs), called from Rust only like the
+# dialog: the webview gets no updater permission. It is the one HTTP client
+# in the binary (reqwest inside the plugin, rustls with ring: no OpenSSL, no
+# second C toolchain), and nothing but update.rs reaches it; `zip` is what
+# unpacks macOS's .app.tar.gz. Needs the tauri crate at 2.12 or later.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "zip"] }
 
 # The bundled AI engine (src/engine.rs): memory, free disk, the OS version and
 # the quarantine mark and the process group on macOS; memory, free disk and the

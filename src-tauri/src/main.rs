@@ -8,6 +8,7 @@ mod galea;
 mod galea_view;
 mod llm;
 mod podest_window;
+mod update;
 mod work_folder;
 
 use tauri::Manager;
@@ -26,6 +27,10 @@ fn main() {
         // A page load in the main window stops the Galea headset session its
         // old page armed (galea.rs).
         .plugin(galea::page_load_guard())
+        // The app's own update, Rust-side only like the dialog (update.rs): the
+        // webview gets no updater permission, and where it asks and whose
+        // signature counts are tauri.conf.json's `plugins.updater`.
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(bench_server::BenchServerState::default())
         .manage(work_folder::WorkFolderState::default())
         .manage(autosave::CloseState::default())
@@ -34,6 +39,8 @@ fn main() {
         .manage(galea::GaleaState::default())
         // The Galea signal page's server, started by its button (galea_view.rs).
         .manage(galea_view::ViewState::default())
+        // What the last update check found and the package it downloaded.
+        .manage(update::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
             bench_server::bench_server_start,
             bench_server::bench_server_stop,
@@ -66,7 +73,11 @@ fn main() {
             galea::galea_start,
             galea::galea_configure,
             galea::galea_stop,
-            galea_view::galea_view
+            galea_view::galea_view,
+            update::update_check,
+            update::update_download,
+            update::update_progress,
+            update::update_install
         ])
         // Flush the webview's pending autosave before the MAIN window goes
         // (autosave.rs). Podest's window closes freely: it holds no document.
@@ -141,7 +152,9 @@ fn main() {
 /// this shell (no new-window handler), so the website link and the VR popup
 /// never navigate this webview.
 ///
-/// Reach (wry 0.55): WKWebView asks `decidePolicyForNavigationAction` for
+/// Reach (wry 0.55, re-read in 0.57 at the Tauri 2.12 bump, 2026-12-16:
+/// unchanged, except that a navigation with no URL is now cancelled):
+/// WKWebView asks `decidePolicyForNavigationAction` for
 /// every frame, so on macOS this covers the stage and anything nested in it.
 /// On Windows wry hooks WebView2's top-level `NavigationStarting` only, so
 /// there the frames are covered by the preview iframe's `csp` attribute

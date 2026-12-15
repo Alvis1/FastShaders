@@ -955,7 +955,8 @@ pub async fn llm_engine_survey(
 // One pinned model file (`ModelPin`), and at most ONE engine process at a time:
 //
 // - **Download.** The engine's own downloader fetches the file (it has the
-//   TLS; the app has no HTTP-over-TLS crate): `llama-server` in ROUTER mode,
+//   TLS; the app's own code has no HTTP client — the one in the binary is the
+//   updater plugin's, which only update.rs reaches): `llama-server` in ROUTER mode,
 //   `LLAMA_CACHE` = a staging folder, `--no-models-autoload` so nothing is
 //   loaded, and ONE request, `POST /models`, whose body Rust builds from the
 //   pin. The app then only WATCHES the staging folder: the downloader names

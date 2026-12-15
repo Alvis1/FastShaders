@@ -127,6 +127,7 @@ const MAY_BE_SYNC = new Set([
   'bench_server_stop',
   'bench_server_status',
   'podest_open',
+  'update_progress', // two atomic loads
 ]);
 
 describe('command registration', () => {
@@ -143,6 +144,10 @@ describe('command registration', () => {
       'llm_local_models',
       'llm_local_chat',
       'llm_local_cancel',
+      'update_check',
+      'update_download',
+      'update_progress',
+      'update_install',
     ]) {
       expect(invoked.has(cmd), cmd).toBe(true);
     }
@@ -284,7 +289,8 @@ describe('the crate', () => {
    * invoke a command is that the IPC treats their opaque `about:srcdoc` origin
    * as non-local (on Windows WebView2 the init scripts, invoke key included,
    * reach sub-frames too). A `remote` entry that matched them would hand every
-   * app command to that code. (Read from the Tauri 2.11 sources; the built-app
+   * app command to that code. (Read from the Tauri 2.11 sources and again from
+   * 2.12.5, where `is_local_url` and the gate are unchanged; the built-app
    * check is docs/desktop-ipc-probe.js, platform-and-release.md.)
    */
   it('no capability file grants anything to a remote origin', () => {
@@ -832,7 +838,8 @@ describe('the bundled engine (engine.rs)', () => {
   it('Cargo.toml adds only crates that were already in the tree', () => {
     expect(cargoToml).toMatch(/\[target\.'cfg\(target_os = "macos"\)'\.dependencies\]\nlibc = "0\.2"/);
     expect(cargoToml).toMatch(/\[target\.'cfg\(windows\)'\.dependencies\]\nwindows-sys = \{ version = "0\.61"/);
-    // No HTTP-over-TLS crate: the engine's own downloader fetches the model.
+    // No HTTP-over-TLS crate of the shell's own: the engine's own downloader
+    // fetches the model (the updater plugin's client is update.rs's alone).
     expect(cargoToml).not.toMatch(/^(reqwest|ureq|rustls|native-tls|hyper|curl)\b/m);
   });
 });
@@ -1258,5 +1265,72 @@ describe('the Galea bridge (galea.rs)', () => {
     expect(header.replace(/\n\/\/! ?/g, ' ')).toContain(
       'The signal processing was verified against the simulated source and a fake device on loopback only: no output value was ever checked on real hardware.',
     );
+  });
+});
+
+describe('the app update (update.rs)', () => {
+  const updateRs = readTauri('src/update.rs');
+  const shipped = rustCode(updateRs.slice(0, updateRs.indexOf('#[cfg(test)]')));
+  const COMMANDS = [ipc.UPDATE_CHECK, ipc.UPDATE_DOWNLOAD, ipc.UPDATE_PROGRESS, ipc.UPDATE_INSTALL];
+
+  it('registers the four commands from update.rs, all but the progress read async', () => {
+    expect(mainRs).toMatch(/^mod update;$/m);
+    const registered = registeredCommands();
+    for (const cmd of COMMANDS) {
+      expect(registered.get(cmd), cmd).toBe('update');
+      const def = new RegExp(String.raw`#\[tauri::command\]\s*pub\s+(async\s+)?fn\s+${cmd}\b`).exec(updateRs);
+      expect(def, cmd).not.toBeNull();
+      expect(Boolean(def![1]), cmd).toBe(cmd !== ipc.UPDATE_PROGRESS);
+    }
+    expect(mainRs).toContain('.manage(update::UpdateState::default())');
+  });
+
+  it('every command refuses any webview but main, first thing, and takes no argument from the page', () => {
+    for (const cmd of COMMANDS) {
+      const at = shipped.indexOf(`fn ${cmd}(`);
+      expect(at, cmd).toBeGreaterThan(-1);
+      const signature = shipped.slice(at, shipped.indexOf('{', at));
+      // Only Tauri's own injections: the page names no address, version or file.
+      const params = signature.slice(signature.indexOf('(') + 1, signature.search(/\)\s*->/));
+      const rest = params
+        .replace(/webview: Webview|app: AppHandle|state: State<'_, UpdateState>/g, '')
+        .replace(/[\s,]/g, '');
+      expect(rest, cmd).toBe('');
+      const body = shipped.slice(shipped.indexOf('{', at) + 1);
+      expect(body.trimStart().startsWith('if webview.label() != MAIN_WEBVIEW {'), cmd).toBe(true);
+    }
+    expect(shipped).toMatch(/const MAIN_WEBVIEW: &str = "main";/);
+  });
+
+  it('the updater is a plugin reached from Rust only: no updater permission, nothing else names it', () => {
+    expect(mainRs).toContain('.plugin(tauri_plugin_updater::Builder::new().build())');
+    const caps = readTauri('capabilities/default.json');
+    expect(caps).not.toContain('updater:'); // no `updater:default` or any other updater permission
+    expect(JSON.parse(caps, safeJsonReviver).permissions).toEqual(['core:default']);
+    for (const [file, text] of rustSources()) {
+      if (file === 'update.rs' || file === 'main.rs') continue;
+      expect(text, file).not.toMatch(/tauri_plugin_updater|UpdaterExt|reqwest/);
+    }
+    // The one HTTP client in the binary is the plugin's: rustls (ring), never
+    // OpenSSL, and no proxy lookup the shell never needed.
+    expect(cargoToml).toMatch(
+      /^tauri-plugin-updater = \{ version = "2", default-features = false, features = \["rustls-tls", "zip"\] \}$/m,
+    );
+  });
+
+  it('the by_hand codes are the ones the page words', () => {
+    const codes = [...shipped.matchAll(/^const [A-Z_]+: &str = "([a-z-]+)";$/gm)].map((m) => m[1]);
+    expect(codes.filter((c) => c !== 'main').sort()).toEqual([...ipc.UPDATE_BY_HAND_CODES].sort());
+  });
+
+  it('Windows stops the headset and the engine before the installer ends the process', () => {
+    expect(shipped).toMatch(/\.on_before_exit\(move \|\| \{\s*exiting\.state::<crate::galea::GaleaState>\(\)\.shutdown\(\);\s*exiting\.state::<crate::engine::EngineState>\(\)\.shutdown\(\);/);
+  });
+
+  it('the restart is the only way out of a successful install', () => {
+    expect(shipped).toMatch(/update\.install\(&bytes\)\.map_err\(words\)\?;\s*app\.restart\(\)\s*\}/);
+    // main.rs holds back only a USER quit (`code: None`) for the autosave; the
+    // restart's ExitRequested carries Some(RESTART_EXIT_CODE) and passes.
+    expect(mainRs).toMatch(/RunEvent::ExitRequested \{\s*code: None, api, \.\.\s*\}/);
   });
 });
