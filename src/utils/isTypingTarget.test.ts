@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isTypingTarget, keepsNativeUndo, type TypingTargetLike } from './isTypingTarget';
+import { isTypingTarget, keepsNativeUndo, undoKeyGoesToField, type TypingTargetLike, type UndoTargetLike } from './isTypingTarget';
 
 /**
  * vitest runs under `environment: 'node'` — there is no DOM here, which is
@@ -145,5 +145,59 @@ describe('keepsNativeUndo — whose Cmd/Ctrl+Z is it?', () => {
     expect(keepsNativeUndo(el('INPUT', { type: 'range' }))).toBe(false);
     expect(keepsNativeUndo(null)).toBe(false);
     expect(keepsNativeUndo({} as TypingTargetLike)).toBe(false);
+  });
+});
+
+describe('undoKeyGoesToField — the MOUSE decides whose Cmd/Ctrl+Z it is', () => {
+  /** A stub with the DOM's closest/contains over a parent chain. */
+  const node = (tagName: string, extra: Partial<UndoTargetLike> & { cls?: string } = {}): UndoTargetLike & { cls?: string } => {
+    const n: UndoTargetLike & { cls?: string } = {
+      tagName,
+      ...extra,
+      closest(sel: string) {
+        for (let c: (UndoTargetLike & { cls?: string }) | null | undefined = n; c; c = c.parentElement as typeof c) {
+          if (c.cls && sel === '.' + c.cls) return c;
+        }
+        return null;
+      },
+      contains(other: unknown) {
+        for (let c = other as UndoTargetLike | null | undefined; c; c = c.parentElement) if (c === n) return true;
+        return false;
+      },
+    };
+    return n;
+  };
+  const inside = <T extends UndoTargetLike>(child: T, parent: UndoTargetLike): T => { child.parentElement = parent; return child; };
+
+  it('the code panel keeps its text undo only while the mouse is over the panel', () => {
+    const panel = node('DIV', { cls: 'code-editor' });
+    const monaco = inside(node('DIV', { cls: 'monaco-editor' }), panel);
+    const input = inside(node('DIV', { editContext: {} }), monaco);
+    const tab = inside(node('BUTTON'), panel);
+    const canvas = node('DIV');
+    expect(undoKeyGoesToField(input, input)).toBe(true);
+    expect(undoKeyGoesToField(input, tab)).toBe(true);
+    expect(undoKeyGoesToField(input, canvas)).toBe(false);
+  });
+
+  it('any other text field keeps its undo only while the mouse is over it', () => {
+    const name = node('INPUT', { type: 'text' });
+    expect(undoKeyGoesToField(name, name)).toBe(true);
+    expect(undoKeyGoesToField(name, node('DIV'))).toBe(false);
+  });
+
+  it('where the mouse is unknown, the focus decides as before', () => {
+    expect(undoKeyGoesToField(node('INPUT', { type: 'text' }), null)).toBe(true);
+    expect(undoKeyGoesToField(node('TEXTAREA'), undefined)).toBe(true);
+  });
+
+  it('a number field, a select and every non-field stay on graph undo', () => {
+    const num = node('INPUT', { type: 'text', role: 'spinbutton' });
+    expect(undoKeyGoesToField(num, num)).toBe(false);
+    const sel = node('SELECT');
+    expect(undoKeyGoesToField(sel, sel)).toBe(false);
+    const div = node('DIV');
+    expect(undoKeyGoesToField(div, div)).toBe(false);
+    expect(undoKeyGoesToField(null, null)).toBe(false);
   });
 });

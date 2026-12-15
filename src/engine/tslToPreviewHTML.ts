@@ -17,6 +17,7 @@ import type { PreviewMeshKind } from '@/utils/previewMesh';
 import { isSplatKind, type SplatKind } from '@/utils/splatSniff';
 import { SPLAT_MODEL_SIZE as SPLAT_MODEL_SIZE_NUMBER } from '@/utils/splatFrame';
 import { DECODER_DIR, DECODER_FILES, MAX_DECODER_FILE_BYTES, type DecoderFile } from '@/utils/meshDecoders';
+import { UNDO_KEY_SCRIPT } from './undoKeyForward';
 
 // 'env' = environment-map lighting: NO analytic lights — the material's own
 // envNode (an image wired to the Output node's Environment socket) is the
@@ -4406,6 +4407,9 @@ export function tslToPreviewHTML(
     lines.push('');
     // The editor's cards follow this document's `time` (SHADER_CLOCK_SCRIPT).
     lines.push(SHADER_CLOCK_SCRIPT);
+    lines.push('');
+    // Cmd/Ctrl+Z with the focus in here still undoes the graph (engine/undoKeyForward.ts).
+    lines.push(UNDO_KEY_SCRIPT);
     lines.push('');
   }
 

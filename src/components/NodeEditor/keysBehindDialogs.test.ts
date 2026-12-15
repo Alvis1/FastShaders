@@ -51,18 +51,26 @@ describe('graph keys stand down behind an open dialog (source pins)', () => {
     }
   });
 
-  it('useSyncEngine\'s Cmd/Ctrl+Z handler — and a text field keeps its own native undo', () => {
+  it('useSyncEngine\'s Cmd/Ctrl+Z handler — and a text field keeps its own native undo while the mouse is over it', () => {
     const src = read('../../hooks/useSyncEngine.ts');
     const start = src.indexOf('const handleKeyDown = (e: KeyboardEvent) => {');
-    const handler = src.slice(start, src.indexOf("window.addEventListener('keydown', handleKeyDown)", start));
-    const undo = handler.indexOf('useAppStore.getState().undo();');
+    const handler = src.slice(start, src.indexOf("window.addEventListener('keydown', handleKeyDown, true)", start));
+    const run = handler.indexOf('runHistoryKey(e.shiftKey);');
+    expect(run).toBeGreaterThan(-1);
     expect(handler.indexOf(GUARD)).toBeGreaterThan(-1);
-    expect(handler.indexOf(GUARD)).toBeLessThan(undo);
+    expect(handler.indexOf(GUARD)).toBeLessThan(run);
     // Cmd+Z in the toolbar's Name field undid the last GRAPH edit and the
-    // field's own undo never ran. keepsNativeUndo (utils/isTypingTarget, unit
-    // tested there) leaves number fields and selects on graph undo.
-    expect(handler.indexOf('if (keepsNativeUndo(e.target)) return;')).toBeGreaterThan(-1);
-    expect(handler.indexOf('if (keepsNativeUndo(e.target)) return;')).toBeLessThan(handler.indexOf('e.preventDefault();'));
-    expect(src).toContain("import { keepsNativeUndo } from '@/utils/isTypingTarget';");
+    // field's own undo never ran; since 2026-12-15 the MOUSE decides whose
+    // undo it is (undoKeyGoesToField, unit tested in utils/isTypingTarget).
+    const field = 'if (undoKeyGoesToField(e.target, hoveredElement())) return;';
+    expect(handler.indexOf(field)).toBeGreaterThan(-1);
+    expect(handler.indexOf(field)).toBeLessThan(handler.indexOf('e.preventDefault();'));
+    // A CAPTURE listener that stops the press, or Monaco (still focused) also
+    // undoes its text while the graph steps back.
+    expect(handler.indexOf('e.stopPropagation();')).toBeLessThan(run);
+    // The 3D view's forwarded key passes the same dialog guard.
+    const fwd = src.slice(src.indexOf('const handleForwarded = (e: Event) => {'));
+    expect(fwd.indexOf(GUARD)).toBeGreaterThan(-1);
+    expect(fwd.indexOf(GUARD)).toBeLessThan(fwd.indexOf('runHistoryKey('));
   });
 });

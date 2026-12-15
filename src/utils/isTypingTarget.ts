@@ -169,3 +169,35 @@ export function keepsNativeUndo(target: EventTarget | TypingTargetLike | null | 
   if (el.role === 'spinbutton') return false;
   return String(el.tagName).toUpperCase() !== 'SELECT';
 }
+
+/** What `undoKeyGoesToField` reads beyond the walk: the DOM's own two methods. */
+export interface UndoTargetLike extends TypingTargetLike {
+  closest?(selector: string): UndoTargetLike | null;
+  contains?(other: unknown): boolean;
+}
+
+/**
+ * Whether Cmd/Ctrl+Z belongs to the focused FIELD's own text undo, given what
+ * the MOUSE is over (`hovered`, utils/hoveredElement.ts) — else it is the
+ * graph's (owner, 2026-12-15: "undo keys should work anywhere where the mouse
+ * is"). The focus alone used to decide, so a click in the code panel left
+ * Cmd+Z undoing its TEXT while the mouse was back over the canvas.
+ *
+ * The field keeps its undo only while the mouse is over its SURFACE: the whole
+ * code panel (`.code-editor`, tabs included) for Monaco's input, the field
+ * itself for every other one `keepsNativeUndo` names. Where the mouse is not
+ * known (it left the window) the focus decides, as before.
+ */
+export function undoKeyGoesToField(
+  target: EventTarget | UndoTargetLike | null | undefined,
+  hovered: unknown,
+): boolean {
+  const el = target as UndoTargetLike | null | undefined;
+  const panel = typeof el?.closest === 'function'
+    ? el.closest('.code-editor') ?? el.closest('.monaco-editor')
+    : null;
+  const surface = panel ?? (keepsNativeUndo(el) ? el : null);
+  if (!surface) return false;
+  if (hovered == null || typeof surface.contains !== 'function') return true;
+  return surface.contains(hovered);
+}

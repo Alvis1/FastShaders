@@ -28,7 +28,9 @@ import type { AppEdge, AppNode } from '@/types';
 import { generateEdgeId } from '@/utils/idGenerator';
 import { unwrapCollapsedGroupEdges, unwrapGroupsOnly } from '@/utils/edgeUtils';
 import { previewGraph, resolveNodePreview } from '@/utils/nodePreview';
-import { keepsNativeUndo } from '@/utils/isTypingTarget';
+import { undoKeyGoesToField } from '@/utils/isTypingTarget';
+import { hoveredElement, trackHoveredElement } from '@/utils/hoveredElement';
+import { UNDO_KEY_EVENT } from '@/engine/undoKeyForward';
 import { dropsCode } from '@/utils/codeDraft';
 import { programInReply } from '@/utils/replyProgram';
 import type { NodePreviewTarget } from '@/utils/nodePreview';
@@ -74,24 +76,12 @@ export function useSyncEngine() {
   // import's request is never skipped: its text is another document's.
   const lastSyncedCodeRef = useRef('');
 
-  // Undo / Redo keyboard shortcuts
+  // Undo / Redo keyboard shortcuts — the MOUSE decides whose undo it is
+  // (owner, 2026-12-15: "undo keys should work anywhere where the mouse is").
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod || e.key.toLowerCase() !== 'z') return;
-      // The graph is behind an open dialog: its keys are not the canvas's
-      // (the guard useKeyboardNav and NodeEditor's accelerators use). Measured
-      // 2026-10-11: Cmd+Z in the Feedback dialog's textarea undid the graph.
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      // A text field keeps its own native undo; a number field and a select
-      // keep graph undo (utils/isTypingTarget `keepsNativeUndo` says why).
-      if (keepsNativeUndo(e.target)) return;
-
-      const active = document.activeElement;
-      if (active?.closest('.monaco-editor')) return;
-
-      e.preventDefault();
-      if (e.shiftKey) {
+    trackHoveredElement();
+    const runHistoryKey = (redo: boolean) => {
+      if (redo) {
         useAppStore.getState().redo();
       } else {
         useAppStore.getState().undo();
@@ -99,8 +89,38 @@ export function useSyncEngine() {
       // Clear cached code so graph→code sync regenerates after undo/redo
       lastSyncedCodeRef.current = '';
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod || e.key.toLowerCase() !== 'z') return;
+      // The graph is behind an open dialog: its keys are not the canvas's
+      // (the guard useKeyboardNav and NodeEditor's accelerators use). Measured
+      // 2026-10-11: Cmd+Z in the Feedback dialog's textarea undid the graph.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      // A text field keeps its own native undo while the mouse is over it —
+      // the code panel's Monaco while the mouse is over the panel; a number
+      // field and a select keep graph undo (utils/isTypingTarget says why).
+      if (undoKeyGoesToField(e.target, hoveredElement())) return;
+
+      // A CAPTURE listener, stopped here: with the mouse off the code panel
+      // Monaco keeps the focus but must not also undo its text.
+      e.preventDefault();
+      e.stopPropagation();
+      runHistoryKey(e.shiftKey);
+    };
+    // The 3D view is a sandboxed frame: with the focus inside it (a click to
+    // orbit) its keys never reach this window, so its document forwards
+    // Cmd/Ctrl+Z (UNDO_KEY_SCRIPT) and ShaderPreview re-announces it here once
+    // it has checked the frame really holds the focus.
+    const handleForwarded = (e: Event) => {
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      runHistoryKey((e as CustomEvent<{ redo?: unknown }>).detail?.redo === true);
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener(UNDO_KEY_EVENT, handleForwarded);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener(UNDO_KEY_EVENT, handleForwarded);
+    };
   }, []);
 
   const prevNodesRef = useRef(nodes);

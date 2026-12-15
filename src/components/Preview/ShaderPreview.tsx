@@ -32,6 +32,7 @@ import {
   isTeapotGeometry,
   tslToPreviewHTML,
 } from '@/engine/tslToPreviewHTML';
+import { UNDO_KEY_EVENT, UNDO_KEY_MESSAGE } from '@/engine/undoKeyForward';
 import type { CameraPosition, FlyPose, FlySettings, GeometryType, LightingMode, PreviewOptions, PreviewStage } from '@/engine/tslToPreviewHTML';
 import {
   SUBDIVISION_DEFAULT,
@@ -1837,6 +1838,14 @@ export function ShaderPreview() {
       if (typeof data.hot === 'number') {
         if (data.hot !== hotGenRef.current) return;
         clearHotSwapWait();
+      }
+      if (data.type === UNDO_KEY_MESSAGE) {
+        // Cmd/Ctrl+Z pressed inside the 3D view (engine/undoKeyForward.ts).
+        // Forgeable, so only while the frame really HOLDS the focus — a key
+        // can only have been pressed there then — and the window too.
+        if (document.activeElement !== iframeRef.current || !document.hasFocus()) return;
+        window.dispatchEvent(new CustomEvent(UNDO_KEY_EVENT, { detail: { redo: (data as { redo?: unknown }).redo === true } }));
+        return;
       }
       if (data.type === SHADER_CLOCK_MESSAGE) {
         // When the shader's `time` was 0 (SHADER_CLOCK_SCRIPT): every editor
