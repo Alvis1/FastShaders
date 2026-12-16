@@ -367,6 +367,16 @@
   border-radius: var(--border-radius-sm);
   box-shadow: var(--shadow-float);
 }
+/* Under an embedding host's code alone the canvas is hidden (embed/embedPanes.ts),
+   and the note with it: NodeEditor draws it on the page then (a portal to the
+   body), at the top centre over the code pane. */
+.node-editor__import-note--over-code {
+  position: fixed;
+  left: 0;
+  right: 0;
+  max-width: calc(100% - 2 * var(--space-3));
+  z-index: var(--z-menu);
+}
 /* The note holds LINES (store `importNote`), one per thing an import did
    without asking; a single-line note looks exactly as it always did. */
 .node-editor__import-note-lines {

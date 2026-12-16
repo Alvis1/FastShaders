@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ReactFlow,
   Background,
@@ -127,7 +128,7 @@ import { isEdgeDisconnecting, setEdgeDisconnecting } from '@/utils/edgeDisconnec
 import { asOneHistoryEntry } from '@/utils/historyGesture';
 import { canMuteNode, detachEdges, isMutedNode } from '@/utils/nodeMute';
 import { isTypingTarget } from '@/utils/isTypingTarget';
-import { embedGraphHidden } from '@/embed/embedPanes';
+import { embedGraphHidden, subscribeEmbedPanes } from '@/embed/embedPanes';
 import { beginDragChrome } from '@/utils/dragChrome';
 import { bridgeEdgesAcrossDeletedNodes, unwrapCollapsedGroupEdges } from '@/utils/edgeUtils';
 import { parseCsv, COLUMN_WARN_THRESHOLD } from '@/utils/csvParser';
@@ -171,6 +172,11 @@ const FIT_VIEW_OPTIONS = { maxZoom: 1.5 } as const;
 
 /** Trailing window for persisting the viewport — the graph autosave's 300ms. */
 const VIEWPORT_SAVE_DEBOUNCE_MS = 300;
+
+/** `el` drawn on the page (the body) when `out`, else where it stands. */
+function portalIf(out: boolean, el: ReactElement) {
+  return out ? createPortal(el, document.body) : el;
+}
 
 /**
  * Takes the 3D preview's iframe out of hit-testing while a canvas gesture runs
@@ -983,6 +989,11 @@ export function NodeEditor() {
   // can post to it; structured LINES rather than a pre-rendered string, so it
   // re-renders in the active language.
   const importNote = useAppStore((s) => s.importNote);
+  // …which an embedding host's code alone (embed layout 'code') would hide with
+  // the canvas, while a file dropped on that code pane gets no other word of
+  // what it did (an Add parks its nodes in the graph under the code): drawn on
+  // the page then, over the code (embed/embedPanes.ts).
+  const graphHidden = useSyncExternalStore(subscribeEmbedPanes, embedGraphHidden, () => false);
   const [convertInfoOpen, setConvertInfoOpen] = useState(false);
   // Live in-progress stroke path, written imperatively by the draw-capture
   // handler (below) and rendered inside DrawingLayer's live opacity group.
@@ -4225,8 +4236,8 @@ export function NodeEditor() {
         {/* Import one-liner: what happened, a "?" for why, and a dismiss.
             Top-centre — the only free edge of the canvas (NEW is top-left,
             the cost pill top-right, the tool bar bottom-left). */}
-        {importNote && (
-          <div className="node-editor__import-note" role="status">
+        {importNote && portalIf(graphHidden,
+          <div className={`node-editor__import-note${graphHidden ? ' node-editor__import-note--over-code' : ''}`} role="status">
             <span className="node-editor__import-note-lines">
               {importNote.lines.map((line, i) => (
                 <span key={i}>{importNoteLineText(line, language)}</span>
@@ -4252,7 +4263,7 @@ export function NodeEditor() {
             >
               ✕
             </button>
-          </div>
+          </div>,
         )}
         <ImageConvertInfoModal open={convertInfoOpen} onClose={() => setConvertInfoOpen(false)} />
 

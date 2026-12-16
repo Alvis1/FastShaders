@@ -119,7 +119,8 @@ describe('the leaf', () => {
     // and X / Delete removed them, unseen (found 2026-12-16).
     const editor = read('../components/NodeEditor/NodeEditor.tsx');
     const nav = read('../components/NodeEditor/useKeyboardNav.ts');
-    for (const src of [editor, nav]) expect(src).toContain("import { embedGraphHidden } from '@/embed/embedPanes';");
+    expect(editor).toContain("import { embedGraphHidden, subscribeEmbedPanes } from '@/embed/embedPanes';");
+    expect(nav).toContain("import { embedGraphHidden } from '@/embed/embedPanes';");
     // the part of a handler before the first key it acts on
     const head = (src: string, start: string, end: string): string => {
       const from = src.indexOf(start);
@@ -133,6 +134,16 @@ describe('the leaf', () => {
     expect(head(editor, 'const onKey = (e: KeyboardEvent) => {\n      if (isTypingTarget(e.target)) return;', 'const constType')).toContain(GUARD);
     expect(head(nav, 'const onKeyDown = (e: KeyboardEvent) => {', 'const active = document.activeElement')).toContain(GUARD);
     expect(read('../utils/frameTicker.ts')).toMatch(/const graphHidden = embedGraphHidden\(\);[\s\S]*if \(graphHidden \|\| \(s\.el !== null && offscreen\.has\(s\.el\)\)\) s\.hidden\?\.\(t\);/);
+  });
+
+  it('the import note, all a file dropped on the code pane is told, is drawn on the page while the graph is hidden', () => {
+    // Under the code alone the note stood in the hidden canvas: a drop's Add parked its nodes in
+    // the graph and nothing on screen said so (found 2026-12-16).
+    const editor = read('../components/NodeEditor/NodeEditor.tsx');
+    expect(editor).toContain('const graphHidden = useSyncExternalStore(subscribeEmbedPanes, embedGraphHidden, () => false);');
+    expect(editor).toMatch(/function portalIf\(out: boolean, el: ReactElement\) \{\s*return out \? createPortal\(el, document\.body\) : el;/);
+    expect(editor).toContain("{importNote && portalIf(graphHidden,\n          <div className={`node-editor__import-note${graphHidden ? ' node-editor__import-note--over-code' : ''}`} role=\"status\">");
+    expect(read('../components/NodeEditor/NodeEditor.css')).toMatch(/\.node-editor__import-note--over-code \{[^}]*position: fixed;[^}]*z-index: var\(--z-menu\);/);
   });
 
   it('tells its listeners of a change only', () => {
