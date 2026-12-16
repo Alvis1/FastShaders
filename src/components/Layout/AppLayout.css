@@ -101,6 +101,30 @@
 .app-layout--embed:not(.app-layout--embed-code) > div > .split-pane__divider {
   display: none;
 }
+/* Code alone (protocol 5, layout 'code'): the canvas keeps its size (a graph
+   opened meanwhile is fitted to a real view) but is hidden and takes no press,
+   and the code pane lies over the whole page. */
+.app-layout--embed-code-only > div > .split-pane__divider {
+  display: none;
+}
+/* `!important` and every descendant: React Flow writes an inline `visibility:
+   visible` on each node it has measured, which beats an inherited hidden; so
+   the cards would stay painted (seen before Monaco arrives) and focusable.
+   Hidden, nothing in the canvas is pressed or focused either. */
+.app-layout--embed-code-only .app-layout__left,
+.app-layout--embed-code-only .app-layout__left * {
+  visibility: hidden !important;
+}
+/* The host's code pane is a plate of its own (the embedded page is
+   see-through), also before the lazy code editor arrives. */
+.app-layout__code-panel--embed {
+  background: var(--bg-panel);
+}
+.app-layout--embed-code-only .app-layout__code-panel--embed {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
 /* The Output node's socket is the anchor of a wire to a preview that is not here. */
 .app-layout--embed .output-node__preview-socket {
   display: none;

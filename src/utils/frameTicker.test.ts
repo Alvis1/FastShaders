@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { subscribeFrames, FRAME_TICK_HZ } from './frameTicker';
 import { appTime } from './appClock';
+import { setEmbedLayout } from '@/embed/embedPanes';
 
 /**
  * The shared frame ticker behind every decorative canvas surface. The node
@@ -159,6 +160,26 @@ describe('frameTicker — off-screen and hidden subscribers are skipped', () => 
     report(card, true);
     step(300);
     expect(ticks).toEqual([appTime(0), appTime(300)]);
+  });
+
+  it('an embedding host\'s Code alone hides the graph: every surface is skipped, on screen or not, until it shows again', () => {
+    const card = el('card');
+    const ticks: string[] = [];
+    const hidden: number[] = [];
+    sub(card, () => ticks.push('card'), { onHidden: (t) => hidden.push(t) });
+    sub(null, () => ticks.push('null'));
+    try {
+      setEmbedLayout('code');
+      step(0);
+      step(100);
+      expect(ticks).toEqual([]);
+      expect(hidden).toEqual([appTime(0), appTime(100)]);
+      setEmbedLayout('both');
+      step(200);
+      expect(ticks).toEqual(['card', 'null']);
+    } finally {
+      setEmbedLayout('graph');
+    }
   });
 
   it('one element hidden does not stop another', () => {

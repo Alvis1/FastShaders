@@ -30,14 +30,15 @@ describe('the embedded document', () => {
     expect(src).not.toMatch(/^\s*import\s/m);
   });
 
-  it('speaks protocol 4, and says what 4 adds over 3 and 3 over 2 where hosts read the number', () => {
+  it('speaks protocol 5, and says what 5 adds over 4, 4 over 3 and 3 over 2 where hosts read the number', () => {
     // A host decides on this number whether the editor takes a look and a
     // rename, whether its canvas can be seen through (3), and whether it shows
-    // a code pane and switches its libraries (4).
-    expect(EMBED_PROTOCOL).toBe(4);
+    // a code pane and switches its libraries (4), and whether it shows the
+    // code pane alone (5).
+    expect(EMBED_PROTOCOL).toBe(5);
     const src = readFileSync(fileURLToPath(new URL('./embedDocument.ts', import.meta.url)), 'utf8');
     const doc = src.slice(src.lastIndexOf('/**', src.indexOf('export const EMBED_PROTOCOL')), src.indexOf('export const EMBED_PROTOCOL'));
-    for (const claim of ['2: every message names its document', '3 adds, over 2', '`superwxr:appearance`', '`superwxr:rename`', 'arrival order', 'fresh undo history', 'own `ui` block', '`superwxr:open-failed` (with `retry`)', '4 adds, over 3: `superwxr:settings`', 'TSL code pane']) {
+    for (const claim of ['2: every message names its document', '3 adds, over 2', '`superwxr:appearance`', '`superwxr:rename`', 'arrival order', 'fresh undo history', 'own `ui` block', '`superwxr:open-failed` (with `retry`)', '4 adds, over 3: `superwxr:settings`', 'TSL code pane', '5 adds, over 4: `layout` in `superwxr:settings`']) {
       expect(doc, claim).toContain(claim);
     }
   });

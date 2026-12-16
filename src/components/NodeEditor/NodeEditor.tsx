@@ -127,6 +127,7 @@ import { isEdgeDisconnecting, setEdgeDisconnecting } from '@/utils/edgeDisconnec
 import { asOneHistoryEntry } from '@/utils/historyGesture';
 import { canMuteNode, detachEdges, isMutedNode } from '@/utils/nodeMute';
 import { isTypingTarget } from '@/utils/isTypingTarget';
+import { embedGraphHidden } from '@/embed/embedPanes';
 import { beginDragChrome } from '@/utils/dragChrome';
 import { bridgeEdgesAcrossDeletedNodes, unwrapCollapsedGroupEdges } from '@/utils/edgeUtils';
 import { parseCsv, COLUMN_WARN_THRESHOLD } from '@/utils/csvParser';
@@ -1482,6 +1483,10 @@ export function NodeEditor() {
       // panel div, so with one open Cmd+D duplicated and Backspace deleted the
       // selection behind it (measured 2026-10-11).
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      // …nor a graph an embedding host hides under its code (layout 'code',
+      // embed/embedPanes.ts): with the focus on a button or the page there,
+      // X / Delete / M / Cmd+D would act on a selection nobody can see.
+      if (embedGraphHidden()) return;
 
       // Esc leaves draw mode (before any accelerator).
       if (e.key === 'Escape' && useAppStore.getState().drawToolActive) {
@@ -3319,6 +3324,9 @@ export function NodeEditor() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTypingTarget(e.target)) return;
+      // A graph an embedding host hides under its code (layout 'code') takes no
+      // key: A would select, and Space open the Add menu over, what is not seen.
+      if (embedGraphHidden()) return;
       // An ALLOW-list: the press must land on the canvas or nowhere (body).
       // In Chromium Monaco types through a div carrying an EditContext, which
       // the typing guard did not know until 2026-10-11, so these keys leaked

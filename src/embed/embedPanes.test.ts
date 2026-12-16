@@ -28,9 +28,13 @@ import {
   clampEmbedCodeSplit,
   embedCodeShown,
   embedCodeSplit,
+  embedGraphHidden,
+  embedLayout,
   hostSettings,
   setEmbedCodeShown,
+  setEmbedLayout,
   subscribeEmbedPanes,
+  type EmbedLayout,
 } from './embedPanes';
 
 const read = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
@@ -70,6 +74,65 @@ describe('the leaf', () => {
     expect(hostSettings(hostile, IDS)).toEqual({ libraries: {} });
     // inherited keys are not the message's own
     expect(hostSettings({ libraries: Object.create({ texture: true }) }, IDS)).toEqual({ libraries: {} });
+  });
+
+  it('takes a layout only as one of the three, beside protocol 4\'s code', () => {
+    expect(hostSettings({ layout: 'code' }, IDS)).toEqual({ layout: 'code', libraries: {} });
+    expect(hostSettings({ layout: 'both', code: false }, IDS)).toEqual({ layout: 'both', code: false, libraries: {} });
+    for (const junk of ['Code', 'all', '', 1, true, null, {}, ['code'], 'toString', '__proto__']) {
+      expect(hostSettings({ layout: junk }, IDS), String(junk)).toEqual({ libraries: {} });
+    }
+  });
+
+  it('has three layouts, the canvas alone until asked, and protocol 4\'s switch is both or graph', () => {
+    expect(embedLayout()).toBe('graph');
+    expect(embedCodeShown()).toBe(false);
+    try {
+      setEmbedLayout('code');
+      expect(embedLayout()).toBe('code');
+      expect(embedCodeShown()).toBe(true);
+      setEmbedLayout('nonsense' as EmbedLayout);
+      expect(embedLayout()).toBe('code'); // junk is no layout
+      setEmbedCodeShown(true);
+      expect(embedLayout()).toBe('both');
+      setEmbedCodeShown(false);
+      expect(embedLayout()).toBe('graph');
+    } finally {
+      setEmbedLayout('graph');
+    }
+  });
+
+  it('calls the graph hidden under the code alone, never in the other layouts', () => {
+    try {
+      expect(embedGraphHidden()).toBe(false);
+      setEmbedLayout('both');
+      expect(embedGraphHidden()).toBe(false);
+      setEmbedLayout('code');
+      expect(embedGraphHidden()).toBe(true);
+    } finally {
+      setEmbedLayout('graph');
+    }
+  });
+
+  it('a graph hidden under the code takes no key: the accelerators, the bare canvas keys and the keyboard walk ask first', () => {
+    // Under the code alone the focus sits on a button or the page, where A selected every node
+    // and X / Delete removed them, unseen (found 2026-12-16).
+    const editor = read('../components/NodeEditor/NodeEditor.tsx');
+    const nav = read('../components/NodeEditor/useKeyboardNav.ts');
+    for (const src of [editor, nav]) expect(src).toContain("import { embedGraphHidden } from '@/embed/embedPanes';");
+    // the part of a handler before the first key it acts on
+    const head = (src: string, start: string, end: string): string => {
+      const from = src.indexOf(start);
+      expect(from, start).toBeGreaterThan(-1);
+      const to = src.indexOf(end, from);
+      expect(to, end).toBeGreaterThan(from);
+      return src.slice(from, to);
+    };
+    const GUARD = 'if (embedGraphHidden()) return;';
+    expect(head(editor, 'const handler = (e: KeyboardEvent) => {', "if (e.key === 'Escape'")).toContain(GUARD);
+    expect(head(editor, 'const onKey = (e: KeyboardEvent) => {\n      if (isTypingTarget(e.target)) return;', 'const constType')).toContain(GUARD);
+    expect(head(nav, 'const onKeyDown = (e: KeyboardEvent) => {', 'const active = document.activeElement')).toContain(GUARD);
+    expect(read('../utils/frameTicker.ts')).toMatch(/const graphHidden = embedGraphHidden\(\);[\s\S]*if \(graphHidden \|\| \(s\.el !== null && offscreen\.has\(s\.el\)\)\) s\.hidden\?\.\(t\);/);
   });
 
   it('tells its listeners of a change only', () => {
@@ -153,8 +216,8 @@ describe('the bridge', () => {
     useAppStore.setState({ optionalCategories: before });
   });
 
-  it('says protocol 4 and posts no settings unasked', () => {
-    expect(posts[0]).toEqual({ type: 'superwxr:ready', protocol: 4 });
+  it('says protocol 5 and posts no settings unasked', () => {
+    expect(posts[0]).toEqual({ type: 'superwxr:ready', protocol: 5 });
     expect(answers()).toEqual([]);
   });
 
@@ -165,13 +228,26 @@ describe('the bridge', () => {
     expect(stored[OPTIONAL_CATEGORY_KEYS.presets2]).toBe('1');
     expect(stored[OPTIONAL_CATEGORY_KEYS.texture]).toBe('1');
     expect(stored[OPTIONAL_CATEGORY_KEYS.sdf]).toBeUndefined(); // never written: it did not change
-    expect(answers()).toEqual([{ type: 'superwxr:settings', code: true, libraries: { texture: true, sdf: false, presets2: true } }]);
+    expect(answers()).toEqual([{ type: 'superwxr:settings', code: true, layout: 'both', libraries: { texture: true, sdf: false, presets2: true } }]);
 
     send({ type: 'superwxr:settings', code: false, libraries: { texture: false } });
     expect(embedCodeShown()).toBe(false);
     expect(useAppStore.getState().optionalCategories.texture).toBe(false);
     expect(stored[OPTIONAL_CATEGORY_KEYS.texture]).not.toBe('1');
-    expect(answers()[answers().length - 1]).toEqual({ type: 'superwxr:settings', code: false, libraries: { texture: false, sdf: false, presets2: true } });
+    expect(answers()[answers().length - 1]).toEqual({ type: 'superwxr:settings', code: false, layout: 'graph', libraries: { texture: false, sdf: false, presets2: true } });
+  });
+
+  it('takes a layout (protocol 5), which wins over code beside it, and answers with both words', () => {
+    send({ type: 'superwxr:settings', layout: 'code' });
+    expect(embedLayout()).toBe('code');
+    expect(answers()[answers().length - 1]).toEqual({ type: 'superwxr:settings', code: true, layout: 'code', libraries: { texture: false, sdf: false, presets2: false } });
+    send({ type: 'superwxr:settings', layout: 'graph', code: true });
+    expect(embedLayout()).toBe('graph');
+    send({ type: 'superwxr:settings', layout: 'both' });
+    expect(embedLayout()).toBe('both');
+    send({ type: 'superwxr:settings', layout: 'sideways' }); // junk: unchanged, answered
+    expect(embedLayout()).toBe('both');
+    expect(answers()[answers().length - 1]).toMatchObject({ code: true, layout: 'both' });
   });
 
   it('an empty or junk settings message changes nothing and is answered with what is shown', () => {
@@ -182,7 +258,7 @@ describe('the bridge', () => {
     expect(useAppStore.getState().optionalCategories).toEqual({ texture: false, sdf: false, presets2: false });
     expect(Object.keys(stored)).toEqual([]);
     expect(answers()).toHaveLength(3);
-    for (const a of answers()) expect(a).toEqual({ type: 'superwxr:settings', code: false, libraries: { texture: false, sdf: false, presets2: false } });
+    for (const a of answers()) expect(a).toEqual({ type: 'superwxr:settings', code: false, layout: 'graph', libraries: { texture: false, sdf: false, presets2: false } });
   });
 
   it('a message from another origin is ignored', () => {

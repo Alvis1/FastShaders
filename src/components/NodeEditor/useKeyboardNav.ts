@@ -11,6 +11,7 @@ import {
   type PaneDef,
 } from './keyboardNav';
 import { isTypingTarget } from '@/utils/isTypingTarget';
+import { embedGraphHidden } from '@/embed/embedPanes';
 import { nodeEl } from './nodeElement';
 
 /**
@@ -167,6 +168,9 @@ export function useKeyboardNav({ drawToolActive }: Options): void {
       if (isTyping(e.target)) return;
       // Every aria-modal dialog in the app renders only while open.
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      // A graph an embedding host hides under its code (layout 'code',
+      // embed/embedPanes.ts) is neither walked nor moved.
+      if (embedGraphHidden()) return;
 
       const active = document.activeElement as HTMLElement | null;
 

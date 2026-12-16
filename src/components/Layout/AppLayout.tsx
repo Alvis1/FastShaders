@@ -15,9 +15,10 @@ import { EMBED_ROOT_CLASS } from '@/embed/embedLook';
 import {
   EMBED_CODE_SPLIT_KEY,
   clampEmbedCodeSplit,
-  embedCodeShown,
   embedCodeSplit,
+  embedLayout,
   subscribeEmbedPanes,
+  type EmbedLayout,
 } from '@/embed/embedPanes';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import './AppLayout.css';
@@ -156,21 +157,28 @@ export function AppLayout() {
  * side while the host shows it. The split is mounted either way, its left
  * pane always the same element, so showing or hiding the code never remounts
  * the canvas; hidden, the canvas takes the whole width and the seam goes
- * (AppLayout.css). The code pane keeps its own opaque plate over the host.
+ * (AppLayout.css). Code alone (protocol 5, 'code'): the canvas keeps the
+ * whole width, hidden, and the code pane lies over the whole page. The code
+ * pane keeps its own opaque plate over the host.
  */
-const embedCodeHidden = () => false;
+const embedGraphOnly = (): EmbedLayout => 'graph';
 function EmbeddedLayout() {
   useLayoutEffect(() => {
     const root = document.documentElement;
     root.classList.add(EMBED_ROOT_CLASS);
     return () => root.classList.remove(EMBED_ROOT_CLASS);
   }, []);
-  const code = useSyncExternalStore(subscribeEmbedPanes, embedCodeShown, embedCodeHidden);
+  const layout = useSyncExternalStore(subscribeEmbedPanes, embedLayout, embedGraphOnly);
+  const code = layout !== 'graph';
+  const only = layout === 'code';
   const [split, setSplit] = usePersistedState(EMBED_CODE_SPLIT_KEY, embedCodeSplit, { debounceMs: 200 });
+  const className = `app-layout app-layout--embed${code ? ' app-layout--embed-code' : ''}${only ? ' app-layout--embed-code-only' : ''}`;
   return (
-    <div className={code ? 'app-layout app-layout--embed app-layout--embed-code' : 'app-layout app-layout--embed'}>
+    <div className={className}>
       <SplitPane
-        ratio={code ? split : 1}
+        // Code alone: the canvas keeps the whole width under the code pane
+        // (AppLayout.css), so a graph opened meanwhile is fitted to a real view.
+        ratio={code && !only ? split : 1}
         onRatioChange={setSplit}
         clamp={clampEmbedCodeSplit}
         left={CANVAS_PANE}

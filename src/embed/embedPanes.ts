@@ -2,10 +2,15 @@
  * What an EMBEDDED FastShaders shows beside its canvas, as the host asks for it
  * (`superwxr:settings`, protocol 4, embed/EmbedBridge.tsx):
  *
- *   - `code`: the TSL code pane (the full app's CodeEditor) to the right of the
- *     canvas, or none. Off until the host shows it. The split stays MOUNTED
- *     either way (AppLayout.tsx): switching the pane never remounts the canvas,
- *     whose React Flow view and selection would be lost.
+ *   - `layout` (protocol 5): 'graph' (the canvas alone), 'both' (the TSL code
+ *     pane, the full app's CodeEditor, to the right of the canvas) or 'code'
+ *     (the code pane over the whole page, the canvas kept at its size but
+ *     hidden under it, so a graph opened meanwhile is fitted to a real view).
+ *     'graph' until the host says otherwise. The split stays MOUNTED in every
+ *     layout (AppLayout.tsx): a change never remounts the canvas, whose React
+ *     Flow view and selection would be lost.
+ *   - `code` (protocol 4): the older word for it, true for 'both' and false
+ *     for 'graph'; a `layout` given beside it wins.
  *   - `libraries`: the palette's optional categories (Textures, SDF, Presets 2:
  *     registry/optionalCategories.ts), which the full app switches from its
  *     toolbar's right-click list — a toolbar the embed does not show. The
@@ -21,19 +26,45 @@
  * its rules are unit-tested here (embedPanes.test.ts).
  */
 
-let codeShown = false;
+/** What the embed shows: the canvas, the code pane, or both side by side. */
+export type EmbedLayout = 'graph' | 'code' | 'both';
+
+/** Every layout a host may ask for. */
+export const EMBED_LAYOUTS: readonly EmbedLayout[] = ['graph', 'code', 'both'];
+
+let layout: EmbedLayout = 'graph';
 const listeners = new Set<() => void>();
 
-/** Whether the code pane is shown. */
-export function embedCodeShown(): boolean {
-  return codeShown;
+/** The layout shown now. */
+export function embedLayout(): EmbedLayout {
+  return layout;
 }
 
-/** Show or hide the code pane; listeners hear only a change. */
-export function setEmbedCodeShown(on: boolean): void {
-  if (on === codeShown) return;
-  codeShown = on;
+/** Show another layout; listeners hear only a change. */
+export function setEmbedLayout(next: EmbedLayout): void {
+  if (next === layout || !EMBED_LAYOUTS.includes(next)) return;
+  layout = next;
   for (const listener of [...listeners]) listener();
+}
+
+/** Whether the code pane is shown (in 'both' or 'code'). */
+export function embedCodeShown(): boolean {
+  return layout !== 'graph';
+}
+
+/**
+ * Whether the graph is out of sight under the code ('code'): its keys stand down
+ * (NodeEditor's accelerators and bare canvas keys, useKeyboardNav), so nothing
+ * selects, deletes or moves what nobody can see, and the shared frame loop
+ * (utils/frameTicker) writes none of its surfaces. Never outside an embed.
+ */
+export function embedGraphHidden(): boolean {
+  return layout === 'code';
+}
+
+/** Protocol 4's switch: the code pane beside the canvas ('both'), or none ('graph'). */
+export function setEmbedCodeShown(on: boolean): void {
+  setEmbedLayout(on ? 'both' : 'graph');
 }
 
 /** `useSyncExternalStore`'s subscribe: returns the unsubscribe. */
@@ -83,20 +114,22 @@ export function clampEmbedCodeSplit(ratio: number, spanPx: number): number {
 
 /** What a `superwxr:settings` asks for, each field only when it is given and well formed. */
 export interface HostSettings {
+  layout?: EmbedLayout;
   code?: boolean;
   libraries: Partial<Record<string, boolean>>;
 }
 
 /**
- * A host's `superwxr:settings`, read field by field: `code` a boolean or
- * nothing; `libraries` a plain object whose keys among `ids` (the optional
+ * A host's `superwxr:settings`, read field by field: `layout` one of
+ * EMBED_LAYOUTS or nothing; `code` a boolean or nothing; `libraries` a plain object whose keys among `ids` (the optional
  * categories) with a boolean are taken, every other key ignored, so a host
  * cannot reach a key outside that list or a prototype.
  */
 export function hostSettings(raw: unknown, ids: readonly string[]): HostSettings {
   const out: HostSettings = { libraries: {} };
   if (!raw || typeof raw !== 'object') return out;
-  const data = raw as { code?: unknown; libraries?: unknown };
+  const data = raw as { layout?: unknown; code?: unknown; libraries?: unknown };
+  if (typeof data.layout === 'string' && (EMBED_LAYOUTS as readonly string[]).includes(data.layout)) out.layout = data.layout as EmbedLayout;
   if (typeof data.code === 'boolean') out.code = data.code;
   const libs = data.libraries;
   if (libs && typeof libs === 'object' && !Array.isArray(libs)) {

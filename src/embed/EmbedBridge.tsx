@@ -36,16 +36,22 @@
  *          the host's theme back. `canvasOpacity` (0–1) is how much of the
  *          canvas backdrop covers the host's view, which the page lets show
  *          through (embed/embedLook.ts); opaque until the host sends it.
- *   in   { type: 'superwxr:settings', code?: boolean,
+ *   in   { type: 'superwxr:settings', layout?: 'graph' | 'code' | 'both',    (5)
+ *          code?: boolean,
  *          libraries?: { texture?: boolean, sdf?: boolean, presets2?: boolean } }  (4)
  *        — what the editor shows besides its canvas, applied at once, each
- *          field on its own and only when it is a boolean (embed/embedPanes.ts
- *          `hostSettings`): `code` the TSL code pane to the canvas's right
- *          (off until the host shows it; the canvas never remounts for it),
+ *          field on its own and only when well formed (a boolean; `layout` one
+ *          of the three: embed/embedPanes.ts `hostSettings`): `layout` the
+ *          canvas alone, the TSL code pane to its right ('both') or the code
+ *          pane over the whole page ('code', where the graph under it takes no
+ *          key and draws no frame: `embedGraphHidden`),
+ *          `code` protocol 4's word for 'both' (true) or 'graph' (false), a
+ *          `layout` beside it winning (the canvas alone until the host says
+ *          otherwise; it never remounts for a change),
  *          `libraries` the optional categories the full app switches from its
  *          toolbar's right-click list (the store's own switches and keys).
  *          Answered with `superwxr:settings` out, even when it changed nothing.
- *   out  { type: 'superwxr:ready', protocol: 4 }
+ *   out  { type: 'superwxr:ready', protocol: 5 }
  *        — posted once the bridge listens.
  *   out  { type: 'superwxr:module', module: string, name: string, id, replaced? }
  *        — the settled EXPORT module (images inlined, project block appended):
@@ -64,7 +70,7 @@
  *          name over 120 characters, a device this browser does not have.)
  *   out  { type: 'superwxr:export', kind, fileName, mime, bytes, id }
  *        — what downloadShader would have downloaded (exportShader.ts).
- *   out  { type: 'superwxr:settings', code: boolean,
+ *   out  { type: 'superwxr:settings', code: boolean, layout,             (layout: 5)
  *          libraries: { texture: boolean, sdf: boolean, presets2: boolean } }  (4)
  *        — the answer to every `superwxr:settings` in: what is shown now.
  *          Never posted unasked.
@@ -92,7 +98,8 @@
  *          because a file was opened inside the editor meanwhile leaves that
  *          file the document, under the id minted for it (`replaced: null`).
  *
- * Protocol 4 adds, over 3: settings, in and out (the code pane and the
+ * Protocol 5 adds, over 4: the layout, with the code pane over the whole
+ * page. Protocol 4 adds, over 3: settings, in and out (the code pane and the
  * libraries). Protocol 3 adds, over 2: appearance and rename, the transparent page, the
  * fresh history of a host open, the host's theme kept, the document's own
  * `ui` and `preview` blocks sent back, the order below, a bare module that is
@@ -161,7 +168,7 @@ import {
   openFailedReason,
 } from './embedDocument';
 import { EMBED_CANVAS_ALPHA_VAR, embedCanvasAlpha, hostTheme } from './embedLook';
-import { embedCodeShown, hostSettings, setEmbedCodeShown } from './embedPanes';
+import { embedCodeShown, embedLayout, hostSettings, setEmbedCodeShown, setEmbedLayout } from './embedPanes';
 
 /** The preview's own settle delay (PREVIEW_REBUILD_DEBOUNCE_MS) plus a margin. */
 const SETTLE_MS = 300;
@@ -551,13 +558,14 @@ export function EmbedBridge() {
     };
 
     /**
-     * `superwxr:settings`, at once: the code pane and each library switch the
-     * host gave (only a boolean counts), then what is shown now, posted back.
+     * `superwxr:settings`, at once: the layout (or protocol 4's code pane) and
+     * each library switch the host gave (only a well-formed value counts), then what is shown now, posted back.
      * A switch is written only when it differs (setOptionalCategory stores it).
      */
     const settings = (data: HostMessage) => {
       const want = hostSettings(data, OPTIONAL_CATEGORIES);
-      if (want.code !== undefined) setEmbedCodeShown(want.code);
+      if (want.layout !== undefined) setEmbedLayout(want.layout);
+      else if (want.code !== undefined) setEmbedCodeShown(want.code);
       for (const id of OPTIONAL_CATEGORIES) {
         const on = want.libraries[id];
         if (on === undefined) continue;
@@ -568,6 +576,7 @@ export function EmbedBridge() {
       post({
         type: 'superwxr:settings',
         code: embedCodeShown(),
+        layout: embedLayout(),
         libraries: Object.fromEntries(OPTIONAL_CATEGORIES.map((id) => [id, libraries[id] === true])),
       });
     };

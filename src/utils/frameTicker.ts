@@ -1,4 +1,5 @@
 import { appTime } from './appClock';
+import { embedGraphHidden } from '@/embed/embedPanes';
 
 /**
  * ONE frame loop for every decorative canvas surface — the live edge-value
@@ -32,6 +33,11 @@ import { appTime } from './appClock';
  * Every subscriber receives `appTime(ts)` of the frame it runs on (the ONE
  * clock rule), so all surfaces evaluate one t per tick and share
  * cpuEvaluator's per-time cache bucket.
+ *
+ * An embedding host's Code alone (embed/embedPanes.ts, layout 'code') hides
+ * the whole graph under its code pane, and every surface here is the graph's:
+ * then all are skipped (`onHidden`), since an IntersectionObserver still calls
+ * a covered card on screen.
  *
  * The loop exists only while something is subscribed, and the observer only
  * while something is observed. The 3D preview's Sound pump drives the SHADER,
@@ -82,9 +88,10 @@ function frame(ts: number): void {
   if (ts - lastTick < FRAME_TICK_MS - SLACK_MS) return;
   lastTick = ts;
   const t = appTime(ts);
+  const graphHidden = embedGraphHidden();
   for (const s of subs) {
     try {
-      if (s.el !== null && offscreen.has(s.el)) s.hidden?.(t);
+      if (graphHidden || (s.el !== null && offscreen.has(s.el))) s.hidden?.(t);
       else s.tick(t);
     } catch (err) {
       // One broken surface must not freeze every other one on the canvas.

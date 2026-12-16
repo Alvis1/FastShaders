@@ -70,6 +70,16 @@ describe('embed mode', () => {
     // protocol 4: the code pane is the split's right side only while the host shows it, and the
     // canvas is the same left pane either way (embedPanes.test.ts mounts it)
     expect(embedded).toMatch(/left=\{CANVAS_PANE\}\s*right=\{code \? EMBED_CODE_PANE : null\}/);
+    // protocol 5: code alone keeps the canvas at the whole width (hidden under the code pane by
+    // AppLayout.css), so a graph opened meanwhile is fitted to a real view, never a zero-wide one
+    expect(embedded).toMatch(/ratio=\{code && !only \? split : 1\}/);
+    expect(embedded).toMatch(/app-layout--embed-code-only/);
+    const css = read('../components/Layout/AppLayout.css');
+    // every descendant, !important: React Flow writes `visibility: visible` inline on each node it measured
+    expect(css).toMatch(/\.app-layout--embed-code-only \.app-layout__left,\s*\.app-layout--embed-code-only \.app-layout__left \* \{\s*visibility: hidden !important;/);
+    // the code pane is a plate of its own over the see-through page, also before the lazy editor arrives
+    expect(css).toMatch(/\.app-layout__code-panel--embed \{\s*background: var\(--bg-panel\);/);
+    expect(css).toMatch(/\.app-layout--embed-code-only \.app-layout__code-panel--embed \{\s*position: absolute;\s*inset: 0;/);
     expect(read('../App.tsx')).toMatch(/introVia && !desktopBooting && !isEmbedMode\(\) && \(/);
   });
 
@@ -188,7 +198,7 @@ describe('protocol 3', () => {
       "{ type: 'superwxr:rename', name: string, id?: string }",
       "{ type: 'superwxr:appearance', theme?: 'dark' | 'light',",
       'canvasOpacity?: number }',
-      "{ type: 'superwxr:ready', protocol: 4 }",
+      "{ type: 'superwxr:ready', protocol: 5 }",
       "{ type: 'superwxr:module', module: string, name: string, id, replaced? }",
       "{ type: 'superwxr:export', kind, fileName, mime, bytes, id }",
       "{ type: 'superwxr:open-failed', id, reason, retry }",

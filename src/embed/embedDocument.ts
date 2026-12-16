@@ -44,9 +44,11 @@
  * (EmbedBridge.tsx has the list). 4 adds, over 3: `superwxr:settings`, in
  * and out — the TSL code pane beside the canvas, and the optional libraries
  * (Textures, SDF, Presets 2) the full app switches from its toolbar
- * (embed/embedPanes.ts).
+ * (embed/embedPanes.ts). 5 adds, over 4: `layout` in `superwxr:settings`,
+ * in and out — the canvas alone, the code pane beside it, or the code pane
+ * alone over the whole page.
  */
-export const EMBED_PROTOCOL = 4;
+export const EMBED_PROTOCOL = 5;
 
 /** A host id is echoed on every message, so it is bounded like the name is. */
 export const EMBED_ID_MAX = 200;
