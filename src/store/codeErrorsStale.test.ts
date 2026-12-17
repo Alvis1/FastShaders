@@ -11,9 +11,23 @@ import { useAppStore, cancelPendingGraphSave } from './useAppStore';
 import type { ParseError } from '@/types';
 
 describe("a 'graph' code write and the panel's errors", () => {
+  // Every field a 'graph' write reads is reset, `codeDraft` above all: a text
+  // kept by another file's Apply (store/codeDraft.test.ts shares this worker's
+  // store under `isolate: false`) ENDS on this file's first write and takes
+  // the warnings with it — "the SAME array" then read [] by file order.
   beforeEach(() => {
     cancelPendingGraphSave();
-    useAppStore.setState({ code: '', previewCode: '', codeErrors: [], codeEmitted: null, codeNodeSpans: null, syncSource: 'graph' });
+    useAppStore.setState({
+      code: '',
+      previewCode: '',
+      codeErrors: [],
+      codeEmitted: null,
+      codeNames: null,
+      codeScopes: [],
+      codeNodeSpans: null,
+      codeDraft: null,
+      syncSource: 'graph',
+    });
   });
 
   const blocking: ParseError = { message: 'Unexpected token (10:39)', line: 10 };

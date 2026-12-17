@@ -49,7 +49,12 @@ describe('a kept text', () => {
       ...HISTORY_IDLE,
     });
   });
-  afterEach(() => cancelPendingGraphSave());
+  // No kept text outlives this file: the next file in the worker shares the
+  // store, and its first 'graph' write would end the hold and drop its errors.
+  afterEach(() => {
+    cancelPendingGraphSave();
+    useAppStore.setState({ codeDraft: null, codeErrors: [] });
+  });
 
   it('is what the panel shows, while the store\'s code and the preview are the GRAPH\'s', () => {
     applyDropping();
