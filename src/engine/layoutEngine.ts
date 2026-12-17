@@ -344,6 +344,43 @@ export function wireInversions(
 }
 
 /**
+ * The layout's tie-break between two node ids: their order with every run of
+ * digits read as a NUMBER, so ids come in the order they were minted.
+ *
+ * A generated id is `node_<ms>_<counter>` (utils/idGenerator.ts), and the
+ * counter is shared by the whole page. Compared as plain strings, `node_T_100`
+ * comes before `node_T_99`, so a graph whose ids crossed 99 → 100 (or 999 →
+ * 1000) while one parse minted them was laid out differently: how many nodes
+ * the session had made before decided where a dropped preset's nodes landed.
+ * MEASURED 2026-12-16: 27 of the 46 built-in presets and textures moved, and
+ * codeGroupBuilder.test.ts failed in CI whenever the files before it in its
+ * worker had brought the counter near a power of ten. Where the digit runs
+ * are the same length this is exactly the plain string order, so no other
+ * layout moves.
+ */
+export function compareLayoutIds(a: string, b: string): number {
+  if (a === b) return 0;
+  // Split on digit runs: the odd places are digits, the even ones (possibly
+  // empty) everything between, in both strings alike.
+  const pa = a.split(/(\d+)/);
+  const pb = b.split(/(\d+)/);
+  const n = Math.min(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const x = pa[i];
+    const y = pb[i];
+    if (x === y) continue;
+    if (i % 2 === 1) {
+      const xs = x.replace(/^0+/, '');
+      const ys = y.replace(/^0+/, '');
+      if (xs.length !== ys.length) return xs.length - ys.length;
+      if (xs !== ys) return xs < ys ? -1 : 1;
+    }
+    return x < y ? -1 : 1;
+  }
+  return pa.length - pb.length;
+}
+
+/**
  * Auto-layout a graph left-to-right, keeping its TOP EDGE horizontal: it finds
  * the longest path through the graph (the visual "spine") and lays every node on
  * that path along one shared top baseline, so following the flow left-to-right
@@ -432,7 +469,7 @@ export function autoLayout(
     return ka - kb;
   };
   for (const rank of ranks) {
-    rank.sort((a, b) => cmpOrder(a, b) || dagreY.get(a)! - dagreY.get(b)! || (a < b ? -1 : 1));
+    rank.sort((a, b) => cmpOrder(a, b) || dagreY.get(a)! - dagreY.get(b)! || compareLayoutIds(a, b));
   }
 
   // Forward predecessors only (strictly lower rank) — guards against a back edge
@@ -469,7 +506,7 @@ export function autoLayout(
         if (
           cand > len ||
           (cand === len && candCost > pathCost) ||
-          (cand === len && candCost === pathCost && pick != null && p < pick)
+          (cand === len && candCost === pathCost && pick != null && compareLayoutIds(p, pick) < 0)
         ) {
           len = cand;
           pathCost = candCost;

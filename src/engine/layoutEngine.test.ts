@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import {
   autoLayout, estimateNodeSize, measuredSize, socketOrder, wireInversions, drawnCostScale, COST_SCALED_TYPES,
+  compareLayoutIds,
 } from './layoutEngine';
 import { makeNode, makeEdge } from '@/test-utils';
 import { COLOR_NODE_SIZE } from '@/components/NodeEditor/nodes/ColorNode';
@@ -374,5 +375,71 @@ describe('socketOrder + wireInversions — the layout reads sockets top to botto
     const nodes = ['c1', 'c2', 'f', 'm'].map((id) => makeNode(id, typeOf[id]));
     const laid = autoLayout(nodes, edges, { nodesep: 10, ranksep: 30 }, socketOrder([...edges, ...root], root, rank));
     expect(wireInversions(laid, edges, rank)).toBe(0);
+  });
+});
+
+describe('compareLayoutIds — ids in the order they were minted', () => {
+  // A generated id is node_<ms>_<counter>; as plain strings node_T_100 sorted
+  // before node_T_99, so a parse whose ids crossed 99 → 100 was laid out
+  // differently (codeGroupBuilder.test.ts failed in CI on that, 2026-12-16).
+  const id = (c: number) => `node_1797375196123_${c}`;
+  const sign = (x: number) => Math.sign(x);
+
+  it('reads a run of digits as a number', () => {
+    expect(compareLayoutIds(id(99), id(100))).toBeLessThan(0);
+    expect(compareLayoutIds(id(100), id(99))).toBeGreaterThan(0);
+    expect(compareLayoutIds(id(999), id(1000))).toBeLessThan(0);
+    expect(compareLayoutIds(id(7), id(7))).toBe(0);
+    const shuffled = [104, 99, 100, 95, 1000, 101, 999, 98];
+    expect([...shuffled].map(id).sort(compareLayoutIds)).toEqual([...shuffled].sort((a, b) => a - b).map(id));
+  });
+
+  it('is exactly the plain string order where the digit runs are the same length', () => {
+    const ids = ['a', 'b', 'n1', 'n2', 'n9', 'node_1_10', 'node_1_11', 'node_2_10', 'builtin-preset-node_5_12',
+      'builtin-texture-node_5_12', 'o#m01', 'o#m02', 'x-y', 'x_y', 'X', ''];
+    for (const a of ids) {
+      for (const b of ids) {
+        if (a.replace(/\d/g, '0') !== b.replace(/\d/g, '0')) continue; // same shape, same digit lengths
+        expect(sign(compareLayoutIds(a, b)), `${a} vs ${b}`).toBe(sign(a < b ? -1 : a > b ? 1 : 0));
+      }
+    }
+  });
+
+  it('is a total order on anything a file can name', () => {
+    // A sort comparator must be antisymmetric and transitive, or Array#sort
+    // may answer differently per engine. Ids are adversarial strings.
+    const ids = ['', '0', '00', '7', '07', '007', 'a', 'a0', 'a00', 'a1', 'a01', 'a10', 'a2', 'a_1', 'a-1', '1a', '10a',
+      'node_1_99', 'node_1_100', 'node_01_99', 'node_1_99_', 'node_1_99a', 'zz', '\u00e9', '9'.repeat(40), '9'.repeat(41)];
+    for (const a of ids) {
+      expect(compareLayoutIds(a, a)).toBe(0);
+      for (const b of ids) {
+        if (a !== b) expect(compareLayoutIds(a, b), `${a} vs ${b}`).not.toBe(0);
+        expect(sign(compareLayoutIds(a, b)) + sign(compareLayoutIds(b, a)), `${a} vs ${b}`).toBe(0);
+        for (const c of ids) {
+          if (compareLayoutIds(a, b) < 0 && compareLayoutIds(b, c) < 0) {
+            expect(compareLayoutIds(a, c), `${a} < ${b} < ${c}`).toBeLessThan(0);
+          }
+        }
+      }
+    }
+  });
+
+  it('two equal branches: the one minted first leads, across 99 → 100 as anywhere else', () => {
+    // Two Floats into one Add: equally long, equally priced paths, so the
+    // spine's tie-break picks the feeder — by the ids. Positions are read by
+    // ARRAY place, so the two namings compare. makeNode labels a card with its
+    // id, and a longer label is a wider card: every card here gets one label.
+    const node = (nodeId: string, type: string): AppNode => {
+      const n = makeNode(nodeId, type);
+      return { ...n, data: { ...n.data, label: 'n' } } as AppNode;
+    };
+    const lay = (first: number) => {
+      const [x, y, m] = [first, first + 1, first + 2].map(id);
+      const nodes = [node(x, 'float'), node(y, 'float'), node(m, 'add')];
+      const edges = [makeEdge(x, 'out', m, 'a'), makeEdge(y, 'out', m, 'b')];
+      return autoLayout(nodes, edges).map((n) => n.position);
+    };
+    expect(lay(99)).toEqual(lay(1099));
+    expect(lay(999)).toEqual(lay(1099));
   });
 });

@@ -210,4 +210,33 @@ describe('built-in assets land with as few crossing wires as their layouts allow
       expect(shipped, a.id).toBe(plain);
     }
   });
+
+  it('a layout never depends on how many ids the session minted before', async () => {
+    // The two tests above compare a CACHED build with a fresh parse, whose ids
+    // (node_<ms>_<counter>) come from a counter the whole worker shares. The
+    // layout's tie-breaks compared ids as strings, so a parse whose ids crossed
+    // 99 → 100 laid 27 of these 46 assets out differently, and the test above
+    // failed in CI whenever the files before it had brought the counter near a
+    // power of ten (force-field 2026-12-01, polka-dots 2026-12-16). Every
+    // asset, its ids renamed to cross 99 → 100 at every place, must lay out
+    // exactly as with ids that cross nothing (positions by array place).
+    const { assets } = await load();
+    const { codeToGraph } = await import('@/engine/codeToGraph');
+    const { autoLayout } = await import('@/engine/layoutEngine');
+    for (const a of assets) {
+      const raw = codeToGraph(a.code);
+      const outputIds = new Set(raw.nodes.filter((n) => n.data.registryType === 'output').map((n) => n.id));
+      const parsed = raw.nodes.filter((n) => !outputIds.has(n.id));
+      const ids = new Set(parsed.map((n) => n.id));
+      const inner = raw.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+      const laidFrom = (first: number) => {
+        const name = new Map(parsed.map((n, i) => [n.id, `node_1797375196123_${first + i}`]));
+        const nodes = parsed.map((n) => ({ ...n, id: name.get(n.id)! }));
+        const edges = inner.map((e) => ({ ...e, source: name.get(e.source)!, target: name.get(e.target)! }));
+        return autoLayout(nodes, edges, { nodesep: 10, ranksep: 30 }).map((n) => `${n.position.x},${n.position.y}`).join(' ');
+      };
+      const calm = laidFrom(1000);
+      for (let first = 100 - parsed.length + 1; first < 100; first++) expect(laidFrom(first), `${a.id} from ${first}`).toBe(calm);
+    }
+  });
 });
