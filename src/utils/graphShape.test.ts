@@ -294,7 +294,7 @@ describe('a group the app itself collapsed passes the gate', () => {
 });
 
 describe('sanitizeGraphShape', () => {
-  const ok = { id: 'a', type: 'shader', data: { registryType: 'mul' }, position: { x: 1, y: 2 } };
+  const ok = { id: 'a', type: 'shader', data: { registryType: 'mul', values: {} }, position: { x: 1, y: 2 } };
 
   it('returns the SAME arrays when nothing needed changing', () => {
     // Load-bearing: the autosave subscriber and selectionOnlyGraphChange compare
@@ -442,5 +442,79 @@ describe('loadGraph survives a poisoned fs:graph', () => {
     });
     const g = loadGraph();
     expect(g!.edges.map((e) => e.id)).toEqual(['ok']);
+  });
+});
+
+describe('what a restored element may CARRY (the allow-list)', () => {
+  const hostile = { toString: 1 };
+  const node = (extra: Record<string, unknown> = {}, data: Record<string, unknown> = {}) => ({
+    id: 'a', type: 'shader', position: { x: 1, y: 2 },
+    data: { registryType: 'mul', label: 'Multiply', cost: 1, values: { a: 1 }, ...data }, ...extra,
+  });
+  const edge = (extra: Record<string, unknown> = {}) => ({ id: 'e', source: 'a', target: 'a', ...extra });
+  const one = (n: unknown): Record<string, unknown> =>
+    sanitizeGraphShape<Record<string, unknown>, unknown>([n], []).nodes[0];
+
+  it('drops every field the app never writes', () => {
+    for (const [k, v] of Object.entries({
+      domAttributes: { title: 'x' }, ariaLabel: hostile, ariaRole: hostile, extent: 5, handles: 5, style: 'x',
+      initialWidth: hostile, origin: 5, expandParent: 5, sourcePosition: hostile, somethingNew: 1,
+    })) {
+      expect(one(node({ [k]: v })), k).toEqual(node());
+      expect(sanitizeGraphShape([node()], [edge({ [k]: v })]).edges, k).toEqual([edge()]);
+    }
+  });
+
+  it('drops a known field holding something the app never writes, and keeps the element', () => {
+    for (const k of ['parentId', 'width', 'height', 'zIndex', 'className', 'measured', 'hidden', 'dragHandle']) {
+      expect(one(node({ [k]: hostile })), k).toEqual(node());
+    }
+    for (const k of ['color', 'headerColor', 'titleSize', 'scale', 'heading', 'exposedPorts', 'collapsed']) {
+      expect((one(node({}, { [k]: hostile })).data as Record<string, unknown>)[k], k).toBeUndefined();
+    }
+    const settings = (m: Record<string, unknown>) =>
+      (one(node({}, { materialSettings: m })).data as Record<string, unknown>).materialSettings;
+    expect(settings({ side: hostile, alphaTest: hostile, transparent: true })).toEqual({ transparent: true });
+    // A setting a newer build writes is not this one's to delete; an object is.
+    expect(settings({ side: 'double', later: 'on', odd: hostile })).toEqual({ side: 'double', later: 'on' });
+  });
+
+  it('gives a node that needs it a values map holding text and numbers only', () => {
+    expect((one(node({}, { values: { a: 1, b: hostile, c: null } })).data as Record<string, unknown>).values)
+      .toEqual({ a: 1, c: null });
+    for (const values of [undefined, null, 5, []]) {
+      expect((one(node({}, { values })).data as Record<string, unknown>).values).toEqual({});
+    }
+    // A type that is never written with one stays as it is, unless another card draws it.
+    const group = { id: 'g', type: 'group', position: { x: 0, y: 0 }, data: { registryType: 'group', label: 'G' } };
+    expect(one(group)).toBe(group);
+    for (const mixed of [{ ...group, type: 'shader' }, { ...group, data: { ...group.data, registryType: 'mul' } }]) {
+      expect((one(mixed).data as Record<string, unknown>).values).toEqual({});
+    }
+  });
+
+  it('makes a numeric label text, since cards and the library search read it as text', () => {
+    expect((one(node({}, { label: 5 })).data as Record<string, unknown>).label).toBe('5');
+  });
+
+  it('refuses a node whose registryType is not text, and gives a wire without a usable id one', () => {
+    expect(isRenderableNode(node({}, { registryType: hostile }))).toBe(false);
+    const { edges } = sanitizeGraphShape<unknown, Record<string, unknown>>(
+      [node()], [{ source: 'a', sourceHandle: 'out', target: 'a', targetHandle: 'a' }]);
+    expect(edges[0].id).toBe('e-a-out-a-a');
+  });
+
+  it('is an identity on everything the app writes', () => {
+    const nodes = [
+      node({ parentId: 'g', width: 10, height: 20, measured: { width: 1, height: 2 }, zIndex: 3, hidden: true,
+        selected: false, dragging: false, resizing: false, className: 'fs-collapsed-member' },
+      { exposedPorts: ['a'], muted: true, emitOrder: 2, materialSettings: { side: 'double', alphaTest: 0.5 } }),
+      { id: 'n', type: 'note', position: { x: 0, y: 0 }, dragHandle: '.note-node__header', style: { width: 1, height: 2 },
+        data: { registryType: 'note', heading: 'h', text: 't', color: '#FAFAFA', headerColor: '#123456', scale: 1.5 } },
+    ];
+    const edges = [edge({ type: 'typed', sourceHandle: 'out', targetHandle: 'a', animated: true, data: {}, className: 'fs-collapsed-edge' })];
+    const r = sanitizeGraphShape(nodes, edges);
+    expect(r.nodes).toBe(nodes);
+    expect(r.edges).toBe(edges);
   });
 });

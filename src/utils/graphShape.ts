@@ -156,6 +156,8 @@ export function hasUsableNodeShape(n: unknown): boolean {
     isSelectorSafeId(n.id) &&
     isUsableFlowType(n.type) &&
     isRecord(n.data) &&
+    // Every engine keys a table or a Set on it, and an object there throws.
+    (n.data.registryType === undefined || typeof n.data.registryType === 'string') &&
     hasUsableDataSockets(n.data)
   );
 }
@@ -236,6 +238,134 @@ export function sanitizeTunnelLinks<N>(nodes: N[]): N[] {
   return out ?? nodes;
 }
 
+/* ── What a restored node or wire may CARRY ─────────────────────────────── */
+
+type Rule = (v: unknown) => boolean;
+const isText: Rule = (v) => typeof v === 'string';
+const isFlag: Rule = (v) => typeof v === 'boolean';
+const isNumber: Rule = (v) => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 1e7;
+const isSize: Rule = (v) => isNumber(v) && (v as number) >= 0;
+const isHexColor: Rule = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+const isTextList: Rule = (v) => Array.isArray(v) && v.every(isText);
+const isSizeBox: Rule = (v) =>
+  isRecord(v) && Object.keys(v).every((k) => (k === 'width' || k === 'height') && isSize(v[k]));
+
+/**
+ * Every top-level field THIS APP writes on a node or a wire. A field it STARTS
+ * writing must join its list, or it is gone after the next reload.
+ *
+ * An ALLOW-list, never a deny-list: React Flow reads some thirty more fields off
+ * each element. It spreads `domAttributes` onto the <div> / <g> it draws, so that
+ * one may never be named here, and an object as `ariaLabel`, `extent`, `handles`
+ * or `style` blanks the app for good. A field React Flow adds later is refused
+ * until it is named.
+ */
+const NODE_FIELDS: ReadonlyMap<string, Rule> = new Map<string, Rule>([
+  ['id', isSafeIdString], ['type', isUsableFlowType], ['position', isRecord], ['data', isRecord],
+  ['parentId', isSafeIdString], ['width', isSize], ['height', isSize], ['measured', isSizeBox],
+  ['style', isSizeBox], // an older frame's size (utils/groupFrame.ts `groupFrameSize`)
+  ['zIndex', isNumber], ['hidden', isFlag], ['selected', isFlag], ['dragging', isFlag], ['resizing', isFlag],
+  ['className', (v) => v === 'fs-collapsed-member'], ['dragHandle', (v) => v === '.note-node__header'],
+]);
+const EDGE_FIELDS: ReadonlyMap<string, Rule> = new Map<string, Rule>([
+  ['id', isSafeIdString], ['type', isUsableFlowType], ['source', isSafeIdString], ['target', isSafeIdString],
+  ['sourceHandle', isSafeIdString], ['targetHandle', isSafeIdString], ['data', isRecord], // utils/edgeExtras.ts bounds it
+  ['animated', isFlag], ['hidden', isFlag], ['selected', isFlag], ['zIndex', isNumber],
+  ['className', (v) => v === 'fs-collapsed-edge'],
+]);
+/** The `data` keys a card, a menu or an engine reads without a guard of its own.
+ *  A key not named here is kept as it is: a newer build may have written it. */
+const DATA_FIELDS: ReadonlyMap<string, Rule> = new Map<string, Rule>([
+  ['heading', isText], ['text', isText], ['color', isHexColor], ['headerColor', isHexColor],
+  ['titleSize', isSize], ['scale', isSize], ['width', isSize], ['height', isSize],
+  ['expandedWidth', isSize], ['expandedHeight', isSize], ['cost', isNumber], ['emitOrder', isNumber],
+  ['collapsed', isFlag], ['muted', isFlag], ['activeOutput', isFlag],
+  ['exposedPorts', isTextList], ['meshTargets', isTextList],
+]);
+const MATERIAL_FIELDS: ReadonlyMap<string, Rule> = new Map<string, Rule>([
+  ['transparent', isFlag], ['depthWrite', isFlag], ['mergeVertices', isFlag], ['flatShading', isFlag],
+  ['unlit', isFlag], ['alphaTest', isNumber], ['side', isText], ['displacementMode', isText],
+]);
+/** The nodes the app itself writes without a `values` map. */
+const WITHOUT_VALUES: ReadonlySet<unknown> = new Set(['group', 'note', 'knot', 'tunnelIn', 'tunnelOut', 'output']);
+const isPrimitive: Rule = (v) => v === null || typeof v !== 'object';
+
+/** `rec` without the keys `bad` picks — BY IDENTITY when it picks none. */
+function without(rec: Record<string, unknown>, bad: (k: string) => boolean): Record<string, unknown> {
+  const keys = Object.keys(rec).filter(bad);
+  if (keys.length === 0) return rec;
+  const out = { ...rec };
+  for (const k of keys) delete out[k];
+  return out;
+}
+
+/** …without what `rules` refuses and, `closed`, without what it does not name. */
+const allowed = (rec: Record<string, unknown>, rules: ReadonlyMap<string, Rule>, closed: boolean) =>
+  without(rec, (k) => {
+    const rule = rules.get(k);
+    return rec[k] !== undefined && (rule ? !rule(rec[k]) : closed);
+  });
+
+/** …without its objects: `String({"toString":1})` throws (utils/valueCoerce.ts). */
+const plain = (rec: Record<string, unknown>) => without(rec, (k) => !isPrimitive(rec[k]));
+
+/** A material's settings, BY IDENTITY when they are clean; one not named above
+ *  stays (a newer build's). A folded Output's `materials` carry their own
+ *  (utils/outputMaterials.ts), which only become a node's after this gate. */
+export function bareMaterialSettings(v: unknown): Record<string, unknown> | undefined {
+  return isRecord(v) ? allowed(plain(v), MATERIAL_FIELDS, false) : undefined;
+}
+
+function bareData(raw: Record<string, unknown>, type: unknown): Record<string, unknown> {
+  let data = allowed(raw, DATA_FIELDS, false);
+  if (typeof data.label === 'number') data = { ...data, label: String(data.label) };
+  const { values, materialSettings, registryType } = data;
+  // Only a node's OWN card does without `values`: another card reads them.
+  const needsValues = !WITHOUT_VALUES.has(type) || (registryType !== undefined && registryType !== type);
+  if (isRecord(values)) {
+    const clean = plain(values);
+    if (clean !== values) data = { ...data, values: clean };
+  } else if (values !== undefined || needsValues) {
+    data = { ...data, values: {} };
+  }
+  const settings = bareMaterialSettings(materialSettings);
+  if (settings !== materialSettings) data = { ...data, materialSettings: settings };
+  return data;
+}
+
+/** One node with nothing on it but what the app writes. Run AFTER `hasUsableNodeShape`. */
+function bareNode<N>(node: N): N {
+  const kept = allowed(node as Record<string, unknown>, NODE_FIELDS, true);
+  const data = bareData(kept.data as Record<string, unknown>, kept.type);
+  return (data === kept.data ? kept : { ...kept, data }) as N;
+}
+
+/** One wire with nothing on it but what the app writes. Run AFTER `isUsableEdge`. */
+function bareEdge<E>(edge: E): E {
+  const kept = allowed(edge as Record<string, unknown>, EDGE_FIELDS, true);
+  if (typeof kept.id === 'string') return kept as E;
+  const h = (v: unknown): string => (typeof v === 'string' ? v : '');
+  return {
+    ...kept,
+    id: `e-${kept.source as string}-${h(kept.sourceHandle)}-${kept.target as string}-${h(kept.targetHandle)}`,
+  } as E;
+}
+
+function mapKeepingIdentity<T>(list: T[], f: (x: T) => T): T[] {
+  const out = list.map(f);
+  return out.every((x, i) => x === list[i]) ? list : out;
+}
+
+/**
+ * Both lists with every field the app does not write taken off, BY IDENTITY
+ * when there is none (the autosave compares by reference). The last step of
+ * both gates: `extractProjectState` (Open, Add, a zip, a GLB, a backup, the
+ * embed) and `sanitizeGraphShape` (`fs:graph`, the desktop file, saved groups).
+ */
+export function bareGraph<N, E>(nodes: N[], edges: E[]): { nodes: N[]; edges: E[] } {
+  return { nodes: mapKeepingIdentity(nodes, bareNode), edges: mapKeepingIdentity(edges, bareEdge) };
+}
+
 export interface GraphShapeResult<N, E> {
   nodes: N[];
   edges: E[];
@@ -309,9 +439,11 @@ export function sanitizeGraphShape<N, E>(
   }
 
   return {
-    // A malformed Portal link is stripped, the node kept (by identity when none is).
-    nodes: sanitizeTunnelLinks(droppedNodes === 0 && repairedPositions === 0 ? rawNodes : nodes) as N[],
-    edges: (droppedEdges === 0 ? rawEdges : edges) as E[],
+    ...bareGraph(
+      // A malformed Portal link is stripped, the node kept (by identity when none is).
+      sanitizeTunnelLinks(droppedNodes === 0 && repairedPositions === 0 ? rawNodes : nodes) as N[],
+      (droppedEdges === 0 ? rawEdges : edges) as E[],
+    ),
     droppedNodes,
     repairedPositions,
     droppedEdges,

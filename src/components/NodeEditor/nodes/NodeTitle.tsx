@@ -15,7 +15,8 @@ const nb = (s: string) => s.replace(/ /g, ' ');
  * (`useHeaderTip` — the Latvian name, drawn above the header) must not also
  * open the tooltip layer's bubble with the varName over it.
  */
-export function NodeTitle({ text, style, bare = false }: { text: string; style?: CSSProperties; bare?: boolean }) {
+export function NodeTitle({ text: raw, style, bare = false }: { text: string | undefined; style?: CSSProperties; bare?: boolean }) {
+  const text = raw ?? ''; // a file's node may carry no label
   const split = useMemo(() => splitTitle(text), [text]);
   return (
     <span className="node-base__title" title={bare ? undefined : text} style={style}>

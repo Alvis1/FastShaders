@@ -2,7 +2,7 @@ import type { AppNode, AppEdge } from '@/types';
 import type { DrawStroke } from '@/utils/drawings';
 import type { Palette } from '@/utils/palettes';
 import { safeJsonReviver } from '@/utils/safeJson';
-import { isRenderableNode, isUsableEdge } from '@/utils/graphShape';
+import { bareGraph, isRenderableNode, isUsableEdge } from '@/utils/graphShape';
 
 /**
  * Snapshot of FastShaders editor state embedded into a downloaded `.js` shader
@@ -131,6 +131,9 @@ export function extractProjectState(
   const validNodes = project.graph.nodes.every(isRenderableNode);
   const validEdges = project.graph.edges.every(isUsableEdge);
   if (!validNodes || !validEdges) return null;
+  // …and only the fields this app writes survive on them: React Flow spreads some
+  // of the others onto the elements it draws (utils/graphShape.ts NODE_FIELDS).
+  project.graph = { ...project.graph, ...bareGraph(project.graph.nodes, project.graph.edges) };
 
   const blockEnd = endIdx + END_MARKER.length;
   // Strip the block and any whitespace that bracketed it: leading newlines if

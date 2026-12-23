@@ -19,6 +19,7 @@
  */
 
 import type { AppNode, AppEdge, MaterialSettings, OutputMaterial } from '@/types';
+import { bareMaterialSettings } from './graphShape';
 import { UNLIT_IGNORED_CHANNELS, isUnlitSettings } from './unlitMaterial';
 import { isUsableMeshName, MATERIAL_NAME_MAX, MAX_INVENTORY_MESHES } from './meshInventory';
 // Type-only: the facts' shape. The reader itself is never imported here.
@@ -1142,10 +1143,8 @@ export function contributingOutputs(nodes: readonly AppNode[]): AppNode[] {
   return outputsInEmitOrder(out);
 }
 
-/** A `MaterialSettings`-shaped value, or undefined. */
-function cleanSettings(v: unknown): MaterialSettings | undefined {
-  return v && typeof v === 'object' && !Array.isArray(v) ? (v as MaterialSettings) : undefined;
-}
+/** A `MaterialSettings`-shaped value (the same object when it is clean), or undefined. */
+const cleanSettings = (v: unknown) => bareMaterialSettings(v) as MaterialSettings | undefined;
 
 /**
  * A channel-values map with only primitive entries, or undefined.

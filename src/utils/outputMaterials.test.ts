@@ -348,6 +348,17 @@ describe('sanitizeOutputMaterials', () => {
     });
   });
 
+  it('cleans a folded material\'s SETTINGS, which become a node\'s own once unfolded', () => {
+    const settings = { transparent: true, alphaTest: { toString: 1 }, side: 5 };
+    const out = sanitizeOutputMaterials([
+      output('o1', [{ meshTargets: ['Glass'], materialSettings: settings }]),
+    ]);
+    expect((out[0].data as { materials: object[] }).materials[0]).toEqual({
+      meshTargets: ['Glass'],
+      materialSettings: { transparent: true },
+    });
+  });
+
   it('drops non-primitive VALUES rather than letting them ride', () => {
     const out = sanitizeOutputMaterials([
       output('o1', [{ meshTargets: ['Glass'], values: { a: 1, b: { deep: 1 } } }]),

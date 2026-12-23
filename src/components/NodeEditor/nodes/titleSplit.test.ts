@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { NodeTitle } from './NodeTitle';
 import { splitTitle } from './titleSplit';
+
+it('NodeTitle draws a node that carries no label', () => {
+  expect(renderToStaticMarkup(createElement(NodeTitle, { text: undefined }))).toContain('node-base__title');
+});
 
 describe('splitTitle — one break opportunity, at the most balanced seam', () => {
   it('seams a camelCase var name, keeping the digit on the fragment before it', () => {
