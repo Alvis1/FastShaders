@@ -223,9 +223,12 @@ const AUTO_IS_WEBGL2 = typeof navigator !== 'undefined'
       navigator.maxTouchPoints || 0,
     ) !== null);
 function isValidCssColor(v: string): boolean {
-  return /^#[0-9a-fA-F]{3,8}$/.test(v) ||
-    /^rgba?\(\s*[\d.,\s%]+\)$/.test(v) ||
-    /^[a-zA-Z]{3,20}$/.test(v);
+  // The length first: the value can come from a file, and a pattern that may
+  // split a run of spaces two ways took seconds on 60,000 of them, per render.
+  return v.length <= 64 && (
+    /^#[0-9a-fA-F]{3,8}$/.test(v) ||
+    /^rgba?\([\d.,\s%]+\)$/.test(v) ||
+    /^[a-zA-Z]{3,20}$/.test(v));
 }
 /** `fs:previewStage`: one of the three backdrops, else none (the 3D view as
  *  it was before backdrops existed). A viewing preference, never in a project
