@@ -23,10 +23,10 @@ import { HISTORY_IDLE, makeEdge, makeNode, stubLocalStorage } from '@/test-utils
  * The element-shape gate for the untrusted graph restore paths.
  *
  * The defect class this closes is DATA LOSS, not a wrong picture: React Flow
- * dereferences `node.position.x` unguarded during commit and there is no error
- * boundary above the canvas, so one malformed element blanks the page — and the
- * 300 ms autosave, armed by zustand's synchronous notify before React renders,
- * writes that same graph straight back. Every later boot blanks again. The
+ * dereferences `node.position.x` unguarded during commit, so one malformed
+ * element takes the whole app down. Until the crash screen (src/CrashScreen.tsx)
+ * the 300 ms autosave, armed by zustand's synchronous notify before React
+ * renders, wrote that same graph straight back, and every later boot blanked. The
  * sanitizers had the mirror problem: `n.data.registryType` on a null element
  * throws inside `loadGraph`, which returns null and lets the demo graph
  * overwrite the user's real work.
@@ -78,9 +78,8 @@ describe('graphShape predicates', () => {
  * React Flow interpolates node ids (useUpdateNodeInternals, on every node's
  * mount) and handle ids (isValidHandle, during a connection drag) into
  * attribute selectors WITHOUT escaping. Measured in Chrome 2026-10-11: `"`, CR,
- * LF and FF throw a SyntaxError — from a mount effect, with no error boundary,
- * that unmounted the whole app, and the autosave kept the id, so every reload
- * blanked again; `\` and NUL silently miss; U+2028/U+2029 match.
+ * LF and FF throw a SyntaxError — from a mount effect, that unmounted the whole
+ * app, and the autosave kept the id, so every reload blanked again; `\` and NUL silently miss; U+2028/U+2029 match.
  */
 describe('selector-unsafe ids', () => {
   const UNSAFE = ['"', '\\', '\r', '\n', '\f', '\0'];

@@ -118,7 +118,7 @@ describe('imageTextureSpec: the ONE normaliser', () => {
     // itself import-free, so the chain stays a leaf chain and no cycle is
     // reachable; it is here because this normaliser reads ADVERSARIAL
     // `values`, and a bare `String()`/`Number()` on a tampered entry throws
-    // inside codegen, inside a render, with no error boundary above it.
+    // inside codegen, inside a render, and takes the whole app down.
     const imports = [...SPEC_SRC.matchAll(/^\s*import\s[^;]*from\s*'([^']+)'/gm)].map((m) => m[1]);
     expect(imports).toEqual(['./valueCoerce']);
     expect(SPEC_SRC).not.toMatch(/\brequire\(/);

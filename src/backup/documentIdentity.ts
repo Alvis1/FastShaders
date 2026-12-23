@@ -6,7 +6,7 @@
  * The id is minted when a document becomes current (NEW, Open, a lesson …)
  * and stored under `fs:documentId` by the SAME synchronous step that writes
  * `fs:graph` (`saveGraph`), never on its own: a reload must find the id of
- * the graph it restores. Written apart, two tabs mixed them up — tab B's id
+ * the graph it restores (only the crash screen REMOVES it, src/CrashScreen.tsx). Written apart, two tabs mixed them up — tab B's id
  * beside tab A's graph, and A's next session then overwrote B's backup.
  *
  * A study session's documents carry `study-` (never backed up, and a leftover
@@ -145,8 +145,8 @@ export function claimDocumentLock(id: string): Promise<boolean> {
 
 /**
  * Let go of this tab's document lock and forget every claim: the backups
- * stopping (`stopShaderBackups`, a test hook — with `isolate: false` a later
- * file in the worker would otherwise inherit the lock).
+ * stopping (`stopShaderBackups`: the crash screen, and the suites, where a
+ * later file in the worker would otherwise inherit the lock).
  */
 export function releaseDocumentLock(): void {
   held?.release();

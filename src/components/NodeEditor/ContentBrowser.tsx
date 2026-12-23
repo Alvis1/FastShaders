@@ -306,7 +306,7 @@ export const ContentBrowser = memo(function ContentBrowser() {
   // categories are switched on), or a settled search, which surfaces matching
   // assets on every tab. `null` until the chunk lands, and again after a load that failed: the
   // memos below hand back nothing while it is null, so the strip stays empty
-  // and nothing throws (this app has no error boundary).
+  // and nothing throws (a throw takes the whole app down).
   const [libraries, setLibraries] = useState<BuiltinLibraries | null>(null);
   const wantsLibraries =
     activeCategory === 'presets' ||

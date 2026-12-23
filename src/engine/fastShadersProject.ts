@@ -121,10 +121,9 @@ export function extractProjectState(
   // block here instead; the caller then degrades to importing the file as a
   // plain shader script.
   // `position` is part of the gate: React Flow's commit path dereferences
-  // `node.position.x` unguarded and there is no error boundary above the
-  // canvas, so a block carrying a node with a missing or non-finite position
-  // blanks the app — after the shader name and preview prefs have already been
-  // written. `isRenderableNode` is the shared statement of that shape; this
+  // `node.position.x` unguarded, so a block carrying a node with a missing or
+  // non-finite position takes the whole app down — after the shader name and
+  // preview prefs have already been written. `isRenderableNode` is the shared statement of that shape; this
   // path REJECTS rather than repairs (the caller falls back to importing the
   // file as a plain shader script), because a foreign file has no claim on
   // being fixed up.

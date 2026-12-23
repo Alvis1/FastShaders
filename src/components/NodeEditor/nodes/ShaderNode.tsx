@@ -407,7 +407,7 @@ export function ImageCardPicture({
     <>
       {/* `plainStr`, not `String()`: a tampered `{"fileName":{"toString":1}}`
           out of a shared `.fastshader` throws on coercion, in a render body,
-          with no error boundary above it (utils/valueCoerce.ts). */}
+          which takes the whole app down (utils/valueCoerce.ts). */}
       {plainStr(values?.fileName) ? (
         <div className="shader-node__file-name" title={plainStr(values?.fileName)}>
           {displayImageFileName(values?.fileName, values?.imageB64)}
@@ -1021,7 +1021,7 @@ export const ShaderNode = memo(function ShaderNode({
   // tail — `textureSourcesKey`'s trick, and the same reason it is not a hash.
   // Every read goes through `plainStr` (utils/valueCoerce.ts): these entries
   // are untrusted, `String()` on a tampered one THROWS inside this render body
-  // with no error boundary above it, and the strict variant also refuses the
+  // and takes the whole app down, and the strict variant also refuses the
   // quieter variant — a huge array coerces without throwing and would build a
   // multi-megabyte key twice a frame.
   const geomPayload = plainStr(data.values?.imageB64);

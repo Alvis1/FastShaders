@@ -191,7 +191,7 @@ describe('Brightness/Contrast — emission and the round trip', () => {
 
   it('a tampered values map neither throws nor reaches the emitted code', () => {
     // `.fastshader` values are adversarial: an uncoercible entry must not
-    // throw (no error boundary — autosave would write the blank screen back),
+    // throw (that takes the whole app down),
     // and a string must not be spliced into the module.
     const n = makeNode('bc', 'brightContrast', {
       color: { toString: 1 } as unknown as number,

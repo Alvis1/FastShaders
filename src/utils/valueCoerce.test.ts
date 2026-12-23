@@ -6,10 +6,10 @@
  * or `fs:savedGroups`, and `rawNodeValues` only checks that it is an object.
  * `String(v)` and `Number(v)` run ToPrimitive, which THROWS on a value whose
  * `toString`/`valueOf` are not callable. Thrown from a render body or from
- * `graphToCode` (which the sync engine runs inside one), with no error
- * boundary anywhere in this app, that blanks the whole screen — and the
- * autosave is a store subscription OUTSIDE React, so the poisoned graph is
- * written back and every reload blanks again.
+ * `graphToCode` (which the sync engine runs inside one), that takes the whole app
+ * down to the crash screen (src/CrashScreen.tsx). Before there was one, the
+ * autosave, a store subscription OUTSIDE React, wrote the poisoned graph back and
+ * every reload blanked again.
  *
  * Two properties, and the second is what makes this a fix rather than a
  * regression:

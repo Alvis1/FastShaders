@@ -305,11 +305,10 @@ describe('the empty slot still names the one control that fills the node', () =>
  * `sanitizeImageNodes` deliberately leaves a NON-STRING payload in place, and
  * `width`/`height` are seen by no sanitizer at all.
  *
- * `String()` THROWS on `{toString: 1}`. Thrown from a render body, with no
- * error boundary anywhere in this app, that unmounts the root and the screen
- * goes blank — and the 300 ms autosave is a store SUBSCRIPTION, outside React,
- * so it writes the poisoned graph back and every reload blanks again. This is
- * the guard.
+ * `String()` THROWS on `{toString: 1}`. Thrown from a render body, that takes the
+ * whole app down to the crash screen (src/CrashScreen.tsx); before there was one,
+ * the 300 ms autosave wrote the poisoned graph back and every reload blanked
+ * again. This is the guard.
  */
 describe('the re-measure key is adversarial-safe', () => {
   it('plainStr never throws, whatever a tampered file carries', () => {

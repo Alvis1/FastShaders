@@ -16,7 +16,7 @@ import { readRgbCurves, curveTables, curvePath, IDENTITY_CURVE, CURVE_CHANNELS, 
  * nothing here coerces them: `readRgbCurves` is total on `unknown` and keys its
  * memo on strings only — a `{toString: 1}`, a Symbol or a throwing
  * `Symbol.toPrimitive` reads as "rejected → the straight line", never a throw
- * in render (there is no error boundary).
+ * in render (that takes the whole app down).
  */
 
 const CHANNEL_STROKE: Readonly<Record<CurveChannel, string>> = Object.freeze({

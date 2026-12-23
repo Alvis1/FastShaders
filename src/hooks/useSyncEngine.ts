@@ -180,9 +180,8 @@ export function useSyncEngine() {
       // On a plain `{}` an id spelling `constructor`/`toString`/`valueOf`
       // resolves through the prototype chain to a FUNCTION, which is not
       // nullish, so it wins that `??` and reaches NodeTitle's
-      // `String.prototype.replace` — a render-time TypeError with no error
-      // boundary anywhere, i.e. a blank page that the 300 ms autosave then
-      // makes permanent. Same rule the mesh-name maps follow.
+      // `String.prototype.replace` — a render-time TypeError, which takes the
+      // whole app down. Same rule the mesh-name maps follow.
       const names: Record<string, string> = Object.create(null);
       result.varNames.forEach((v, k) => { names[k] = v; });
       // A value scrub renames nothing, so this map is equal-but-new on every

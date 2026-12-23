@@ -47,7 +47,7 @@
       `target: 'esnext'` with no polyfills — so a browser that cannot PARSE the
       entry chunk (monaco's ES2022 class static blocks, the A-Frame bundle's own)
       or that lacks something the boot path needs shows a page with nothing on it
-      at all, and there is no ErrorBoundary anywhere to say otherwise. A blank
+      at all: the crash screen (src/CrashScreen.tsx) is in that chunk too. A blank
       page is indistinguishable from a broken deploy, and the user study runs on
       machines the researcher does not control.
 

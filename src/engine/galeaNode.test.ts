@@ -183,7 +183,7 @@ describe('graphToCode — Galea node emission', () => {
     }
   });
 
-  it('survives values that cannot be coerced (no error boundary: a throw blanks the app)', () => {
+  it('survives values that cannot be coerced (a throw takes the whole app down)', () => {
     const galea = makeNode('g1', 'galeaNode');
     (galea.data as { values: Record<string, unknown> }).values = {
       outputs: { toString: 1 },

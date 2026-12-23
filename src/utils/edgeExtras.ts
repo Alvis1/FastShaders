@@ -1,7 +1,7 @@
 /**
  * `edge.data` is adversarial and visual-only (the `dataType` tint): the engine
- * never reads it, while TypedEdge dereferences it during RENDER with no error
- * boundary. Sanitized on all three restore paths, like `sanitizeDrawings`.
+ * never reads it, while TypedEdge dereferences it during RENDER, where a throw
+ * takes the whole app down. Sanitized on all three restore paths, like `sanitizeDrawings`.
  * Reasoning: docs/dev/canvas-interaction.md → Edge interactions.
  *
  * Routing points were REMOVED (owner, 2026-11-24: "just remove the routing

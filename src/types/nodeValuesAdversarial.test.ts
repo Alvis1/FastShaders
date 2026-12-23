@@ -10,10 +10,11 @@
  * components.
  *
  * MEASURED before the fix: 38 single-key poisoned graphs across 17 node types,
- * every one of them fatal. There is no error boundary in this app, so the
- * throw unmounts the root and the screen goes blank; the 300 ms autosave is a
- * store SUBSCRIPTION outside React, so it writes the poisoned graph back and
- * the app blanks again on every reload. Guarding the call sites one at a time
+ * every one of them fatal. There was no error boundary then, so the throw
+ * unmounted the root and the screen went blank; the 300 ms autosave is a store
+ * SUBSCRIPTION outside React, so it wrote the poisoned graph back and the app
+ * blanked again on every reload. The crash screen (src/CrashScreen.tsx) stops
+ * the save now, but a throw still takes the whole app down. Guarding the call sites one at a time
  * did NOT converge — every node family has its own reads — so it is closed in
  * `rawNodeValues`, where every reader already comes through.
  *

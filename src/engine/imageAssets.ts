@@ -199,8 +199,8 @@ export function imageAssetFor(
 ): ImageAsset | null {
   // `valueStr`, not `String()`: `values` is adversarial and ToPrimitive
   // THROWS on a tampered entry — here that means inside graphToCode, inside
-  // the sync engine, inside a render, with no error boundary above it. See
-  // utils/valueCoerce.ts for what that costs.
+  // the sync engine, inside a render, where a throw takes the whole app down.
+  // See utils/valueCoerce.ts for what that costs.
   const raw = valueStr(values.imageB64);
   // Hashed outside the memo because the digest IS the cache key. No extra pass:
   // a raw-string key had to be flattened, hashed and compared in full on every

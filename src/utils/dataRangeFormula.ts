@@ -547,8 +547,8 @@ export function parseFormula(raw: unknown): ParseResult {
   } catch (e) {
     if (e instanceof Fail) return { ok: false, err: e.e };
     // A parser bug must degrade to the built-in chain, never take the graph
-    // down: graphToCode runs on every keystroke and has no error boundary, and
-    // the 300 ms autosave would then persist the poison.
+    // down: graphToCode runs on every keystroke, inside a render, and a throw
+    // there takes the whole app down.
     return { ok: false, err: { code: 'syntax', at: 0 } };
   }
 }

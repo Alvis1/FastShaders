@@ -16,7 +16,7 @@ import { readColorRamp, rampCss } from '@/utils/colorRamp';
  * nothing here coerces them: `readColorRamp` is total on `unknown` and keys its
  * memo on strings only — a `{toString: 1}`, a Symbol or a throwing
  * `Symbol.toPrimitive` reads as "rejected → the default ramp", never a throw in
- * render (there is no error boundary).
+ * render (that takes the whole app down).
  */
 export const ColorRampStrip = memo(function ColorRampStrip({
   stops,

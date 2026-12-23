@@ -436,8 +436,10 @@ export function startShaderBackups(opts: { restoredGraph: boolean }): void {
 }
 
 /**
- * Test hook: with `isolate: false` a later file in the worker would inherit
- * the hook, the subscription and a pending refresh timer. No production callers.
+ * The crash screen's (src/CrashScreen.tsx): a pending refresh would write the
+ * graph that crashed over its shader's good copy. And a test hook: with
+ * `isolate: false` a later file in the worker would inherit the hook, the
+ * subscription and the timer.
  */
 export function stopShaderBackups(): void {
   if (refreshTimer) clearTimeout(refreshTimer);

@@ -180,10 +180,10 @@ export const MAX_EXPOSED_PORTS = 64;
  * This is the ingestion guard for the field, not a nicety: only three of the
  * thirteen readers go through `effectiveExposedPorts`. OutputNode, ShaderNode,
  * SoundNode, PreviewNode and ClockNode read `data.exposedPorts` RAW and do
- * `new Set(v)` / `v.includes(...)` on it during RENDER — and the app has no
- * React error boundary, so a tampered `exposedPorts: 5` from a shared
- * `.fastshader` takes the whole tree down to a blank page, is then written to
- * `fs:graph` by the 300 ms autosave, and blanks the app again on every reload.
+ * `new Set(v)` / `v.includes(...)` on it during RENDER — so a tampered
+ * `exposedPorts: 5` from a shared `.fastshader` takes the whole app down to the
+ * crash screen. Before there was one, the 300 ms autosave wrote it to `fs:graph`
+ * and every reload blanked again.
  *
  * A non-array is DELETED rather than replaced with `[]`: an explicit empty list
  * means "the user hid every channel" (see effectiveExposedPorts above), so `[]`

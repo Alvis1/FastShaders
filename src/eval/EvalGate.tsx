@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { clearImageOrigins } from '@/utils/imageOriginCache';
 import { clearShaderBackups } from '@/backup/shaderBackups';
-import { useAppStore, resolveDeviceBudget, TUTORIALS_DONE_KEY, UNLIMITED_DEVICE_ID, VR_HEADSETS } from '@/store/useAppStore';
+import { flushPendingGraphSave, useAppStore, resolveDeviceBudget, TUTORIALS_DONE_KEY, UNLIMITED_DEVICE_ID, VR_HEADSETS } from '@/store/useAppStore';
 import { countProject } from '@/utils/feedbackReport';
 import { computeGraphCost } from '@/utils/nodeCost';
 import { unwrapCollapsedGroupEdges } from '@/utils/edgeUtils';
@@ -164,6 +164,10 @@ function cleanSlateForStudy(): void {
     tutorial: null,
     tutorialsDone: [],
   });
+  // The empty canvas is stored now, not 300 ms from now: a crash stops the save
+  // (src/CrashScreen.tsx), and after a reload the session would carry on over
+  // the previous user's shader.
+  flushPendingGraphSave();
 }
 
 export function EvalGate() {

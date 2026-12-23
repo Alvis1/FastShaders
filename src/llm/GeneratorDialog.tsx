@@ -459,7 +459,7 @@ export function GeneratorDialog({ initialPrompt, at, autostart, initialPicture, 
       });
     } catch {
       // runGeneration does not throw; if that ever breaks, the dialog must
-      // still leave "running" (there is no error boundary).
+      // still leave "running" (no error boundary catches a rejected promise).
       r = { ok: false, kind: 'provider', failure: 'bad-response', rounds: 0 };
     } finally {
       if (abortRef.current === ac) abortRef.current = null;

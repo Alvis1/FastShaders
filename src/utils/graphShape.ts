@@ -9,12 +9,12 @@
  * adversarial input — and all three hand their result straight to React Flow.
  *
  * The failure this closes is not a wrong picture, it is DATA LOSS. React Flow's
- * `@xyflow/system` dereferences `node.position.x` unguarded while committing,
- * and there is no error boundary above the canvas, so one element shaped
- * `{ id: 'a', data: {} }` throws out of render and blanks the page — and the
- * store's 300 ms autosave, armed by zustand's SYNCHRONOUS notify before React
- * ever renders, then writes that same graph back to `fs:graph`. Every
- * subsequent boot blanks again, with no in-app way back. The sanitizers
+ * `@xyflow/system` dereferences `node.position.x` unguarded while committing, so
+ * one element shaped `{ id: 'a', data: {} }` takes the whole app down. Until the
+ * crash screen (src/CrashScreen.tsx) stopped it, the store's 300 ms autosave,
+ * armed by zustand's SYNCHRONOUS notify before React ever renders, then wrote
+ * that same graph back to `fs:graph`, and every later boot blanked again. The
+ * crash screen cannot repair a graph that is already stored. The sanitizers
  * downstream (`sanitizeImageNodes`, `sanitizeDataNodes`, …) have the mirror
  * problem: they deref `n.data.registryType`, so a null element throws inside
  * `loadGraph`'s outer catch, which returns null — and the demo graph plus that
@@ -48,8 +48,8 @@ export function isRecord(v: unknown): v is Record<string, unknown> {
  * drag's `isValidHandle` interpolates the node and handle ids the same way.
  * Measured in Chrome (2026-10-11), inside a double-quoted CSS string:
  *  - `"`, CR, LF and FF THROW a SyntaxError. Thrown from a node's mount
- *    effect, with no error boundary, it unmounts the whole app — and the
- *    autosave has already written the id back, so every reload blanks again
+ *    effect it unmounted the whole app — and the autosave had already written
+ *    the id back, so every reload blanked again
  *    (reproduced through `fs:graph` and through a shared project opened with
  *    Open). A `"` is also how an id smuggles a selector LIST in.
  *  - `\` and NUL never throw but silently MISS, so React Flow never re-measures
@@ -77,7 +77,7 @@ export function isSelectorSafeId(id: string): boolean {
  * edges), so `constructor`, `valueOf`, `hasOwnProperty` or `__proto__`
  * resolves to a non-component: rendering it throws ("Objects are not valid as
  * a React child", "Cannot convert undefined or null to object", an invalid
- * element type), and with no error boundary and the autosave keeping the graph
+ * element type), and with the autosave keeping the graph
  * the app stayed BLANK on every reload (measured in Chrome 2026-10-11, node and
  * edge alike). A non-string would be ToPropertyKey'd, which throws on
  * `{"toString":1}`. Any other unknown string falls back to React Flow's default

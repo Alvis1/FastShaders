@@ -242,7 +242,7 @@ export function parseStoredGroupsReport(parsed: unknown): StoredGroupsReport {
       // nodes/edges straight into the live graph — so it gets the same
       // repairs loadGraph and applyProjectToStore run: image/data payload
       // bounds, edge-`data` sanitizing (TypedEdge reads `data` during RENDER,
-      // no error boundary; an older file's routing points are dropped there),
+      // where a throw takes the whole app down; an older file's routing points are dropped there),
       // and exposedPorts normalization
       // (ShaderNode does `new Set(data.exposedPorts)` during render, and
       // `new Set(5)` throws) — and Output mesh-target lists, since a group may
@@ -1380,9 +1380,8 @@ export function parseStoredGraph(input: unknown): StoredGraph | null {
       data.nodes = secs.nodes;
 
       // Edge `data` is adversarial too, and it is the one graph payload nothing
-      // validated — TypedEdge read it during RENDER, with no error boundary
-      // anywhere in the app, so a tampered value blanked the whole editor on
-      // every boot. An older file's routing points are DROPPED here (removed
+      // validated — TypedEdge read it during RENDER, so a tampered value
+      // blanked the whole editor on every boot. An older file's routing points are DROPPED here (removed
       // 2026-11-24). BEFORE the split, which walks the edge list and re-points
       // some of it.
       data.edges = sanitizeEdgeExtras(data.edges);
@@ -4471,8 +4470,9 @@ export function cancelPendingGraphSave(): void {
 }
 
 /**
- * Desktop close/quit flush (store/desktopAutosaveBoot.ts): run a pending 300 ms
- * autosave NOW, with the current state. A no-op when none is pending.
+ * Desktop close/quit flush (store/desktopAutosaveBoot.ts) and the study's clean
+ * slate (eval/EvalGate.tsx): run a pending 300 ms autosave NOW, with the current
+ * state. A no-op when none is pending.
  */
 export function flushPendingGraphSave(): void {
   if (!saveTimer) return;

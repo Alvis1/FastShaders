@@ -8,9 +8,8 @@ import { readRgbCurves, curveTables, curvePath } from '@/utils/rgbCurves';
 
 /**
  * The RGB Curves card art is rendered from RAW `values` entries (ShaderNode
- * holds `data`, not a node), and there is no error boundary: a throw in render
- * blanks the app, and the 300 ms autosave writes the poisoned graph back so
- * every reload blanks again. So the art must draw the identity curves for any
+ * holds `data`, not a node), and a throw in render takes the whole app down to
+ * the crash screen (src/CrashScreen.tsx). So the art must draw the identity curves for any
  * value a `.fastshader` can carry — including the three that throw on coercion
  * — and both renderers must mount the ONE component.
  */

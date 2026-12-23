@@ -13,7 +13,7 @@ Report a finding only with a concrete failure scenario: the input, the steps, an
 - **Coercing a `values` entry can THROW.** `String(v)`, `Number(v)` and template literals all run ToPrimitive and die on
   `{"toString":1}`. A render-path read must go through `getNodeValues` / `rawNodeValues` or
   `valueStr` / `valueNum` / `plainStr` (`utils/valueCoerce.ts`). Grep the diff for `String(data.values`,
-  `Number(data.values` and `` `${…values…}` ``. There is no error boundary, and autosave writes the poisoned graph back.
+  `Number(data.values` and `` `${…values…}` ``. A throw takes the whole app down to the crash screen (`src/CrashScreen.tsx`).
 - Any new field read from a project block (`shaderName`, `ui.*`, `preview.*`) is unvalidated JSON, so type-check it
   before calling a method on it. A name from a file goes through `sanitizeDroppedName`.
 - `edge.data`, board drawings, image payloads (`validImageDataUrl`), mesh names (REJECT-list, `Map` or

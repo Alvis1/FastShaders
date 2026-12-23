@@ -77,8 +77,8 @@ const CONTACT = {
 /**
  * Shown in place of a study modal whose chunk failed to arrive. React.lazy
  * rejects on a failed fetch (a connection drop, or a redeploy swapping the
- * hashed assets mid-session) and there is no error boundary above the toolbar,
- * so an uncaught rejection would unmount the whole live app — the trap
+ * hashed assets mid-session) and the only error boundary is above the whole app,
+ * so an uncaught rejection would take all of it down — the trap
  * AppLayout documents for Monaco. Degrading matters more here than there: the
  * "!" button IS the study's finish control, so the message names the recovery
  * rather than leaving a dead button. A reload really does resume — the

@@ -58,8 +58,8 @@ export interface RunOptions {
 /**
  * The two calls that must never take the dialog down with them: a provider
  * breaking its never-throw contract, or the gate meeting a reply that trips a
- * bug in the parser underneath it. There is no error boundary in this app, and
- * a rejected run would leave the dialog "running" forever — so both become
+ * bug in the parser underneath it. No error boundary catches a rejected
+ * promise, and it would leave the dialog "running" forever — so both become
  * ordinary outcomes.
  */
 async function safeGenerate(provider: GeneratorProvider, req: Parameters<GeneratorProvider['generate']>[0]): Promise<GenerateResult> {

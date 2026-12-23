@@ -5,8 +5,8 @@ import { stubLocalStorage } from '@/test-utils';
 /**
  * fs:savedGroups is the THIRD untrusted restore path (same localStorage trust
  * level as fs:graph), and instantiating a saved group clones its nodes/edges
- * straight into the live graph. Both render-time sinks throw with no error
- * boundary anywhere in the app: ShaderNode does `new Set(data.exposedPorts)`
+ * straight into the live graph. Both render-time sinks throw, which takes the
+ * whole app down: ShaderNode does `new Set(data.exposedPorts)`
  * (`new Set(5)` is a TypeError) and TypedEdge reads `edge.data` (an older
  * group's routing points are dropped — removed 2026-11-24).
  * A poisoned group must therefore be REPAIRED at load, exactly like loadGraph
