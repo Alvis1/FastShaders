@@ -73,6 +73,9 @@ import { splatStarterNode } from '@/utils/splatGraphStart';
 import type { AppEdge, AppNode, MaterialSettings } from '@/types';
 import { beforeDocumentReplaced, documentGraphArrivesLater } from '@/utils/documentReplace';
 
+/** The longest preview setting a file may put into localStorage: hundreds of tuned values fit. */
+const MAX_PREVIEW_PREF_CHARS = 65_536;
+
 /** Queue a counted limit notice; a zero count queues nothing. */
 function enqueueCount(
   kind: 'images-stripped' | 'images-missing' | 'output-sections-trimmed',
@@ -217,9 +220,16 @@ function applyProjectToStore(
   if (project.ui?.costColorLow) store.setCostColorLow(project.ui.costColorLow);
   if (project.ui?.costColorHigh) store.setCostColorHigh(project.ui.costColorHigh);
 
+  // Bounded: these are the file's own strings. A "colour" of five million
+  // letters was stored as it stood, the 3D view showed its default, and the
+  // autosave found no room for the graph from then on.
   const writeLs = (key: string, value: string | undefined | null) => {
-    if (value === undefined || value === null) return;
+    if (typeof value !== 'string' || value.length > MAX_PREVIEW_PREF_CHARS) return;
     try { localStorage.setItem(key, value); } catch { /* quota / private mode */ }
+  };
+  const tuning = (map: unknown): string => {
+    const text = JSON.stringify(map ?? {});
+    return text.length > MAX_PREVIEW_PREF_CHARS ? '{}' : text;
   };
   const p = project.preview ?? {};
   if (p.geometry) writeLs('fs:previewGeometry', p.geometry);
@@ -229,8 +239,8 @@ function applyProjectToStore(
   if (typeof p.playing === 'boolean') writeLs('fs:previewPlaying', String(p.playing));
   // Written even when ABSENT: an import replaces the graph, so it replaces the
   // tuning too (`property1` / `color1` collide across shaders by default).
-  writeLs('fs:previewUniformValues', JSON.stringify(p.uniformValues ?? {}));
-  writeLs('fs:previewUniformBounds', JSON.stringify(p.uniformBounds ?? {}));
+  writeLs('fs:previewUniformValues', tuning(p.uniformValues));
+  writeLs('fs:previewUniformBounds', tuning(p.uniformBounds));
   if (p.cameraPos) writeLs('fs:previewCameraPos', JSON.stringify(p.cameraPos));
   if (p.rotation) writeLs('fs:previewRotation', JSON.stringify(p.rotation));
 
