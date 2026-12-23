@@ -782,8 +782,8 @@ export const ShaderNode = memo(function ShaderNode({
     () => (registryDef && unknownRefs ? unknownCardDef(registryDef, unknownRefs) : registryDef),
     [registryDef, unknownRefs],
   );
-  // Early return above the hooks is safe: React Flow keys node components by id
-  // and registryType never changes on a mounted node.
+  // Early return above the hooks is safe: flowTypes.ts remounts the card when
+  // its node's registryType changes.
   if (!def) return null;
 
   const updateNodeData = useAppStore((s) => s.updateNodeData);

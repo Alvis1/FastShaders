@@ -21,7 +21,7 @@
  * on every frame of a drag. The `memo` wrapping below is done ONCE here for the
  * same reason.
  */
-import { memo, type ComponentType, type MemoExoticComponent } from 'react';
+import { createElement, memo, type ComponentType, type MemoExoticComponent } from 'react';
 import { ShaderNode } from '@/components/NodeEditor/nodes/ShaderNode';
 import { ColorNode } from '@/components/NodeEditor/nodes/ColorNode';
 import { PreviewNode } from '@/components/NodeEditor/nodes/PreviewNode';
@@ -92,16 +92,29 @@ export function samePropsExceptPosition(prev: object, next: object): boolean {
 type AnyComponent = ComponentType<any>;
 type PositionFreeTypes<T extends Record<string, AnyComponent>> = { [K in keyof T]: MemoExoticComponent<T[K]> };
 
+/**
+ * The card, REMOUNTED when its node's registry type changes. An import can put
+ * another node under the same id and flow type, and six cards return before
+ * their hooks when the registry does not know the type: the mounted card then
+ * called fewer hooks than before, and React unmounted the whole app.
+ */
+function keyedByRegistryType(C: AnyComponent): AnyComponent {
+  return function KeyedCard(props: { data?: { registryType?: unknown } }) {
+    return createElement(C, { ...props, key: String(props.data?.registryType) });
+  };
+}
+
 function memoizeIgnoringPosition<T extends Record<string, AnyComponent>>(types: T): PositionFreeTypes<T> {
   const out: Partial<PositionFreeTypes<T>> = {};
   for (const k of Object.keys(types) as (keyof T)[]) {
-    out[k] = memo(types[k], samePropsExceptPosition) as MemoExoticComponent<T[typeof k]>;
+    out[k] = memo(keyedByRegistryType(types[k]), samePropsExceptPosition) as MemoExoticComponent<T[typeof k]>;
   }
   return out as PositionFreeTypes<T>;
 }
 
 /** What React Flow is handed: each raw component wrapped ONCE, at module scope,
- *  in a `memo` that ignores the node's absolute position. */
+ *  keyed on its registry type and in a `memo` that ignores the node's absolute
+ *  position. */
 export const nodeTypes = memoizeIgnoringPosition(rawNodeTypes);
 
 export const edgeTypes = {

@@ -62,8 +62,8 @@ import { NODE_BORDER_WIDTH } from './nodeFrame';
 
 export const SoundNode = memo(function SoundNode({ id, data, selected }: NodeProps<ShaderFlowNode>) {
   const def = NODE_REGISTRY.get(data.registryType);
-  // Early return above the hooks is safe: React Flow keys node components by id
-  // and registryType never changes on a mounted node.
+  // Early return above the hooks is safe: flowTypes.ts remounts the card when
+  // its node's registryType changes.
   if (!def) return null;
   const headerTip = useHeaderTip(def);
 

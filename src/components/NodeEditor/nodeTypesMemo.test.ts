@@ -26,11 +26,15 @@ describe('nodeTypes — each entry wrapped ONCE in the position-blind memo', () 
   });
 
   for (const [type, C] of Object.entries(nodeTypes)) {
-    it(`${type}: memo(raw component, samePropsExceptPosition)`, () => {
+    it(`${type}: memo(raw component keyed by registry type, samePropsExceptPosition)`, () => {
       const m = C as unknown as MemoShape;
       expect(m.$$typeof).toBe(Symbol.for('react.memo'));
       expect(m.compare).toBe(samePropsExceptPosition);
-      expect(m.type).toBe(rawNodeTypes[type as keyof typeof rawNodeTypes]);
+      // The raw card, keyed on its registry type (another node under the same id
+      // must remount it, or its hooks run in a different order and React throws).
+      const card = (m.type as (p: object) => { type: unknown; key: string | null })({ data: { registryType: 'mul' } });
+      expect(card.type).toBe(rawNodeTypes[type as keyof typeof rawNodeTypes]);
+      expect(card.key).toBe('mul');
     });
   }
 
