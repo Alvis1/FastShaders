@@ -130,7 +130,7 @@ describe('every surface reads this ONE module', () => {
     // A handle mounted or moved without this stays in the store, emits code
     // and simply never draws (CLAUDE.md, Graph core).
     const node = read('GaleaNode.tsx');
-    expect(node).toContain('useUpdateNodeInternals');
+    expect(node).toContain('useRemeasureNode');
     expect(node).toMatch(/updateNodeInternals\(id\);[\s\S]{0,80}\[[^\]]*drawnKey[^\]]*\]/);
   });
 

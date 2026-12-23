@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo } from 'react';
 import { valueNum } from '@/utils/valueCoerce';
-import { Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { ShaderFlowNode } from '@/types';
 import { getNodeValues } from '@/types';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
@@ -119,7 +120,7 @@ export const RaymarchOutputNode = memo(function RaymarchOutputNode({ id, data, s
   const exposedList = effectiveExposedPorts({ id, data } as unknown as ShaderFlowNode);
   const exposedKey = exposedList.join('|');
   const exposed = useMemo(() => new Set(exposedKey.split('|')), [exposedKey]);
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   useEffect(() => {
     updateNodeInternals(id);
   }, [id, exposedKey, updateNodeInternals]);

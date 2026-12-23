@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, type MouseEvent, type ReactNode } from 'react';
-import { NodeResizeControl, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { NodeResizeControl, Position, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { AppEdge, AppNode, GroupFlowNode } from '@/types';
 import { useAppStore, MIN_GROUP_W, MIN_GROUP_H } from '@/store/useAppStore';
 import { getGroupFrameColors } from '@/utils/colorUtils';
@@ -176,7 +177,7 @@ export const GroupNode = memo(function GroupNode({
   // Tell React Flow to re-measure handle positions when boundary sockets
   // change. Without this, dynamically mounted synthetic handles (__in_*,
   // __out_*) aren't in React Flow's bounds map and edges fail to render.
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   const socketKey = [
     ...(data.collapsedInputs ?? []).map((s) => s.socketId),
     ...(data.collapsedOutputs ?? []).map((s) => s.socketId),

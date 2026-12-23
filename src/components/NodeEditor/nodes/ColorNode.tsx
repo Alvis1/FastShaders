@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Position, useStore, useUpdateNodeInternals, type NodeProps, type ReactFlowState } from '@xyflow/react';
+import { Position, useStore, type NodeProps, type ReactFlowState } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { ColorFlowNode } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { hexToRgb01 } from '@/utils/colorUtils';
@@ -111,7 +112,7 @@ export const ColorNode = memo(function ColorNode({
   // stay anchored to the socket's OLD spot after it rides the perimeter.
   // Re-measure whenever the (quantized) angle commits — this re-anchors the
   // edge and the connection hit area to the socket's new position.
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   useEffect(() => {
     updateNodeInternals(id);
   }, [id, angle, updateNodeInternals]);

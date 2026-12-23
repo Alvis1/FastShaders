@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo } from 'react';
 import { valueNum } from '@/utils/valueCoerce';
-import { Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { ShaderFlowNode } from '@/types';
 import { getNodeValues } from '@/types';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
@@ -180,7 +181,7 @@ export const SplatOutputNode = memo(function SplatOutputNode({ id, data, selecte
   // freshly shown socket (an undo bringing a wire back) stays undrawn until a
   // reload. Keyed on the set itself, so no input to it can be forgotten.
   const handleKey = def.inputs.filter((p) => shown(p.id)).map((p) => p.id).join('|');
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   useEffect(() => {
     updateNodeInternals(id);
   }, [id, handleKey, updateNodeInternals]);

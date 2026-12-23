@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useSyncExternalStore, type CSSProperties } from 'react';
-import { Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { ShaderFlowNode, NodeCategory } from '@/types';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
 import { useAppStore } from '@/store/useAppStore';
@@ -90,7 +91,7 @@ export const GaleaNode = memo(function GaleaNode({ id, data, selected }: NodePro
 
   // A socket that mounts when an output is ticked needs a re-measure, or wires
   // into it never render (React Flow only knows a handle's bounds after one).
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   const drawnKey = drawn.join(',');
   useEffect(() => {
     updateNodeInternals(id);

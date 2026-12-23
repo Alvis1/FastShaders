@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, useStore, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { ShaderFlowNode, NodeCategory } from '@/types';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
 import { valueNum } from '@/utils/valueCoerce';
@@ -64,7 +65,7 @@ export const ClockNode = memo(function ClockNode({
   // `speed` is an opt-in parameter socket, exactly like the noise nodes'
   // pos/scale: hidden until ticked in Node Settings, revealed (dimmed) while a
   // wire is dragged nearby, and made permanent when a connection lands.
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   const revealHidden = useStore(
     useMemo(() => makeConnectionRevealSelector(id, true), [id]),
   );

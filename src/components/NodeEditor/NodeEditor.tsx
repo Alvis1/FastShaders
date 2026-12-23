@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   ReactFlow,
   Background,
@@ -644,6 +644,31 @@ function tryInsertOnEdge(
   const edgeId = findNearestEdge(cx, cy, store.edges, getInternalNode, radius, nodeId);
   if (!edgeId) return false;
   return spliceNodeIntoEdge(nodeId, def, edgeId);
+}
+
+/**
+ * Puts the selection rectangle's offset on the rectangle itself, its one reader.
+ * The two numbers change on nearly every move of a drag. As variables on the
+ * canvas root they restyled every element of the canvas each time, and as a rule
+ * in a `<style>` element they made WebKit restyle the whole document, which was
+ * slower still (measured 2026-12-23). Rendered inside `<ReactFlow>`, so it
+ * commits together with the rectangle.
+ *
+ * `shown` is React Flow's own condition for drawing it. The rectangle goes with
+ * the last selected node and comes back as a NEW element (box-select, X, undo),
+ * often while the two numbers stay what they were.
+ */
+function SelectionRectOffset({ dr, db }: { dr: number; db: number }) {
+  const flow = useStoreApi();
+  const shown = useStore((s) =>
+    s.nodesSelectionActive && !s.userSelectionActive && s.nodes.some((n) => n.selected && n.measured?.width));
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const rect = flow.getState().domNode?.querySelector<HTMLElement>('.react-flow__nodesselection-rect');
+    rect?.style.setProperty('--fs-sel-dr', `${dr}px`);
+    rect?.style.setProperty('--fs-sel-db', `${db}px`);
+  }, [flow, shown, dr, db]);
+  return null;
 }
 
 export function NodeEditor() {
@@ -3495,8 +3520,6 @@ export function NodeEditor() {
   const canvasCssVars = {
     '--node-cost-text': contrastColor,
     '--node-cost-text-shadow': contrastShadow,
-    '--fs-sel-dr': `${selectionOverflow.dr}px`,
-    '--fs-sel-db': `${selectionOverflow.db}px`,
   } as React.CSSProperties;
 
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -4443,6 +4466,7 @@ export function NodeEditor() {
               </button>
             </div>
           </Panel>
+          <SelectionRectOffset dr={selectionOverflow.dr} db={selectionOverflow.db} />
         </ReactFlow>
 
         {/* The cut stroke's dashed line (useCutStroke): screen space over the

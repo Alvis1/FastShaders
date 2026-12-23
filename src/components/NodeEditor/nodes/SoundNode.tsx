@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, useSyncExternalStore, type CSSProperties } from 'react';
 import { valueNum } from '@/utils/valueCoerce';
-import { Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, useStore, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { ShaderFlowNode, NodeCategory } from '@/types';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
 import { useAppStore } from '@/store/useAppStore';
@@ -81,7 +82,7 @@ export const SoundNode = memo(function SoundNode({ id, data, selected }: NodePro
   // Opt-in parameter sockets, same rules as the noise nodes' pos/scale: hidden
   // until ticked in Node Settings, revealed dimmed while a wire is dragged
   // nearby, permanent once a connection lands.
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   const revealHidden = useStore(useMemo(() => makeConnectionRevealSelector(id, true), [id]));
   const exposed = useMemo(() => new Set(data.exposedPorts ?? []), [data.exposedPorts]);
 

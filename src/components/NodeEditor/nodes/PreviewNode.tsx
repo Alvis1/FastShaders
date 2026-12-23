@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, useStore, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import { makeConnectionRevealSelector, REVEAL_TEMP_OPACITY } from './connectionReveal';
 import type { PreviewFlowNode, NodeCategory, AppNode, AppEdge, TSLDataType } from '@/types';
 import { NODE_REGISTRY } from '@/registry/nodeRegistry';
@@ -119,7 +120,7 @@ export const PreviewNode = memo(function PreviewNode({
   // `hasAnyTime` — share the one allocation.
   const noiseBufRef = useRef<ImageData | null>(null);
   const varName = useAppStore((s) => s.nodeVarNames[id]);
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
 
   // An approaching wire reveals ALL param sockets (names on their tooltips)
   // so any parameter can be wired without a menu round-trip; landing the

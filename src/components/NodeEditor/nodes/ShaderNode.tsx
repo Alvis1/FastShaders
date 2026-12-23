@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, type CSSProperties, type ReactNode } from 'react';
-import { Position, useStore, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, useStore, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { AppEdge, ShaderFlowNode, PortDefinition, NodeCategory, NodeDefinition } from '@/types';
 import { NODE_REGISTRY, effectiveInputs, growsOperands } from '@/registry/nodeRegistry';
 import { appendGrowthExhausted } from '@/utils/appendCapacity';
@@ -980,7 +981,7 @@ export const ShaderNode = memo(function ShaderNode({
   // re-measure the handles — their vertical anchors shift and a freshly added
   // socket has no measured bounds yet — or existing edges snap to stale
   // positions.
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   const valuedHandleList = useMemo(() => Object.keys(data.values ?? {}), [data.values]);
   // `append` concatenates into a fixed-width vector, so its growth ceiling is
   // CHANNELS, not sockets: one wired vec3 already spends three of the four, and

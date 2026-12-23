@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo } from 'react';
 import { valueNum } from '@/utils/valueCoerce';
-import { Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { Position, type NodeProps } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import { getTargetEdges } from '@/engine/cpuEvaluator';
 import {
   assignMeshTargetsAcross,
@@ -415,7 +416,7 @@ export const OutputNode = memo(function OutputNode({
   // or the remounted handles are never re-measured and every wire restored with
   // the node stays undrawn until a reload. '~' cannot collide with a joined
   // port list (port ids are word characters).
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   // `unlit` is a dependency of its own: it unmounts the lit-only rows' handles
   // (and unticking it mounts them again), and a handle nobody re-measured never
   // draws its wire.

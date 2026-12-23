@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useUpdateNodeInternals } from '@xyflow/react';
+import { useRemeasureNode } from './useRemeasureNode';
 import type { AppNode } from '@/types';
 import { useAppStore } from '@/store/useAppStore';
 import { useBudgetUnlimited, useDeviceBudget } from '@/hooks/useDeviceBudget';
@@ -105,7 +105,7 @@ export function useLiveNodeCost(id: string, data: AppNode['data']): number {
  * twice.
  */
 export function useRemeasureOnScale(id: string, costScale: number): void {
-  const updateNodeInternals = useUpdateNodeInternals();
+  const updateNodeInternals = useRemeasureNode();
   const drawn = useRef(costScale);
   useEffect(() => {
     if (drawn.current === costScale) return;

@@ -46,7 +46,7 @@ Report a finding only with a concrete failure scenario: the input, the steps, an
   write that may be a no-op, because it wipes redo.
 - `setCode(code, 'code')` writes `code` only. `previewCode` moves on a sync or Apply.
 - Deleting a node goes through `bridgeEdgesAcrossDeletedNodes`.
-- A component that mounts handles calls `useUpdateNodeInternals`.
+- A component that mounts handles re-measures them through `useRemeasureNode` (`nodes/useRemeasureNode.ts`).
 - An always-mounted component's selector runs on EVERY store notify (once per drag frame). No `.filter`/`.map`
   allocation there, and gate it on the state that makes it relevant.
 - A `useMemo` keyed on a value that becomes '' on close throws away its expensive result on every reopen.
