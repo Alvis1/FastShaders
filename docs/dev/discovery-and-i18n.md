@@ -8,6 +8,7 @@
 ## Contents
 
 - English is the DEFAULT UI language
+- Browser translation is kept off the app
 - Latvian i18n is a display-only overlay
 - Built-in library text is translated at display, keyed by the English
 - Every number field shows a dot and takes a dot or a comma
@@ -25,6 +26,22 @@
 
 - **English is the DEFAULT UI language** (`fs:lang` fallback `'en'`, 2026-09-08). It was Latvian from 2026-08-29, on the reasoning that this is a Latvian research project whose user study runs in Latvian — but the study arms carry their OWN language switch on the consent dialog, so that need is met without starting every other visitor in a language they may not read. A preference stored before the change still wins, so no existing session flips. Every language button shows the language that is ON ("EN" while English is on; owner, 2026-11-26 — until then it labelled the language it switched TO, "LV" while English was on), a click switches and a right-click lists both (`SettingButton`). It carries no `aria-pressed`: its accessible name says the state ("Language: English"), and a two-language state is not a press. The intro window's reads "Language: EN" (`<LangSwitch named />`), on the tab names' line. The eval consent dialog carries its own copy of the switch: it is modal, so the toolbar's button sits unreachable behind the backdrop, and a consent form nobody can read in their language is not consent. `i18n.test.ts` pins both the fallback and the state-showing label.
 - **A link can choose the language: `?lang=en` or `?lang=lv`** (owner, 2026-11-27: "send a link so the app is opened in a specific language"; `utils/linkLanguage.ts`, a LEAF). The rule: the FIRST `lang` parameter, trimmed and lower-cased, counts only when it is exactly `en` or `lv`; anything else is no choice and the stored preference decides. The store reads it ONCE at module init (`adoptLinkLanguage`) BEFORE `fs:lang`, SAVES it to `fs:lang` exactly as the language button does, and then removes `lang` from the address with `replaceState` (`searchWithoutLang`, every other parameter kept as written) — so a reload keeps whatever the user switches to next instead of flipping back to the link's choice. It logs no `lang-switch`: a boot is not a switch, and nothing is logged before a study's Agree anyway. The pre-paint guards in `index.html` and `compare/index.html` read the parameter first too, so the first frame's `<html lang>` matches; the comparison page applies it READ-ONLY (it writes no storage key, so the parameter just stays in its link). The three study redirectors (`public/eval*/index.html`) hand it on as `../?lang=xx`, since they drop the address's query, so `fs.sferas.lv/evalp?lang=lv#P0101` opens the consent in Latvian; the participant can still switch there. `linkLanguage.test.ts` RUNS every copy of the rule (the leaf, both guards, all three redirectors) against one table.
+
+### Browser translation is kept off the app
+
+- **`index.html` tells Chrome and Firefox not to translate the app** (owner, 2026-12-24): `<meta name="google" content="notranslate">` and `<body translate="no">`. The app's own two languages are the way. Measured on v0.3.71, which has neither mark, with the installed browsers:
+  - **Both can crash the app.** Chrome 159 puts `<font>` elements where React's text nodes were; Firefox 162 empties an element and puts back only as many text nodes as the translation has. A later render that needs one of the missing nodes throws (`NotFoundError`), and since v0.3.71 that ends in the crash screen (a blank page before it). One press of the language button did it in both browsers with the palette on Math or Noise, and in Chrome also on All, the tab the app starts on. On some other tabs it took a second press or did not happen in three, so a press that works proves nothing.
+  - **Firefox also translates the CODE in the code panel**, like any other text: `Import … von 'three/tsl'`, `0,5` for `0.5`, `geräusche1` for `noise1`.
+- **Each mark does its own job, and the attribute belongs on the BODY.** Each one was tried alone, on neutral pages:
+
+  | mark | Chrome by itself | Chrome, started by the visitor | Firefox |
+  |---|---|---|---|
+  | `<meta name="google" content="notranslate">` | nothing offered or loaded | translated | translated |
+  | `translate="no"` on `<html>` | text left alone, but the translator is loaded into the page | text left alone | text translated; tooltips, labels and placeholders left alone |
+  | `translate="no"` on `<body>` | text left alone, but the translator is loaded into the page | text left alone | text left alone, but for the leftovers below |
+
+  The usual advice is `<html translate="no">`: with it, or with the meta tag alone, the app still crashed in Firefox. Firefox's leftovers with both of our marks include the tab's title, a tooltip, label or placeholder that changes after the translation started, and the code editor's right-click menu (a shadow root added later). Edge 152 started no translation in these runs, not even on the page without a mark, so nothing is known about it; Safari was not tried. Google's own translator ran only on the neutral pages; on the app Chrome's translate feature got a local stand-in for it (`--translate-script-url`), so no app text was sent anywhere. Firefox translates on the computer. `i18n.test.ts` pins both marks.
+- **The device-comparison page (`compare/`) stays translatable**: 1,433 random actions on it while Chrome had it translated gave no error, nor did 1,491 in Firefox. No other page carries a mark, and most of them were not tried.
 
 ### Latvian i18n is a display-only overlay
 

@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <!-- Substituted at build time by the fs-version-html plugin in vite.config.ts -->
     <meta name="version" content="%APP_VERSION%" />
+    <!--
+      No browser translation (owner, 2026-12-24). Chrome's and Firefox's both
+      take away text nodes React holds, so a later render can throw and the app
+      ends in the crash screen (seen on a press of the language button), and
+      Firefox's also translates the generated code in the code panel.
+      With this mark Chrome neither offers a translation nor starts one by itself.
+      translate="no" on the body is for the rest: one a visitor starts in Chrome,
+      and all of Firefox's, which does not follow this mark. On the root element
+      alone Firefox still translates the text.
+      Measured, with what is left over: docs/dev/discovery-and-i18n.md.
+    -->
+    <meta name="google" content="notranslate" />
     <title>FastShaders - TSL Visual Shader Editor</title>
     <!-- The app mark, from public/ (a leading slash is the documented way to
          reference a public asset — Vite prefixes the deploy base, which differs
@@ -40,7 +52,7 @@
       } catch (e) { /* private mode / storage disabled — default light */ }
     </script>
   </head>
-  <body>
+  <body translate="no">
     <div id="root"></div>
     <!--
       The app is one bare `<script type="module">` into an empty #root, built at

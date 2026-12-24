@@ -149,6 +149,12 @@ describe('default UI language', () => {
     expect(src).toContain('applyLangAttribute(useAppStore.getState().language);');
   });
 
+  it("index.html keeps browser translation off: Chrome's and Firefox's can both crash the app", () => {
+    const html = readFileSync(fileURLToPath(new URL('../../index.html', import.meta.url)), 'utf8');
+    expect(html, 'Chrome by itself').toContain('\n    <meta name="google" content="notranslate" />');
+    expect(html, 'Chrome when a visitor starts it, and Firefox; on <html> alone Firefox still translates the text').toContain('\n  <body translate="no">');
+  });
+
   it('shows the language that is ON on every language button (owner, 2026-11-26), with a list on a right-click', () => {
     const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
     const toolbar = read('../components/Layout/Toolbar.tsx');
