@@ -4,7 +4,8 @@ import { stopShaderBackups } from '@/backup/shaderBackups';
 import { isEmbedMode } from '@/embed/embedMode';
 import { embedProjectState } from '@/engine/fastShadersProject';
 import { isEvalMode } from '@/eval/evalArm';
-import { installedDesktopAutosave, setGraphPersistence } from '@/store/useAppStore';
+import { t } from '@/i18n';
+import { installedDesktopAutosave, setGraphPersistence, useAppStore } from '@/store/useAppStore';
 import { downloadBlob } from '@/utils/downloadBlob';
 import { safeJsonReviver } from '@/utils/safeJson';
 
@@ -94,18 +95,19 @@ export class CrashScreen extends Component<{ children: ReactNode }, { failed: bo
   render() {
     if (!this.state.failed) return this.props.children;
     const { saved } = this.state;
+    const lang = useAppStore.getState().language;
     const ownsStored = !isEmbedMode() && !installedDesktopAutosave();
     return (
       <div role="alert" style={{ padding: 32, maxWidth: 520, font: '14px/1.5 sans-serif' }}>
-        <h1 style={{ fontSize: 18 }}>FastShaders ran into an error</h1>
-        <p>Reload to go back to your last saved shader.
-          {!isEmbedMode() && !isEvalMode() && ' If something is missing then, look in Recent.'}
-          {ownsStored && ' If this screen comes back, that shader is the problem: save it to a file, then start empty.'}</p>
-        <button type="button" style={BUTTON} onClick={() => window.location.reload()}>Reload</button>
-        {ownsStored && <button type="button" style={BUTTON} onClick={this.save}>Save it to a file</button>}
+        <h1 style={{ fontSize: 18 }}>{t('FastShaders ran into an error', lang)}</h1>
+        <p>{t('Reload to go back to your last saved shader.', lang)}
+          {!isEmbedMode() && !isEvalMode() && ` ${t('If something is missing then, look in Recent.', lang)}`}
+          {ownsStored && ` ${t('If this screen comes back, that shader is the problem: save it to a file, then start empty.', lang)}`}</p>
+        <button type="button" style={BUTTON} onClick={() => window.location.reload()}>{t('Reload', lang)}</button>
+        {ownsStored && <button type="button" style={BUTTON} onClick={this.save}>{t('Save it to a file', lang)}</button>}
         {ownsStored && (
           <button type="button" style={{ ...BUTTON, opacity: saved ? 1 : 0.4 }} disabled={!saved} onClick={this.startEmpty}>
-            Start empty
+            {t('Start empty', lang)}
           </button>
         )}
       </div>

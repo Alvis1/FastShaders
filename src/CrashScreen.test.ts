@@ -1,8 +1,10 @@
 import { readFileSync } from 'node:fs';
+import { isValidElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CrashScreen, storedGraphFile } from './CrashScreen';
 import { DOCUMENT_ID_KEY, setCurrentDocumentId } from './backup/documentIdentity';
 import { extractProjectState } from './engine/fastShadersProject';
+import lv from './i18n/lv.json';
 import { flushPendingGraphSave, setGraphPersistence, useAppStore } from './store/useAppStore';
 import { HISTORY_IDLE, makeNode, stubLocalStorage } from './test-utils';
 
@@ -20,7 +22,7 @@ function crashOver(id: string, onCanvas = id): Record<string, string> {
 
 afterEach(() => {
   setGraphPersistence(true);
-  useAppStore.setState({ nodes: [], edges: [], ...HISTORY_IDLE });
+  useAppStore.setState({ nodes: [], edges: [], language: 'en', ...HISTORY_IDLE });
   flushPendingGraphSave();
   vi.unstubAllGlobals();
 });
@@ -49,6 +51,26 @@ describe('a crash', () => {
 
   it("keeps a study session's id, which is what keeps it out of Recent", () => {
     expect(crashOver(`study-${ID}`, `study-${OPENED}`)[DOCUMENT_ID_KEY]).toBe(`study-${ID}`);
+  });
+});
+
+describe('the words on it', () => {
+  it('are in the language of the app, every one of them', () => {
+    const texts = (drawn: ReactNode): string[] => {
+      if (typeof drawn === 'string') return [drawn.trim()];
+      if (Array.isArray(drawn)) return drawn.flatMap(texts);
+      return isValidElement<{ children?: ReactNode }>(drawn) ? texts(drawn.props.children) : [];
+    };
+    const screen = (language: 'en' | 'lv') => {
+      useAppStore.setState({ language });
+      const crashed = new CrashScreen({ children: null });
+      crashed.state = { failed: true, saved: false };
+      return texts(crashed.render());
+    };
+    const english = screen('en');
+    expect(english.length, 'three sentences, the title and three buttons').toBeGreaterThanOrEqual(7);
+    const latvian: Record<string, string> = lv.ui;
+    expect(screen('lv')).toEqual(english.map((text) => latvian[text] ?? `no Latvian for: ${text}`));
   });
 });
 
