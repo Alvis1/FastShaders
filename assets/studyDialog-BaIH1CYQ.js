@@ -1,0 +1,1 @@
+import{bl as o,bm as r,ad as i}from"./main-Bw4nd1Zk.js";function n(e,s){const a=o();return r(e,t=>{if(t.key==="Escape"){t.stopPropagation(),i()||s?.();return}(t.metaKey||t.ctrlKey)&&t.key.toLowerCase()==="s"&&t.preventDefault(),t.key!=="Tab"&&t.stopPropagation()},!0),a}export{n as u};
