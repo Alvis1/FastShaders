@@ -461,8 +461,10 @@ export function sinkCosts(nodes: AppNode[], edges: AppEdge[]): Map<string, numbe
   return out;
 }
 
+// `Object.is`: the sync engine writes for as long as a badge is stale, and a
+// price that is not a number would never equal itself.
 const badgeStale = (n: AppNode, perSink: ReadonlyMap<string, number>): boolean =>
-  perSink.has(n.id) && n.data.cost !== perSink.get(n.id);
+  perSink.has(n.id) && !Object.is(n.data.cost, perSink.get(n.id));
 
 /** Whether any sink's badge differs from its price in `perSink` (`sinkCosts`). */
 export function sinkBadgesStale(nodes: readonly AppNode[], perSink: ReadonlyMap<string, number>): boolean {

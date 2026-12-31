@@ -920,18 +920,21 @@ export function useSyncEngine() {
     // term: a zero-priced node joining the shader moves the count alone.
     const count = countReachableNodes(nodes, unwrapped);
 
-    if (total === lastCostRef.current && count === lastCountRef.current) return;
+    // Every sink carries its OWN price (`sinkCosts`): an Output's badge is
+    // what the shader would cost with it active — so two candidate outputs can
+    // be compared before one is clicked. Asked BEFORE the bail below: a badge
+    // can be wrong while the total stands — a node wired into an Output that
+    // is not active, or an Apply, whose parse hands every Output back at its
+    // bare table price.
+    const perSink = sinkCosts(nodes, unwrapped);
+    const needsOutputUpdate = sinkBadgesStale(nodes, perSink);
+
+    if (total === lastCostRef.current && count === lastCountRef.current && !needsOutputUpdate) return;
     lastCostRef.current = total;
     lastCountRef.current = count;
 
     // Collapse the `totalCost` write and the output-node cost writes into a
     // single setState so we don't re-enter this effect twice for one change.
-    //
-    // Every sink carries its OWN price (`sinkCosts`): an Output's badge is
-    // what the shader would cost with it active — so two candidate outputs can
-    // be compared before one is clicked.
-    const perSink = sinkCosts(nodes, unwrapped);
-    const needsOutputUpdate = sinkBadgesStale(nodes, perSink);
     useAppStore.setState((state) => ({
       totalCost: total,
       reachableNodeCount: count,
