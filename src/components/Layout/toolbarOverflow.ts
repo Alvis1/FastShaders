@@ -61,3 +61,15 @@ export function foldOverflow(
   if (clientWidth >= state.expandAt) return { collapsed: false, expandAt: Infinity };
   return state;
 }
+
+/**
+ * The state update for ONE reading of the bar, taken when this is called.
+ * React may run an update again after the bar has folded; one that read the
+ * widths itself then found that the folded bar fits, unfolded it, and so on
+ * without end: pressing the language button ended in the crash screen where
+ * only the Latvian bar is too wide for the window.
+ */
+export function foldReading(bar: { clientWidth: number; scrollWidth: number }): (state: OverflowState) => OverflowState {
+  const { clientWidth, scrollWidth } = bar;
+  return (state) => foldOverflow(state, { clientWidth, scrollWidth });
+}

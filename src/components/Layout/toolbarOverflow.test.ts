@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   foldOverflow,
+  foldReading,
   OVERFLOW_INITIAL,
   OVERFLOW_SLOP_PX,
   type OverflowState,
@@ -77,5 +78,14 @@ describe('foldOverflow', () => {
     // does fit; a 1px allowance keeps that from reading as overflow.
     expect(foldOverflow(OVERFLOW_INITIAL, { clientWidth: 800, scrollWidth: 801 }).collapsed).toBe(false);
     expect(foldOverflow(OVERFLOW_INITIAL, { clientWidth: 800, scrollWidth: 802 }).collapsed).toBe(true);
+  });
+
+  it('is given one reading, whenever React runs the update', () => {
+    const bar = { clientWidth: 1200, scrollWidth: 1262 };
+    const update = foldReading(bar);
+    const folded = update(OVERFLOW_INITIAL);
+    bar.scrollWidth = 1200; // the folded bar fits
+    expect(folded.collapsed).toBe(true);
+    expect(update(OVERFLOW_INITIAL)).toEqual(folded);
   });
 });

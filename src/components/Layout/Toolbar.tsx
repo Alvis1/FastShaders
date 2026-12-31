@@ -31,7 +31,7 @@ import { SettingButton } from '@/components/inputs/SettingButton';
 import { LANGUAGE_OPTIONS, languageTitle } from '@/eval/LangSwitch';
 import { CATEGORIES } from '@/registry/nodeCategories';
 import { OPTIONAL_CATEGORIES, type OptionalCategory } from '@/registry/optionalCategories';
-import { foldOverflow, OVERFLOW_INITIAL } from './toolbarOverflow';
+import { foldReading, OVERFLOW_INITIAL } from './toolbarOverflow';
 import { isTypingTarget } from '@/utils/isTypingTarget';
 import { lazyOr } from '@/utils/lazyOr';
 // The "Download app" dropdown's rows: the ONE list of release assets, pinned to
@@ -520,8 +520,7 @@ export function Toolbar() {
   useEffect(() => {
     const el = barRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const measure = () =>
-      setOverflow((s) => foldOverflow(s, { clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }));
+    const measure = () => setOverflow(foldReading(el));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -537,7 +536,7 @@ export function Toolbar() {
   useLayoutEffect(() => {
     const el = barRef.current;
     if (!el) return;
-    setOverflow((s) => foldOverflow(s, { clientWidth: el.clientWidth, scrollWidth: el.scrollWidth }));
+    setOverflow(foldReading(el));
   }, [overflow.collapsed, language]);
 
   // Nothing to keep open once the buttons are back on the bar.
